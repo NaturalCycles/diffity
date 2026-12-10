@@ -35,6 +35,19 @@ const CACHES: { [K in keyof PreferenceValues]: PreferenceCache<PreferenceValues[
   },
 };
 
+export const PREFERENCE_NAMES = Object.keys(CACHES) as PreferenceName[];
+
+export function readCachedPreferences(): UserPreferences {
+  const cached: UserPreferences = {};
+  for (const name of PREFERENCE_NAMES) {
+    const value = readCachedPreference(name);
+    if (value !== null) {
+      Object.assign(cached, { [name]: value });
+    }
+  }
+  return cached;
+}
+
 export function readCachedPreference<K extends PreferenceName>(name: K): PreferenceValue<K> | null {
   if (typeof window === 'undefined') {
     return null;
@@ -101,8 +114,12 @@ export async function fetchPreferences(): Promise<UserPreferences> {
   return readPreferences(await res.json());
 }
 
-export async function savePreferences(update: UserPreferences): Promise<void> {
-  const res = await fetch(apiPath('/api/preferences'), {
+/**
+ * Answers the preferences the server holds afterwards. With `onlyMissing` the server keeps the
+ * values it has and takes only the others, so a value saved meanwhile elsewhere is not replaced.
+ */
+export async function savePreferences(update: UserPreferences, options: { onlyMissing?: boolean } = {}): Promise<UserPreferences> {
+  const res = await fetch(apiPath(options.onlyMissing ? '/api/preferences?missing=1' : '/api/preferences'), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(update),
@@ -111,6 +128,7 @@ export async function savePreferences(update: UserPreferences): Promise<void> {
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
+  return readPreferences(await res.json());
 }
 
 function syncedKey(name: PreferenceName): string {

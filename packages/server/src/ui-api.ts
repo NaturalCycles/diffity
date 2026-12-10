@@ -151,7 +151,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   router.patch('/preferences', handleUser(async (user, req, res) => {
     const update = parsed(res, parsePreferencesUpdate(req.body));
     if (update) {
-      res.json(await users.updatePreferences(user.id, update) satisfies UserPreferences);
+      res.json(await users.updatePreferences(user.id, update, { onlyMissing: req.query.missing === '1' }) satisfies UserPreferences);
     }
   }));
 

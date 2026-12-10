@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer } from 'react';
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { UserPreferences } from '@diffity/api';
 import {
   clearCachedPreference,
   isCachedPreferenceSynced,
   markCachedPreferenceSynced,
+  PREFERENCE_NAMES,
   readCachedPreference,
+  readCachedPreferences,
   savePreferences,
   writeCachedPreference,
   type PreferenceName,
@@ -16,50 +18,82 @@ import { PREFERENCES_KEY, preferencesOptions } from '../queries/preferences';
 /**
  * One of the reader's preferences, kept per user on the server, with a copy in this browser that
  * answers until the server does, and alone when there is no server or no signed-in user. The
- * server's value wins once it arrives. A cached value that was never in step with a server, such as
- * one chosen before the server kept preferences, is sent to it once; a cached value that was, while
- * the server has none, is dropped, since it belongs to an earlier state or to another user of this
- * browser. Null until the reader has chosen one.
+ * server's value wins once it arrives. Null until the reader has chosen one.
  */
 export function usePreference<K extends PreferenceName>(name: K): [PreferenceValue<K> | null, (value: PreferenceValue<K>) => void] {
   const queryClient = useQueryClient();
   const { data } = useQuery(preferencesOptions());
   const { data: edits } = useQuery(editsOptions());
-  const [cached, setCached] = useState<PreferenceValue<K> | null>(() => readCachedPreference(name));
+  const { data: cache } = useQuery(cachedOptions());
   const edited = edits[name] as PreferenceValue<K> | undefined;
   const fromServer = data?.[name] as PreferenceValue<K> | undefined;
+  const cached = cache[name] as PreferenceValue<K> | undefined;
+  // The query cache tells its readers of a change a moment later; the choice shows at once.
+  const [, showNow] = useReducer((count: number) => count + 1, 0);
 
   useEffect(() => {
-    if (data === undefined || edited !== undefined) {
-      return;
+    if (data !== undefined) {
+      reconcile(queryClient, data);
     }
-    if (fromServer !== undefined) {
-      writeCachedPreference(name, fromServer);
-      markCachedPreferenceSynced(name);
-    } else if (cached !== null && isCachedPreferenceSynced(name)) {
-      clearCachedPreference(name);
-      setCached(null);
-    } else if (cached !== null && !migratingIn(queryClient).has(name)) {
-      migratingIn(queryClient).add(name);
-      sendToServer({ [name]: cached }, () => {
-        markCachedPreferenceSynced(name);
-        queryClient.setQueryData<UserPreferences>(
-          PREFERENCES_KEY,
-          prev => (prev && prev[name] === undefined ? { ...prev, [name]: cached } : prev),
-        );
-      }, () => migratingIn(queryClient).delete(name));
-    }
-  }, [data, edited, fromServer, cached, name, queryClient]);
+  }, [data, queryClient]);
 
   const set = useCallback((value: PreferenceValue<K>) => {
-    setCached(value);
     writeCachedPreference(name, value);
+    queryClient.setQueryData<UserPreferences>(CACHED_KEY, prev => ({ ...prev, [name]: value }));
     queryClient.setQueryData<UserPreferences>(EDITS_KEY, prev => ({ ...prev, [name]: value }));
-    sendToServer({ [name]: value }, () => markCachedPreferenceSynced(name));
+    enqueue(() => savePreferences({ [name]: value }), () => markCachedPreferenceSynced(name));
+    showNow();
   }, [name, queryClient]);
 
-  return [edited ?? fromServer ?? cached, set];
+  return [edited ?? fromServer ?? cached ?? null, set];
 }
+
+/**
+ * Brings the browser's copies in step with the server's answer. The server's values are copied to
+ * the browser. For a preference the server has none of, the first answer of a page load decides
+ * once, for every component that uses it: a cached value that was never in step with a server,
+ * such as one chosen before the server kept preferences, is offered to the server, which keeps it
+ * only if it still has none; a cached value that was in step is dropped, since it belongs to an
+ * earlier state or to another user of this browser.
+ */
+function reconcile(queryClient: QueryClient, server: UserPreferences): void {
+  const edits = queryClient.getQueryData<UserPreferences>(EDITS_KEY) ?? {};
+  const first = !reconciled.has(queryClient);
+  reconciled.add(queryClient);
+  const unsaved: UserPreferences = {};
+  for (const name of PREFERENCE_NAMES) {
+    if (edits[name] !== undefined) {
+      continue;
+    }
+    if (server[name] !== undefined) {
+      copyToCache(name, server);
+    } else if (first && readCachedPreference(name) !== null) {
+      if (isCachedPreferenceSynced(name)) {
+        clearCachedPreference(name);
+        queryClient.setQueryData<UserPreferences>(CACHED_KEY, prev => ({ ...prev, [name]: undefined }));
+      } else {
+        Object.assign(unsaved, { [name]: readCachedPreference(name) });
+      }
+    }
+  }
+  if (Object.keys(unsaved).length > 0) {
+    enqueue(
+      () => savePreferences(unsaved, { onlyMissing: true }),
+      saved => queryClient.setQueryData<UserPreferences>(PREFERENCES_KEY, saved),
+    );
+  }
+}
+
+function copyToCache<K extends PreferenceName>(name: K, server: UserPreferences): void {
+  const value = server[name] as PreferenceValue<K> | undefined;
+  if (value !== undefined) {
+    writeCachedPreference(name, value);
+    markCachedPreferenceSynced(name);
+  }
+}
+
+/** The query clients whose first server answer has been reconciled: one per page load. */
+const reconciled = new WeakSet<QueryClient>();
 
 const EDITS_KEY = ['preference-edits'] as const;
 
@@ -77,21 +111,18 @@ function editsOptions() {
   });
 }
 
-/**
- * The cached values already sent, or being sent, to a server that had none. The server's answer
- * changes with each saved value while the others are still under way, and several components can
- * use one preference; without this each such change would send them again.
- */
-function migratingIn(queryClient: QueryClient): Set<PreferenceName> {
-  let names = migrating.get(queryClient);
-  if (!names) {
-    names = new Set();
-    migrating.set(queryClient, names);
-  }
-  return names;
-}
+const CACHED_KEY = ['preference-cache'] as const;
 
-const migrating = new WeakMap<QueryClient, Set<PreferenceName>>();
+/** The browser's copies, shared by every component, so a dropped copy is dropped for all of them. */
+function cachedOptions() {
+  return queryOptions<UserPreferences>({
+    queryKey: CACHED_KEY,
+    queryFn: readCachedPreferences,
+    initialData: readCachedPreferences,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+}
 
 let lastWrite: Promise<unknown> = Promise.resolve();
 
@@ -99,6 +130,6 @@ let lastWrite: Promise<unknown> = Promise.resolve();
  * Writes go one after another, so the last choice is the one the server keeps. A failure is
  * silent: the browser's copy holds the value meanwhile.
  */
-function sendToServer(update: UserPreferences, onSaved?: () => void, onFailed?: () => void): void {
-  lastWrite = lastWrite.then(() => savePreferences(update)).then(onSaved, () => onFailed?.());
+function enqueue<T>(write: () => Promise<T>, onSaved: (saved: T) => void): void {
+  lastWrite = lastWrite.then(write).then(onSaved, () => {});
 }

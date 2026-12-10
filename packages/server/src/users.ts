@@ -80,14 +80,15 @@ export class Users {
     return readPreferences(row?.preferences ?? null);
   }
 
-  /** Sets the preferences named in `update` and keeps the others; answers all of them. */
-  async updatePreferences(userId: string, update: UserPreferences): Promise<UserPreferences> {
+  /**
+   * Sets the preferences named in `update` and keeps the others; answers all of them. With
+   * `onlyMissing`, a preference that already has a value keeps it.
+   */
+  async updatePreferences(userId: string, update: UserPreferences, options: { onlyMissing?: boolean } = {}): Promise<UserPreferences> {
+    const stored = "CASE WHEN jsonb_typeof(settings -> 'preferences') = 'object' THEN settings -> 'preferences' ELSE '{}'::jsonb END";
+    const merged = options.onlyMissing ? `$1::jsonb || ${stored}` : `${stored} || $1::jsonb`;
     await this.db.query(
-      `UPDATE users SET settings = jsonb_set(
-         COALESCE(settings, '{}'::jsonb),
-         '{preferences}',
-         CASE WHEN jsonb_typeof(settings -> 'preferences') = 'object' THEN settings -> 'preferences' ELSE '{}'::jsonb END || $1::jsonb
-       ) WHERE id = $2`,
+      `UPDATE users SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{preferences}', ${merged}) WHERE id = $2`,
       [JSON.stringify(update), userId],
     );
     return this.preferences(userId);

@@ -599,6 +599,11 @@ describe('the UI API', () => {
     expect((await update({ hideWhitespace: true, theme: 'blue' })).status).toBe(400);
     expect((await prefs(aliceCookie)).body).toEqual({ theme: 'dark', wrapLines: false, flowSectionOrder: ['interface', 'finding', 'decision'] });
 
+    // Offered values fill only the preferences that have none.
+    const offered = await api(`${base()}/preferences?missing=1`, { method: 'PATCH', cookie: aliceCookie, json: { theme: 'light', hideWhitespace: true } });
+    expect(offered.body).toEqual({ theme: 'dark', wrapLines: false, hideWhitespace: true, flowSectionOrder: ['interface', 'finding', 'decision'] });
+    expect((await update({ hideWhitespace: false })).status).toBe(200);
+
     // The same user's preferences through another path, and none of them for somebody else.
     expect((await api(`/s/${bobSession.id}/api/preferences`, { cookie: bobCookie })).body).toEqual({});
     expect((await update({ theme: 'light' }, bobCookie)).status).toBe(200);

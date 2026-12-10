@@ -11,14 +11,14 @@ let patches: UserPreferences[];
 /** Holds the GET until the test lets it answer. */
 let release: () => void;
 
-function stubbedFetch(_input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   if (server === null) {
     return Promise.resolve(new Response(JSON.stringify({ error: 'Not found' }), { status: 404 }));
   }
   if (init?.method === 'PATCH') {
     const update = JSON.parse(String(init.body)) as UserPreferences;
     patches.push(update);
-    server = { ...server, ...update };
+    server = String(input).includes('missing=1') ? { ...update, ...server } : { ...server, ...update };
     return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
   }
   const answer = JSON.stringify(server);
@@ -89,18 +89,6 @@ describe('a preference', () => {
     await waitFor(() => expect(store.get('diffity-theme-synced')).toBe('1'));
   });
 
-  it('sends each value only this browser has once, although every saved one changes the server\'s answer', async () => {
-    store.set('diffity-theme', 'dark');
-    store.set('diffity-wrap-lines', 'true');
-    const { result } = mount(() => [usePreference('theme'), usePreference('theme'), usePreference('wrapLines')] as const);
-
-    act(() => release());
-    await waitFor(() => expect(store.get('diffity-wrap-lines-synced')).toBe('1'));
-    await waitFor(() => expect(result.current[2][0]).not.toBeNull());
-    expect(patches.filter(patch => 'theme' in patch)).toHaveLength(1);
-    expect(patches.filter(patch => 'wrapLines' in patch)).toHaveLength(1);
-  });
-
   it('drops a cached value that was in step with a server when the server now has none, as for another user of this browser', async () => {
     store.set('diffity-theme', 'dark');
     store.set('diffity-theme-synced', '1');
@@ -113,6 +101,42 @@ describe('a preference', () => {
     expect(store.has('diffity-theme-synced')).toBe(false);
     await act(() => Promise.resolve());
     expect(patches).toEqual([]);
+  });
+
+  it('sends the values only this browser has together and once, whatever number of components use them', async () => {
+    store.set('diffity-theme', 'dark');
+    store.set('diffity-wrap-lines', 'true');
+    mount(() => [usePreference('theme'), usePreference('theme'), usePreference('wrapLines')] as const);
+
+    act(() => release());
+    await waitFor(() => expect(store.get('diffity-wrap-lines-synced')).toBe('1'));
+    await act(() => Promise.resolve());
+    expect(patches).toEqual([{ theme: 'dark', wrapLines: true }]);
+  });
+
+  it('keeps a value the server got elsewhere while it was answering, over the one only this browser has', async () => {
+    store.set('diffity-theme', 'dark');
+    const { result } = mount(() => usePreference('theme'));
+    server = { theme: 'light' };
+
+    act(() => release());
+    await waitFor(() => expect(result.current[0]).toBe('light'));
+    expect(server).toEqual({ theme: 'light' });
+    await waitFor(() => expect(store.get('diffity-theme')).toBe('light'));
+    expect(store.get('diffity-theme-synced')).toBe('1');
+  });
+
+  it('drops such a cached value for every component that uses it, and sends none of them', async () => {
+    store.set('diffity-theme', 'dark');
+    store.set('diffity-theme-synced', '1');
+    const { result } = mount(() => [usePreference('theme'), usePreference('theme')] as const);
+
+    act(() => release());
+    await waitFor(() => expect(result.current[1][0]).toBeNull());
+    expect(result.current[0][0]).toBeNull();
+    await act(() => Promise.resolve());
+    expect(patches).toEqual([]);
+    expect(store.has('diffity-theme')).toBe(false);
   });
 
   it('never drops a choice made on this page load', async () => {
