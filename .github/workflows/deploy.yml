@@ -20,11 +20,38 @@ env:
   IMAGE: europe-west1-docker.pkg.dev/nc-innovation-496314/diffity/diffity
 
 jobs:
-  build:
+  gate:
     # `test` also runs on pull requests, whose branch can be named develop in a fork.
     if: >-
       github.event_name == 'workflow_dispatch'
       || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.fresh.outputs.deploy }}
+    steps:
+      # Tests of an older push can finish after a newer one is live; only develop's head deploys
+      # by itself. A run by hand deploys what it was started on.
+      - id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          head=$(gh api "repos/${{ github.repository }}/commits/develop" --jq .sha)
+          if [ "$head" = "$SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "develop is at $head; not deploying the older $SHA"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
