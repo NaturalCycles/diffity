@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # After `test`, the commit that passed it; `github.sha` would be develop's newest commit by then.
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   PROJECT: nc-innovation-496314
   REGION: europe-west1
   IMAGE: europe-west1-docker.pkg.dev/nc-innovation-496314/diffity/diffity
@@ -26,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -34,13 +38,13 @@ jobs:
           context: .
           push: false
           load: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ env.SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke test
         run: |
-          docker run -d --name smoke -p 127.0.0.1:5390:5390 ${{ env.IMAGE }}:${{ github.sha }}
+          docker run -d --name smoke -p 127.0.0.1:5390:5390 ${{ env.IMAGE }}:${{ env.SHA }}
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:5390/healthz; then
               docker rm -f smoke
@@ -62,6 +66,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -80,7 +86,7 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:${{ env.SHA }}
             ${{ env.IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -118,7 +124,7 @@ jobs:
 
           gcloud run deploy diffity \
             --project "$PROJECT" \
-            --image ${{ env.IMAGE }}:${{ github.sha }} \
+            --image ${{ env.IMAGE }}:${{ env.SHA }} \
             --region "$REGION" \
             --service-account diffity-runtime@nc-innovation-496314.iam.gserviceaccount.com \
             --vpc-connector diffity-vpc-connector \
