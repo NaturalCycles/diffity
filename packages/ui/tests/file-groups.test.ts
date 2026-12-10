@@ -94,16 +94,22 @@ describe('summariseGroups', () => {
       makeThread({ id: 'z', filePath: 'a.ts', startLine: 20, comments: [makeComment({ id: 'c3', body: 'P3: again' })] }),
     ], ['P1', 'P2', 'P3'], ['a.ts', 'b.ts', 'c.ts']);
 
+    const onPr = buildFindings([
+      makeThread({ id: 'gh', filePath: 'c.ts', githubCommentId: 1, comments: [makeComment({ id: 'c4', body: 'P1: from Copilot' })] }),
+    ], ['P1', 'P2', 'P3'], ['a.ts', 'b.ts', 'c.ts']);
+
     const summary = summariseGroups(
       [{ title: 'Core', files: ['a.ts', 'b.ts'] }, { title: 'Quiet', files: ['c.ts'] }],
       [file('a.ts', 10, 2), file('b.ts', 1, 1), file('c.ts', 0, 7)],
       findings,
       entry => entry.newPath,
+      onPr,
     );
 
-    expect(summary.map(({ findings: held, ...rest }) => ({ ...rest, findings: held.map(finding => finding.thread.id) }))).toEqual([
-      { title: 'Core', files: ['a.ts', 'b.ts'], lines: 14, severities: ['P1', 'P3'], hasFinding: true, findings: ['y', 'z', 'x'] },
-      { title: 'Quiet', files: ['c.ts'], lines: 7, severities: [], hasFinding: false, findings: [] },
+    const ids = (held: { thread: { id: string } }[]) => held.map(finding => finding.thread.id);
+    expect(summary.map(({ findings: held, onPr: read, ...rest }) => ({ ...rest, findings: ids(held), onPr: ids(read) }))).toEqual([
+      { title: 'Core', files: ['a.ts', 'b.ts'], lines: 14, severities: ['P1', 'P3'], hasFinding: true, findings: ['y', 'z', 'x'], onPr: [] },
+      { title: 'Quiet', files: ['c.ts'], lines: 7, severities: [], hasFinding: false, findings: [], onPr: ['gh'] },
     ]);
   });
 });

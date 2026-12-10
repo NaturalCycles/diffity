@@ -8,6 +8,8 @@ interface FlowRailProps {
   screen: FlowScreen;
   currentKey: string | null;
   decided: Set<string>;
+  /** The threads already on the pull request: how many, and whether their screen has been opened. */
+  onPr: { count: number; read: boolean };
   onSelect: (screen: FlowScreen) => void;
 }
 
@@ -23,7 +25,7 @@ const headingClass = 'px-2.5 pt-4 pb-2 text-xs font-semibold uppercase tracking-
 
 /** The flow's parts and items; on a narrow screen it sits above the item rather than beside it. */
 export function FlowRail(props: FlowRailProps) {
-  const { items, screen, currentKey, decided, onSelect } = props;
+  const { items, screen, currentKey, decided, onPr, onSelect } = props;
 
   return (
     <nav aria-label="Review steps" className="flex flex-col gap-0.5 w-full lg:w-64 shrink-0">
@@ -77,6 +79,19 @@ export function FlowRail(props: FlowRailProps) {
           </div>
         );
       })}
+      {onPr.count > 0 && (
+        <button
+          type="button"
+          className={cn(entryClass, 'mt-3', screen.kind === 'onPr' && currentClass)}
+          aria-current={screen.kind === 'onPr' ? 'step' : undefined}
+          onClick={() => onSelect({ kind: 'onPr' })}
+        >
+          <span className="min-w-0 break-words">
+            Already on the PR · {onPr.count}
+            {onPr.read && <span className="block text-xs text-added">read</span>}
+          </span>
+        </button>
+      )}
       <div className={headingClass}>Then</div>
       <button
         type="button"

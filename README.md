@@ -54,7 +54,8 @@ decision and interface change with only the lines it is about, then a screen tha
 request. On each item the reader keeps a finding for the pull request or agrees with a decision
 (`k`), marks a finding not a problem (`x`, which dismisses it), asks the agent or questions the
 author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept in
-the browser.
+the browser. On a decision or an interface change, **Ask the agent** (no key) asks the agent about
+the step's lines; the step stays shown and undecided, and lists that conversation under its code.
 
 The page opens in the mode named by `?mode=flow` or `?mode=diff`, else in the reader's last choice
 on that session, else in the flow when an agent's review is under way or the session has an open

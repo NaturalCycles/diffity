@@ -22,8 +22,9 @@ const ASK_TITLES: Record<AskState, string> = {
 
 interface CommentBubbleProps {
   comment: Comment;
-  onEdit: (body: string) => void;
-  onDelete: () => void;
+  /** Without both, the comment is read only. */
+  onEdit?: (body: string) => void;
+  onDelete?: () => void;
 }
 
 function formatRelativeTime(dateStr: string): string {
@@ -101,7 +102,7 @@ export function CommentBubble(props: CommentBubbleProps) {
       setEditBody(comment.body);
       return;
     }
-    onEdit(trimmed);
+    onEdit?.(trimmed);
     setIsEditing(false);
   };
 
@@ -149,7 +150,7 @@ export function CommentBubble(props: CommentBubbleProps) {
               {ASK_LABELS[comment.ask]}
             </span>
           )}
-          {!isEditing && (
+          {!isEditing && onEdit && onDelete && (
             <div className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
                 onClick={() => setIsEditing(true)}

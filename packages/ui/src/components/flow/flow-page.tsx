@@ -5,10 +5,11 @@ import type { CommentThread } from '../comments/types';
 import { DEFAULT_AUTHOR } from '../comments/types';
 import type { GitHubDetails, Tour } from '../../lib/api';
 import type { CommentActions } from '../../hooks/use-comment-actions';
-import { useFlow, type DiffTarget } from '../../hooks/use-flow';
+import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import { buildFindings, countBySeverity } from '../../lib/findings';
-import { buildFlowItems, positionOf, type FlowItem } from '../../lib/flow-items';
+import { asidesAt, buildFlowItems, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr, type FlowItem } from '../../lib/flow-items';
+import { onPrReadKey } from '../../lib/flow-progress';
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
 import { pickActiveTour } from '../../lib/tour-order';
@@ -16,6 +17,7 @@ import { GitHubDialog } from '../layout/github-dialog';
 import { Brief } from './brief';
 import { FindingCard } from './finding-card';
 import { FlowRail } from './flow-rail';
+import { OnPrScreen } from './on-pr-screen';
 import { PostScreen } from './post-screen';
 import { StepCard } from './step-card';
 
@@ -26,6 +28,8 @@ interface FlowPageProps {
   threads: CommentThread[];
   tours: Tour[] | undefined;
   githubDetails: GitHubDetails | null;
+  /** The details are still being fetched; null details after that mean the request failed. */
+  githubDetailsLoading: boolean;
   theme: 'light' | 'dark';
   commentActions: CommentActions;
   reviewInProgress: boolean;
@@ -41,28 +45,48 @@ const KIND_LABELS: Record<FlowItem['kind'], string> = {
   interface: 'Interface change',
 };
 
+const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
+  brief: 'Brief',
+  item: 'Brief',
+  onPr: 'Already on the PR',
+  post: 'Post',
+};
+
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onGitHubPulled,
+    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onGitHubPulled,
   } = props;
   const severities = info.severities;
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
   const filesByPath = useMemo(() => new Map(diff.files.map(file => [getFilePath(file), file])), [diff]);
-  const findings = useMemo(() => buildFindings(threads, severities, diffPaths), [threads, severities, diffPaths]);
+  const prAuthor = (info.github && githubDetails?.prAuthor) || null;
+  // While the pull request's author is being fetched, a thread from GitHub could be one of theirs.
+  const authorPending = !!info.github && !githubDetails && githubDetailsLoading;
+  const findings = useMemo(
+    () => buildFindings(threads, severities, diffPaths)
+      .filter(finding => !(authorPending && finding.origin === 'github') && !isPrAuthors(finding, prAuthor)),
+    [threads, severities, diffPaths, authorPending, prAuthor],
+  );
+  const toDecide = useMemo(() => findings.filter(isToDecide), [findings]);
+  const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor]);
+  const onPrThreads = useMemo(() => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }), [onPr]);
   const dismissed = useMemo(() => buildFindings(threads, severities, diffPaths, 'dismissed'), [threads, severities, diffPaths]);
   const items = useMemo(() => buildFlowItems(findings, pickActiveTour(tours)), [findings, tours]);
   const groups = useMemo(
-    () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, findings, getFilePath),
-    [diffPaths, info.fileGroups, diff.files, findings],
+    () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
+    [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
   );
-  const flow = useFlow(sessionId, items);
+  const flow = useFlow(sessionId, items, onPrThreads);
   const { current, decided } = flow;
-  const [formFor, setFormFor] = useState<string | null>(null);
+  /** The form open on an item: the question to the author, or, on a finding or a step, asking the agent. */
+  const [formFor, setFormFor] = useState<{ key: string; form: 'question' | 'ask' } | null>(null);
   const [posting, setPosting] = useState(false);
   /** The reader's unsaved wording of the shown finding's comment. */
   const [draft, setDraft] = useState<{ key: string; body: string } | null>(null);
-  const formOpen = !!current && formFor === current.key;
+  const formOpen = !!current && formFor?.key === current.key;
+  const openForm = formOpen ? formFor?.form ?? null : null;
+  const conversation = useMemo(() => (current?.step ? asidesAt(threads, current.step) : []), [threads, current]);
   const draftBody = current && draft?.key === current.key ? draft.body : null;
 
   const openInDiff = useCallback((item: FlowItem) => {
@@ -132,28 +156,46 @@ export function FlowPage(props: FlowPageProps) {
     flow.decide();
   }, [current, formOpen, commentActions, flow]);
 
+  /** The new-side lines an item covers, kept with a thread made on them. */
+  const anchorOf = useCallback((item: FlowItem): string | undefined => {
+    const file = filesByPath.get(item.filePath);
+    return (file ? extractLinesFromDiff(file.hunks, 'new', item.startLine, item.endLine) : '') || undefined;
+  }, [filesByPath]);
+
   const question = useCallback(async (body: string) => {
     if (!current) {
       return;
     }
-    const file = filesByPath.get(current.filePath);
-    const anchor = file ? extractLinesFromDiff(file.hunks, 'new', current.startLine, current.endLine) : '';
     try {
-      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchor || undefined);
+      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current));
       setFormFor(null);
       flow.decide();
     } catch (err) {
       toast.error('Could not save the question', { description: err instanceof Error ? err.message : 'Unknown error' });
       throw err;
     }
-  }, [current, filesByPath, commentActions, flow]);
+  }, [current, commentActions, flow, anchorOf]);
+
+  /** Hands a question about the shown step to the agent; the reader stays on the step for the answer. */
+  const askAgent = useCallback(async (body: string) => {
+    if (!current) {
+      return;
+    }
+    try {
+      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current), true);
+      setFormFor(null);
+    } catch (err) {
+      toast.error('Could not ask the agent', { description: err instanceof Error ? err.message : 'Unknown error' });
+      throw err;
+    }
+  }, [current, commentActions, anchorOf]);
 
   useFlowKeyboard({
     onKeep: keep,
     onNotAProblem: notAProblem,
     onQuestion: () => {
       if (current) {
-        setFormFor(current.key);
+        setFormFor({ key: current.key, form: current.kind === 'finding' ? 'ask' : 'question' });
       }
     },
     onNext: flow.next,
@@ -161,15 +203,13 @@ export function FlowPage(props: FlowPageProps) {
   }, !posting);
 
   const decidedCounts = useMemo(() => ({
-    findings: items.filter(item => item.kind === 'finding' && decided.has(item.key)).length + dismissed.filter(finding => decided.has(`finding:${finding.thread.id}`)).length,
+    findings: [...findings, ...dismissed].filter(finding => decided.has(findingKey(finding))).length,
     decisions: items.filter(item => item.kind === 'decision' && decided.has(item.key)).length,
     interfaces: items.filter(item => item.kind === 'interface' && decided.has(item.key)).length,
-  }), [items, dismissed, decided]);
+  }), [findings, items, dismissed, decided]);
 
   const position = current ? positionOf(items, current.key) : null;
-  const where = current && position
-    ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}`
-    : flow.screen.kind === 'post' ? 'Post' : 'Brief';
+  const where = current && position ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}` : SCREEN_LABELS[flow.screen.kind];
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" data-testid="review-flow">
@@ -183,6 +223,7 @@ export function FlowPage(props: FlowPageProps) {
           screen={flow.screen}
           currentKey={current?.key ?? null}
           decided={decided}
+          onPr={{ count: onPr.length, read: flow.onPrRead }}
           onSelect={flow.setScreen}
         />
         <main className="flex-1 min-w-0">
@@ -192,17 +233,29 @@ export function FlowPage(props: FlowPageProps) {
               summary={info.github && githubDetails ? firstParagraph(githubDetails.prBody) : ''}
               files={diff.stats.filesChanged}
               linesChanged={diff.stats.totalAdditions + diff.stats.totalDeletions}
-              severityCounts={countBySeverity(findings, severities)}
+              severityCounts={countBySeverity(toDecide, severities)}
               severities={severities}
-              findings={findings.length}
+              findings={toDecide.length}
               decisions={items.filter(item => item.kind === 'decision').length}
               interfaces={items.filter(item => item.kind === 'interface').length}
+              onPr={onPr.length}
               groups={groups}
               filesByPath={filesByPath}
               theme={theme}
               onStart={flow.start}
               onOpenFile={path => onOpenInDiff({ filePath: path })}
               onReviewFinding={key => flow.setScreen({ kind: 'item', key })}
+              onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
+            />
+          )}
+          {flow.screen.kind === 'onPr' && (
+            <OnPrScreen
+              threads={onPr}
+              diffPaths={diffPaths}
+              filesByPath={filesByPath}
+              theme={theme}
+              commentActions={commentActions}
+              onOpenInDiff={onOpenInDiff}
             />
           )}
           {current?.kind === 'finding' && (
@@ -216,7 +269,7 @@ export function FlowPage(props: FlowPageProps) {
               onDraftChange={body => setDraft(body === null ? null : { key: current.key, body })}
               onSaveDraft={saveDraft}
               asking={formOpen}
-              onAskingChange={asking => setFormFor(asking ? current.key : null)}
+              onAskingChange={asking => setFormFor(asking ? { key: current.key, form: 'ask' } : null)}
               onKeep={keep}
               onNotAProblem={notAProblem}
               onLater={flow.next}
@@ -229,8 +282,12 @@ export function FlowPage(props: FlowPageProps) {
               item={current}
               file={filesByPath.get(current.filePath)}
               theme={theme}
-              questioning={formOpen}
-              onQuestioningChange={questioning => setFormFor(questioning ? current.key : null)}
+              questioning={openForm === 'question'}
+              onQuestioningChange={questioning => setFormFor(questioning ? { key: current.key, form: 'question' } : null)}
+              asking={openForm === 'ask'}
+              onAskingChange={asking => setFormFor(asking ? { key: current.key, form: 'ask' } : null)}
+              onAsk={askAgent}
+              conversation={conversation}
               onQuestion={question}
               onAgree={flow.decide}
               onLater={flow.next}
@@ -239,8 +296,10 @@ export function FlowPage(props: FlowPageProps) {
           )}
           {flow.screen.kind === 'post' && (
             <PostScreen
-              open={findings}
+              toPost={toDecide}
               dismissed={dismissed}
+              onPr={onPr.length}
+              onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               decided={decidedCounts}
               onPost={githubDetails ? () => setPosting(true) : null}
               onBack={flow.previous}

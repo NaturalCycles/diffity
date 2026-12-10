@@ -94,9 +94,18 @@ export interface GroupSummary extends FileGroup {
   hasFinding: boolean;
   /** The open findings in the group's files, most severe first. */
   findings: Finding[];
+  /** The threads in the group's files that are on the pull request already. */
+  onPr: Finding[];
 }
 
-export function summariseGroups(groups: FileGroup[], files: DiffFile[], findings: Finding[], pathOf: (file: DiffFile) => string): GroupSummary[] {
+/** `findings` are the ones to decide on, counted in the group's chips; `onPr` are only listed. */
+export function summariseGroups(
+  groups: FileGroup[],
+  files: DiffFile[],
+  findings: Finding[],
+  pathOf: (file: DiffFile) => string,
+  onPr: Finding[] = [],
+): GroupSummary[] {
   const linesByPath = new Map(files.map(file => [pathOf(file), file.additions + file.deletions]));
   return groups.map(group => {
     const members = new Set(group.files);
@@ -108,6 +117,7 @@ export function summariseGroups(groups: FileGroup[], files: DiffFile[], findings
       severities: [...new Set(ranked.map(finding => finding.severity))],
       hasFinding: inGroup.length > 0,
       findings: ranked,
+      onPr: onPr.filter(finding => members.has(finding.thread.filePath)),
     };
   });
 }

@@ -1,12 +1,17 @@
 import type { Finding } from '../../lib/findings';
 import type { FlowCounts } from '../../lib/flow-items';
 import { cn } from '../../lib/cn';
+import { OnPrLink } from './brief';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
 
 interface PostScreenProps {
-  open: Finding[];
+  /** The findings this post sends: the ones not on the pull request yet. */
+  toPost: Finding[];
   dismissed: Finding[];
+  /** How many threads are already on the pull request, read on their own screen. */
+  onPr: number;
+  onOpenOnPr: () => void;
   /** What the reader decided on in each part of the flow. */
   decided: Pick<FlowCounts, 'findings' | 'decisions' | 'interfaces'>;
   /** Null when the session has no pull request to post to. */
@@ -15,9 +20,8 @@ interface PostScreenProps {
 }
 
 export function PostScreen(props: PostScreenProps) {
-  const { open, dismissed, decided, onPost, onBack } = props;
-  // What posting sends: the findings that are not on the pull request yet.
-  const ready = open.filter(finding => finding.origin === 'local').length;
+  const { toPost, dismissed, onPr, onOpenOnPr, decided, onPost, onBack } = props;
+  const ready = toPost.length;
 
   return (
     <div className="flex flex-col gap-7">
@@ -28,16 +32,21 @@ export function PostScreen(props: PostScreenProps) {
         </h1>
         <p className="text-text-secondary">
           You went through {plural(decided.findings, 'finding')}, {plural(decided.decisions, 'decision')} and{' '}
-          {plural(decided.interfaces, 'interface change')}.
+          {plural(decided.interfaces, 'interface change')}. You choose Comment, Approve or Request changes in the next step.
         </p>
       </section>
 
-      {open.length + dismissed.length > 0 && (
-        <ul className="border border-border rounded-lg bg-bg-secondary overflow-hidden divide-y divide-border" aria-label="Findings">
-          {[...open, ...dismissed].map(finding => (
-            <FindingRow key={finding.thread.id} finding={finding} muted={finding.thread.status === 'dismissed'} />
-          ))}
-        </ul>
+      {(toPost.length + dismissed.length > 0 || onPr > 0) && (
+        <div className="flex flex-col gap-3">
+          {toPost.length + dismissed.length > 0 && (
+            <ul className="border border-border rounded-lg bg-bg-secondary overflow-hidden divide-y divide-border" aria-label="Findings">
+              {[...toPost, ...dismissed].map(finding => (
+                <FindingRow key={finding.thread.id} finding={finding} muted={finding.thread.status === 'dismissed'} />
+              ))}
+            </ul>
+          )}
+          {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -62,8 +71,6 @@ function FindingRow(props: { finding: Finding; muted: boolean }) {
         <SeverityChip severity={finding.severity} rank={finding.rank} className={muted ? 'opacity-60' : undefined} />
         <span className="font-mono text-xs text-text-secondary break-all">{thread.filePath}:{lines}</span>
         {muted && <span className="text-xs">marked not a problem</span>}
-        {!muted && finding.origin === 'github' && <span className="text-xs text-text-secondary">on GitHub{finding.author ? ` · ${finding.author}` : ''}</span>}
-        {!muted && finding.origin === 'posted' && <span className="text-xs text-text-secondary">already posted</span>}
       </span>
       <span className={cn('text-sm break-words', !muted && 'text-text')}>{finding.title}</span>
     </li>
