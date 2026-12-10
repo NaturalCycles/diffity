@@ -7,15 +7,15 @@ export const PLAIN_TITLE = 'diffity';
 export const WORKING_SYMBOL = '◌';
 /** The review is done and no review was posted to the pull request from this session since. */
 export const NOT_POSTED_SYMBOL = '●';
-/** The review is done and a review was posted to the pull request from this session after it. */
+/** The review is done and a review was posted to the pull request from this session since it started. */
 export const POSTED_SYMBOL = '✓';
 
 export interface PageTitleInput {
   reviewState: ReviewState | undefined;
   /** The agent has taken a request on this session and not answered it yet. */
   agentWorking: boolean;
-  /** When the agent's review last finished, or null when it has not. */
-  reviewDoneAt: string | null;
+  /** When the agent's last review run started, or null when none did. */
+  reviewStartedAt: string | null;
   /** When a review was last posted from this session to its pull request, or null when none was. */
   postedAt: string | null;
   /** The pull request's title, once its details are loaded. */
@@ -45,7 +45,7 @@ export function pageTitle(input: PageTitleInput | null): string {
 
 /** The review's state as a tab symbol; null when no review was ever asked for. */
 export function reviewSymbol(
-  input: Pick<PageTitleInput, 'reviewState' | 'agentWorking' | 'reviewDoneAt' | 'postedAt'>,
+  input: Pick<PageTitleInput, 'reviewState' | 'agentWorking' | 'reviewStartedAt' | 'postedAt'>,
 ): string | null {
   if (input.agentWorking || isReviewOutstanding(input.reviewState)) {
     return WORKING_SYMBOL;
@@ -56,9 +56,13 @@ export function reviewSymbol(
   return null;
 }
 
-/** A review run again after a post has new findings that the post did not carry. Both times are ISO strings from the server. */
-function postedSinceReview(input: Pick<PageTitleInput, 'reviewDoneAt' | 'postedAt'>): boolean {
-  return input.postedAt !== null && (input.reviewDoneAt === null || input.postedAt >= input.reviewDoneAt);
+/**
+ * A post belongs to the last review run when it came after that run started: the automated review
+ * posts before it reports itself done, and a run started after a post has findings the post did
+ * not carry. Both times are ISO strings from the server.
+ */
+function postedSinceReview(input: Pick<PageTitleInput, 'reviewStartedAt' | 'postedAt'>): boolean {
+  return input.postedAt !== null && (input.reviewStartedAt === null || input.postedAt >= input.reviewStartedAt);
 }
 
 function titleOf(input: PageTitleInput): string {

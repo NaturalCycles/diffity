@@ -4,7 +4,7 @@ import { pageTitle, type PageTitleInput } from '../src/lib/page-title';
 const pullRequest: PageTitleInput = {
   reviewState: 'none',
   agentWorking: false,
-  reviewDoneAt: null,
+  reviewStartedAt: null,
   postedAt: null,
   prTitle: 'fix: a session follows the head',
   description: 'PR #126',
@@ -23,7 +23,7 @@ const local: PageTitleInput = {
 };
 
 const where = 'NaturalCycles/diffity#126';
-const done = { reviewState: 'done', reviewDoneAt: '2026-12-10T10:00:00.000Z' } as const;
+const done = { reviewState: 'done', reviewStartedAt: '2026-12-10T10:00:00.000Z' } as const;
 const postedAfter = '2026-12-10T10:05:00.000Z';
 const postedBefore = '2026-12-10T09:55:00.000Z';
 
@@ -37,9 +37,9 @@ describe('the review page title', () => {
     ['stale', { ...pullRequest, reviewState: 'stale' }, `◌ fix: a session follows the head · ${where}`],
     ['agent answering a request', { ...pullRequest, agentWorking: true }, `◌ fix: a session follows the head · ${where}`],
     ['done, nothing posted', { ...pullRequest, ...done }, `● fix: a session follows the head · ${where}`],
-    ['done, posted after it', { ...pullRequest, ...done, postedAt: postedAfter }, `✓ fix: a session follows the head · ${where}`],
-    ['done again after the last post', { ...pullRequest, ...done, postedAt: postedBefore }, `● fix: a session follows the head · ${where}`],
-    ['done with no finish time, posted', { ...pullRequest, reviewState: 'done', postedAt: postedBefore }, `✓ fix: a session follows the head · ${where}`],
+    ['done, posted after it started', { ...pullRequest, ...done, postedAt: postedAfter }, `✓ fix: a session follows the head · ${where}`],
+    ['run again after the last post', { ...pullRequest, ...done, postedAt: postedBefore }, `● fix: a session follows the head · ${where}`],
+    ['done with no start time, posted', { ...pullRequest, reviewState: 'done', postedAt: postedBefore }, `✓ fix: a session follows the head · ${where}`],
     ['done, agent answering', { ...pullRequest, ...done, postedAt: postedAfter, agentWorking: true }, `◌ fix: a session follows the head · ${where}`],
     ['posted with no review asked for', { ...pullRequest, postedAt: postedAfter }, `fix: a session follows the head · ${where}`],
     ['review state not known', { ...pullRequest, reviewState: undefined }, `fix: a session follows the head · ${where}`],

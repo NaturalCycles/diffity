@@ -109,7 +109,7 @@ export function DiffPage() {
   const title = pageTitle(reviewsEnabled && serverThreads === undefined ? null : {
     reviewState: info?.review?.state,
     agentWorking: (liveStatus?.working ?? 0) > 0,
-    reviewDoneAt: info?.review?.doneAt ?? null,
+    reviewStartedAt: info?.review?.startedAt ?? null,
     postedAt: info?.postedReview?.at ?? null,
     prTitle: githubDetails?.prTitle ?? null,
     description: info?.description ?? '',
