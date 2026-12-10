@@ -1,5 +1,7 @@
 import type { DiffFile } from '@diffity/parser';
 import type { FlowItem } from '../../lib/flow-items';
+import type { CommentThread } from '../comments/types';
+import { CommentBubble } from '../comments/comment-bubble';
 import { CommentForm } from '../comments/comment-form';
 import { MarkdownContent } from '../layout/markdown-content';
 import { CodeExcerpt } from './code-excerpt';
@@ -13,14 +15,25 @@ interface StepCardProps {
   onQuestioningChange: (questioning: boolean) => void;
   /** Settles once the question is saved as a thread, and rejects when it could not be. */
   onQuestion: (body: string) => Promise<void>;
+  asking: boolean;
+  onAskingChange: (asking: boolean) => void;
+  /** Settles once the question is handed to the agent, and rejects when it could not be. */
+  onAsk: (body: string) => Promise<void>;
+  /** The questions to the agent on the step's lines, with its answers. */
+  conversation: CommentThread[];
   onAgree: () => void;
   onLater: () => void;
   onOpenInDiff: () => void;
 }
 
-/** A decision or an interface change from the walkthrough. */
+/**
+ * A decision or an interface change from the walkthrough. Asking the agent about it keeps the
+ * reader on the step, where the conversation shows the answer.
+ */
 export function StepCard(props: StepCardProps) {
-  const { item, file, theme, questioning, onQuestioningChange, onQuestion, onAgree, onLater, onOpenInDiff } = props;
+  const {
+    item, file, theme, questioning, onQuestioningChange, onQuestion, asking, onAskingChange, onAsk, conversation, onAgree, onLater, onOpenInDiff,
+  } = props;
   const step = item.step;
   if (!step) {
     return null;
@@ -53,6 +66,16 @@ export function StepCard(props: StepCardProps) {
         onOpenInDiff={onOpenInDiff}
       />
 
+      {conversation.length > 0 && (
+        <section className="flex flex-col gap-3" aria-label="Conversation with the agent">
+          {conversation.map(thread => (
+            <div key={thread.id} className="flex flex-col gap-1 rounded-lg bg-bg-secondary">
+              {thread.comments.map(comment => <CommentBubble key={comment.id} comment={comment} />)}
+            </div>
+          ))}
+        </section>
+      )}
+
       {questioning && (
         <CommentForm
           lineLabel={`Question the author on ${step.filePath}, ${lines}`}
@@ -63,9 +86,20 @@ export function StepCard(props: StepCardProps) {
         />
       )}
 
+      {asking && (
+        <CommentForm
+          lineLabel="Ask the agent about this step; it answers here"
+          placeholder="What do you want to know?"
+          submitLabel="Ask Claude"
+          onSubmit={onAsk}
+          onCancel={() => onAskingChange(false)}
+        />
+      )}
+
       <div className="flex flex-wrap items-center gap-2.5">
         <FlowButton variant="primary" shortcut="K" onClick={onAgree}>Agree</FlowButton>
         <FlowButton shortcut="Q" onClick={() => onQuestioningChange(true)} disabled={questioning}>Question the author</FlowButton>
+        <FlowButton onClick={() => onAskingChange(true)} disabled={asking}>Ask the agent</FlowButton>
         <span className="grow" />
         <FlowButton variant="quiet" shortcut="J" onClick={onLater}>Decide later</FlowButton>
       </div>

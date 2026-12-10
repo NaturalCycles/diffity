@@ -77,11 +77,7 @@ export function Brief(props: BriefProps) {
             onStart={interfaces > 0 ? () => onStart('interface') : undefined}
           />
         </div>
-        {onPr > 0 && (
-          <button type="button" className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer" onClick={onOpenOnPr}>
-            {plural(onPr, 'comment')} already on the pull request
-          </button>
-        )}
+        {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
       </section>
 
       <section className="flex flex-col gap-3">
@@ -138,6 +134,15 @@ function EntryCard(props: EntryCardProps) {
     <button type="button" className={cn(cardClass, 'border-accent bg-accent/5 text-text hover:bg-accent/10 cursor-pointer')} onClick={onStart}>
       {content}
       <span className="mt-1 font-semibold text-accent">Start here →</span>
+    </button>
+  );
+}
+
+/** The one quiet line that leads to the threads already on the pull request. */
+export function OnPrLink(props: { count: number; onOpen: () => void }) {
+  return (
+    <button type="button" className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer" onClick={props.onOpen}>
+      {plural(props.count, 'comment')} already on the pull request
     </button>
   );
 }

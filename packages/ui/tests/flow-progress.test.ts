@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { evictOldest, loadDecided, saveDecided } from '../src/lib/flow-progress';
+import { evictOldest, loadDecided, onPrReadKey, saveDecided } from '../src/lib/flow-progress';
+import type { Finding } from '../src/lib/findings';
+import { makeComment, makeThread } from './helpers/wire';
 
 describe('flow progress in localStorage', () => {
   let store: Map<string, string>;
@@ -73,3 +75,28 @@ describe('evictOldest', () => {
     expect(Object.keys(evictOldest({ a: entry(3), b: entry(1), c: entry(2) }, 2)).sort()).toEqual(['a', 'c']);
   });
 });
+
+describe('onPrReadKey', () => {
+  it('changes when a thread is swapped for another at the same count', () => {
+    expect(onPrReadKey([onPr('a', 1)])).not.toBe(onPrReadKey([onPr('b', 1)]));
+  });
+
+  it('changes when a thread gets a reply', () => {
+    expect(onPrReadKey([onPr('a', 1), onPr('b', 1)])).not.toBe(onPrReadKey([onPr('a', 1), onPr('b', 2)]));
+  });
+
+  it('is the same for the same threads in another order', () => {
+    expect(onPrReadKey([onPr('a', 1), onPr('b', 2)])).toBe(onPrReadKey([onPr('b', 2), onPr('a', 1)]));
+    expect(onPrReadKey([onPr('a', 1)])).toMatch(/^on-pr:[0-9a-z]+$/);
+  });
+});
+
+/** A thread from GitHub with `comments` comments, as the flow reads it. */
+function onPr(id: string, comments: number): Finding {
+  const thread = makeThread({
+    id,
+    comments: Array.from({ length: comments }, (_, index) => makeComment({ id: `${id}-${index}` })),
+    githubCommentId: 1,
+  });
+  return { thread, origin: 'github', author: 'reviewer', severity: null, rank: 0, title: id, detail: '' };
+}

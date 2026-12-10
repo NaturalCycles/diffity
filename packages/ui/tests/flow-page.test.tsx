@@ -16,6 +16,7 @@ vi.mock('../src/hooks/use-highlighter', () => ({
 
 import { FlowPage } from '../src/components/flow/flow-page';
 import { useCommentActions } from '../src/hooks/use-comment-actions';
+import { saveDecided } from '../src/lib/flow-progress';
 
 const RAW_DIFF = `diff --git a/src/core.ts b/src/core.ts
 index 1111111..2222222 100644
@@ -124,12 +125,22 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   return json({});
 }
 
-function Harness(props: { threads: CommentThread[]; tours?: Tour[]; groups?: RepoInfoResponse['fileGroups']; details?: GitHubDetails }) {
+interface HarnessProps {
+  threads: CommentThread[];
+  tours?: Tour[];
+  groups?: RepoInfoResponse['fileGroups'];
+  details?: GitHubDetails;
+  /** Whether the session is on a pull request; by default, whether `details` are given. */
+  github?: boolean;
+}
+
+function Harness(props: HarnessProps) {
   const commentActions = useCommentActions('s1', true);
+  const github = props.github ?? !!props.details;
   return (
     <FlowPage
       diff={diff}
-      info={{ ...info, fileGroups: props.groups ?? null, github: props.details ? { owner: 'acme', repo: 'widgets' } : null }}
+      info={{ ...info, fileGroups: props.groups ?? null, github: github ? { owner: 'acme', repo: 'widgets' } : null }}
       sessionId="s1"
       threads={props.threads}
       tours={props.tours}
@@ -145,17 +156,23 @@ function Harness(props: { threads: CommentThread[]; tours?: Tour[]; groups?: Rep
 }
 
 let setShownThreads: (threads: CommentThread[]) => void = () => {};
+let setShownDetails: (details: GitHubDetails | undefined) => void = () => {};
 
-/** The harness with threads a test changes while the page is open. */
-function Changing(props: { threads: CommentThread[] }) {
+/** The harness with threads and pull request details a test changes while the page is open. */
+function Changing(props: Omit<HarnessProps, 'tours' | 'groups'>) {
   const [shown, setShown] = useState(props.threads);
+  const [details, setDetails] = useState(props.details);
   setShownThreads = setShown;
-  return <Harness threads={shown} />;
+  setShownDetails = setDetails;
+  return <Harness threads={shown} details={details} github={props.github} />;
 }
 
-function mountChanging(threadsAtStart: CommentThread[], url: string) {
+function mountChanging(threadsAtStart: CommentThread[], url: string, options: Omit<HarnessProps, 'threads' | 'tours' | 'groups'> = {}) {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([{ path: '/diff', element: <Changing threads={threadsAtStart} /> }], { initialEntries: [url] });
+  const router = createMemoryRouter(
+    [{ path: '/diff', element: <Changing threads={threadsAtStart} {...options} /> }],
+    { initialEntries: [url] },
+  );
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
@@ -417,6 +434,54 @@ describe('a decision', () => {
     expect(rail().queryByText(/decided/)).toBeNull();
   });
 
+  it('asks the agent about the step on its lines, and stays on it undecided', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [], tours });
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    await user.click(screen.getByRole('button', { name: 'Ask the agent' }));
+    expect(screen.queryByPlaceholderText(/What should the author explain/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ask Claude' })).toBeTruthy();
+    await user.type(screen.getByPlaceholderText('What do you want to know?'), 'Why one more?');
+    await user.click(screen.getByRole('button', { name: 'Ask Claude' }));
+
+    await waitFor(() => expect(requests.some(request => request.method === 'POST' && request.path === '/api/threads')).toBe(true));
+    expect(requests.find(request => request.method === 'POST' && request.path === '/api/threads')?.body).toMatchObject({
+      sessionId: 's1', filePath: 'src/core.ts', side: 'new', startLine: 3, endLine: 4, body: 'Why one more?',
+      author: { type: 'user' }, anchorContent: '  return a + 1;\n}', ask: true,
+    });
+    await waitFor(() => expect(screen.queryByPlaceholderText('What do you want to know?')).toBeNull());
+    expect(screen.getByText('Decision 1 of 1')).toBeTruthy();
+    expect(rail().queryByText(/decided/)).toBeNull();
+  });
+
+  it('shows the conversation with the agent on the step\'s lines', () => {
+    const aside = makeThread({
+      id: 'aside', sessionId: 's1', filePath: 'src/core.ts', startLine: 4, endLine: 4,
+      comments: [
+        makeComment({ id: 'c-asked', kind: 'aside', body: 'Why one more?', author: { name: 'You', type: 'user' } }),
+        makeComment({ id: 'c-answer', kind: 'aside', body: 'Callers count from one.' }),
+      ],
+    });
+    const elsewhere = makeThread({
+      id: 'elsewhere', sessionId: 's1', filePath: 'src/view.ts', startLine: 3, endLine: 3,
+      comments: [makeComment({ id: 'c-elsewhere', kind: 'aside', body: 'Another file.' })],
+    });
+    mount({ threads: [aside, elsewhere], tours }, '/diff?mode=flow&at=step%3Ad1');
+
+    const conversation = within(screen.getByRole('region', { name: 'Conversation with the agent' }));
+    expect(conversation.getByText('Why one more?')).toBeTruthy();
+    expect(conversation.getByText('Callers count from one.')).toBeTruthy();
+    expect(conversation.queryByText('Another file.')).toBeNull();
+  });
+
+  it('does not show a finding on the step\'s lines as a conversation', () => {
+    mount({ threads: [finding('review', 'src/core.ts', 3, 'P2: Check the sum.')], tours }, '/diff?mode=flow&at=step%3Ad1');
+
+    expect(screen.getByText('Decision 1 of 1')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Conversation with the agent' })).toBeNull();
+  });
+
   it('leaves reading stops out of the flow', () => {
     mount({ threads: [], tours });
 
@@ -624,7 +689,7 @@ describe('threads already on the pull request', () => {
     ]);
     await user.click(rail().getByRole('button', { name: /Already on the PR/ }));
     expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 3read');
-    expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toEqual(['on-pr:3']);
+    expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toEqual([expect.stringMatching(/^on-pr:/)]);
 
     cleanup();
     mount({ threads: [...all, fromGitHub('later', 'src/view.ts', 1, 'One more.', 'reviewer')], details });
@@ -664,9 +729,74 @@ describe('threads already on the pull request', () => {
     await user.keyboard('k');
     expect(current()).toBe('Post');
     expect(screen.getByText(/You went through 1 finding,/)).toBeTruthy();
-    expect(within(screen.getByRole('list', { name: 'Findings' })).getByText(/on GitHub · Copilot/)).toBeTruthy();
     await user.keyboard('p');
     expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+  });
+
+  it('are not rows on the post screen, which leads to them from one line', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: all, details }, '/diff?mode=flow&at=post');
+
+    const rows = within(screen.getByRole('list', { name: 'Findings' })).getAllByRole('listitem');
+    expect(rows.map(row => row.textContent)).toEqual([
+      expect.stringContaining('The flag is always true.'), expect.stringContaining('The name is vague.'),
+    ]);
+    expect(screen.queryByText(/on GitHub|already posted|Copilot says/)).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
+    expect(screen.getByText(/You choose Comment, Approve or Request changes in the next step\./)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '3 comments already on the pull request' }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Already on the pull request');
+  });
+
+  it('keeps posting open with nothing new to post, as for an approval', () => {
+    mount({ threads: [copilot], details }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No new comments for the PR');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post to GitHub' }).disabled).toBe(false);
+    expect(screen.queryByRole('list', { name: 'Findings' })).toBeNull();
+    expect(screen.getByRole('button', { name: '1 comment already on the pull request' })).toBeTruthy();
+  });
+
+  it('is unread again once a reply arrives on one of them', async () => {
+    const user = userEvent.setup({ delay: null });
+    mountChanging(all, '/diff?mode=flow&at=on-pr', { details });
+    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 3read');
+
+    await user.click(rail().getByRole('button', { name: 'Brief' }));
+    const replied = { ...copilot, comments: [...copilot.comments, makeComment({ id: 'c-copilot-2', body: 'Agreed.' })] };
+    act(() => setShownThreads(all.map(thread => (thread.id === 'copilot' ? replied : thread))));
+    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 3');
+  });
+
+  it('counts a kept finding that was posted since on the post screen', () => {
+    saveDecided('s1', ['finding:posted']);
+    mount({ threads: [posted] }, '/diff?mode=flow&at=post');
+    expect(screen.getByText(/You went through 1 finding,/)).toBeTruthy();
+  });
+
+  it('leaves out the threads from GitHub until the pull request\'s author is known', () => {
+    mountChanging([copilot, posted], '/diff?mode=flow', { github: true });
+    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 1');
+
+    act(() => setShownDetails(details));
+    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 2');
+  });
+
+  it('goes on to posting with j, and back to the last item with p', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: all, details }, '/diff?mode=flow&at=on-pr');
+
+    await user.keyboard('j');
+    expect(current()).toBe('Post');
+    await user.click(rail().getByRole('button', { name: /Already on the PR/ }));
+    await user.keyboard('p');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    cleanup();
+
+    mount({ threads: [copilot], details }, '/diff?mode=flow&at=on-pr');
+    await user.keyboard('p');
+    expect(current()).toBe('Brief');
   });
 
   it('shows them for an old link to one of them as a finding', () => {

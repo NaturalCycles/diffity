@@ -1,4 +1,4 @@
-import type { CommentSide, Tour, TourStep } from '@diffity/api';
+import type { CommentSide, CommentThread, Tour, TourStep } from '@diffity/api';
 import type { Finding } from './findings';
 
 export type FlowItemKind = 'finding' | 'decision' | 'interface';
@@ -52,6 +52,20 @@ export function isPrAuthors(finding: Finding, prAuthor: string | null): boolean 
 /** The threads already on the pull request that the flow shows for reading, in the order given. */
 export function threadsOnPr(findings: Finding[], prAuthor: string | null): Finding[] {
   return findings.filter(finding => !isToDecide(finding) && !isPrAuthors(finding, prAuthor));
+}
+
+/**
+ * The conversations with the agent about a step: threads without a review comment, so never
+ * posted, on the step's file with lines that overlap the step's.
+ */
+export function asidesAt(threads: CommentThread[], step: TourStep): CommentThread[] {
+  return threads.filter(thread =>
+    thread.filePath === step.filePath
+    && thread.side === 'new'
+    && thread.startLine <= step.endLine
+    && thread.endLine >= step.startLine
+    && thread.comments.length > 0
+    && !thread.comments.some(comment => comment.kind === 'review'));
 }
 
 export function findingKey(finding: Finding): string {
