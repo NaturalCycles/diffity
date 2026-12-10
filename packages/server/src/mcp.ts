@@ -578,6 +578,9 @@ export function createMcpServer(ctx: McpContext): McpServer {
         throw new ServiceError(`Thread ${found.id.slice(0, 8)} is ${found.status}; only open findings get a verdict`);
       }
       const finding = found.comments.find(comment => comment.kind === 'review');
+      if (!found.carried || found.filePath === GENERAL_THREAD_FILE_PATH || !finding) {
+        throw new ServiceError(`Thread ${found.id.slice(0, 8)} is not a finding carried from an older head; only those get a verdict`);
+      }
       if (verdict === 'changed') {
         await recheckChanged(found, record, finding, args);
       } else if (verdict === 'fixed' && !args.note?.trim()) {

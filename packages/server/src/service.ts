@@ -627,7 +627,7 @@ export class ReviewService {
     return {
       previousHead: session.updateFromSha,
       head: session.headSha,
-      carriedFindings: open.filter(thread => thread.carried && findingOf(thread) !== undefined).length,
+      carriedFindings: open.filter(thread => thread.carried && thread.filePath !== GENERAL_THREAD_FILE_PATH && findingOf(thread) !== undefined).length,
     };
   }
 

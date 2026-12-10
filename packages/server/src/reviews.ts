@@ -155,9 +155,6 @@ interface TourStepRow {
   created_at: string;
 }
 
-/** As many as the browser keeps the reader's progress for. */
-const EARLIER_SESSIONS_LIMIT = 20;
-
 const THREAD_SELECT = 'SELECT t.*, s.head_sha AS session_head_sha FROM threads t JOIN sessions s ON s.id = t.session_id';
 
 const SESSION_SELECT = `
@@ -487,7 +484,7 @@ export class Reviews {
       `SELECT p.id FROM sessions p JOIN sessions s ON s.id = $2 AND s.user_id = $1
         WHERE p.user_id = $1 AND p.repo_id = s.repo_id AND p.pr_number = s.pr_number
           AND (p.created_at, p.seq) < (s.created_at, s.seq)
-        ORDER BY p.created_at DESC, p.seq DESC LIMIT ${EARLIER_SESSIONS_LIMIT}`,
+        ORDER BY p.created_at DESC, p.seq DESC`,
       [userId, sessionId],
     );
     return rows.map(row => row.id);

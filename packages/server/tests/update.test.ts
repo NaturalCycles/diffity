@@ -197,6 +197,28 @@ describe('the tools that update a review', () => {
     });
   });
 
+  it('give a verdict to carried findings only, and count only those', async () => {
+    const gus = await user('gus@example.com');
+    const first = (await tool<{ session: string }>(gus.agent, 'create_session', { repo: 'acme/widgets', pr: 1 })).session;
+    await tool(gus.agent, 'review_start', { session: first });
+    const carried = await comment(gus, first, 'src.ts', 10, 'P2: Line ten is untested.');
+    const { thread: general } = await tool<{ thread: string }>(gus.agent, 'general_comment', { session: first, body: 'One finding.' });
+    await tool(gus.agent, 'review_done', { session: first });
+    await onHead2(async () => {
+      const current = await advance(gus, first);
+      const started = await tool<{ update: { carriedFindings: number } }>(gus.agent, 'review_start', { session: current });
+      expect(started.update.carriedFindings).toBe(1);
+      const added = await comment(gus, current, 'src.ts', 6, 'P2: New lines need a test.');
+
+      expect(await failed(gus.agent, 'recheck', { id: general, verdict: 'fixed', note: 'Gone.' })).toContain('not a finding carried');
+      expect(await failed(gus.agent, 'recheck', { id: added, verdict: 'changed', body: 'Other words' })).toContain('not a finding carried');
+      await tool(gus.agent, 'recheck', { id: carried, verdict: 'still_valid' });
+      const after = await threads(gus, current);
+      expect(after.find(thread => thread.id === general)).toMatchObject({ status: 'open', recheck: null });
+      expect(after.find(thread => thread.id === added)?.comments[0].body).toBe('P2: New lines need a test.');
+    });
+  });
+
   it('edit a carried walkthrough that is ready, marking what is new and what changed at the head', async () => {
     const gil = await user('gil@example.com');
     const first = (await tool<{ session: string }>(gil.agent, 'create_session', { repo: 'acme/widgets', pr: 1 })).session;
