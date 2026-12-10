@@ -62,7 +62,9 @@ on that session, else in the flow when an agent's review is under way or the ses
 finding by an agent or a finished walkthrough, else in the diff. The mode and the flow's screen
 (`?at=` an item, or `post`) are in the URL, so the browser's Back returns to the screen the reader
 left. While the agent's review is queued or under way the flow shows a waiting screen, and the
-brief once the review is done.
+brief once the review is done. The browser tab shows the pull request's title and
+`owner/repo#number` (else the session's description and repository name), after `◌` while the agent
+works, `●` when its review is done with open findings, or `✓` when it is done with none.
 
 The agent shapes the flow with two tools. `tour_step` takes an optional `kind`: `stop` (the
 default) is a stop in the reading order, `decision` is a choice the author made that the reader

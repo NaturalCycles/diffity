@@ -46,6 +46,13 @@ describe('the API client', () => {
     return fetchMock.mock.calls.map(call => String((call as unknown[])[0]));
   }
 
+  it('fails a threads request the server refused, so a cached list is not replaced by an empty one', async () => {
+    vi.resetModules();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } })));
+    const api = await import('../src/lib/api');
+    await expect(api.fetchThreads('sid')).rejects.toThrow('down');
+  });
+
   it('asks the server at the root when the page has no base', async () => {
     expect(await requestedUrls(undefined)).toEqual([
       '/api/info',

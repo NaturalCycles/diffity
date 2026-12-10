@@ -7,6 +7,7 @@ import type {
   CommentThread,
   DiffResponse,
   RepoInfoResponse,
+  ReviewRun,
   Tour,
 } from '@diffity/api';
 import { makeThread, makeComment } from './helpers/wire';
@@ -165,6 +166,36 @@ describe('the diff page, mounted whole', () => {
       mountDiffPage();
 
       await screen.findByText(/no changes|nothing to/i, undefined, { timeout: 4000 });
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
+describe('the browser tab title', () => {
+  it('names the session and follows the review from running to done', async () => {
+    const review: ReviewRun = { state: 'reviewing', queuedAt: null, startedAt: null, doneAt: null, note: '' };
+    let current: RepoInfoResponse = { ...info, review };
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (new URL(url, 'http://localhost').pathname === '/api/info') {
+        return Promise.resolve(new Response(JSON.stringify(current), { status: 200 }));
+      }
+      return stubbedFetch(input);
+    });
+    try {
+      document.title = 'diffity';
+      mountDiffPage();
+
+      await waitFor(() => expect(document.title).toBe('◌ Unstaged changes · repo'), { timeout: 4000 });
+
+      current = { ...info, review: { ...review, state: 'done' } };
+      await queryClient.invalidateQueries({ queryKey: ['repo-info'] });
+
+      await waitFor(() => expect(document.title).toBe('● Unstaged changes · repo'), { timeout: 4000 });
+
+      cleanup();
+      expect(document.title).toBe('diffity');
     } finally {
       vi.stubGlobal('fetch', stubbedFetch);
     }
