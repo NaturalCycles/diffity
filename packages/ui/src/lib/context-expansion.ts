@@ -204,7 +204,8 @@ export function excerptLines(
       if (number !== null) {
         last = number;
       }
-      if (position >= low && position <= high) {
+      // A row of the other side before this side's first line sits at 0.5, still inside a window from line 1.
+      if ((position >= low || low === 1) && position <= high) {
         result.push(line);
       }
     }

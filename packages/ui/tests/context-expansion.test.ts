@@ -373,6 +373,24 @@ describe('excerptLines', () => {
     expect(show(excerptLines([], 'new', 5, 5, 1, 1, base, null).lines)).toEqual(['c4/4', 'c5/5', 'c6/6']);
   });
 
+  it('keeps a replacement’s deletions in a window from the first line, and only there', () => {
+    const replaced: DiffHunk = {
+      header: '@@ -1,3 +1,3 @@', oldStart: 1, oldCount: 3, newStart: 1, newCount: 3,
+      lines: [line('delete', 'old', 1, null), line('add', 'new', null, 1), line('context', 'l2', 2, 2), line('context', 'l3', 3, 3)],
+    };
+    expect(show(excerptLines([replaced], 'new', 1, 1, 0, 1, null, 3).lines)).toEqual(['d1/-', 'a-/1', 'c2/2']);
+    expect(show(excerptLines([replaced], 'new', 1, 1, 3, 0, null, 3).lines)).toEqual(['d1/-', 'a-/1']);
+    expect(show(excerptLines([replaced], 'new', 2, 2, 0, 1, null, 3).lines)).toEqual(['c2/2', 'c3/3']);
+  });
+
+  it('keeps an insertion above the first line in an old-side window from line 1', () => {
+    const inserted: DiffHunk = {
+      header: '@@ -1,2 +1,3 @@', oldStart: 1, oldCount: 2, newStart: 1, newCount: 3,
+      lines: [line('add', 'top', null, 1), line('context', 'l1', 1, 2), line('context', 'l2', 2, 3)],
+    };
+    expect(show(excerptLines([inserted], 'old', 1, 1, 0, 0, null, 2).lines)).toEqual(['a-/1', 'c1/2']);
+  });
+
   it('needs nothing more for an added file', () => {
     const added: DiffHunk = {
       header: '@@ -0,0 +1,2 @@', oldStart: 0, oldCount: 0, newStart: 1, newCount: 2,
