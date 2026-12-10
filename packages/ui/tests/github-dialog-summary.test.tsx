@@ -31,11 +31,11 @@ const threads = [
   }),
 ];
 
-function renderDialog() {
+function renderDialog(shown = threads) {
   return render(
     <GitHubDialog
       details={details}
-      threads={threads}
+      threads={shown}
       sessionId="s1"
       reviewInProgress={false}
       onPulled={vi.fn()}
@@ -80,5 +80,20 @@ describe('the review summary', () => {
     renderDialog();
 
     expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull();
+  });
+});
+
+describe('the comments to post', () => {
+  it('leave out a thread brought in from GitHub until the reviewer picks it', () => {
+    const imported = makeThread({
+      id: 'imported',
+      filePath: 'src/b.ts',
+      githubCommentId: 77,
+      comments: [makeComment({ id: 'c-imported', body: 'P2: Theirs.', author: { name: 'octocat', type: 'user' } })],
+    });
+    renderDialog([...threads, imported]);
+
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/a.ts:10' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/b.ts:10' }).checked).toBe(false);
   });
 });
