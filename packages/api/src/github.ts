@@ -1,3 +1,5 @@
+import { memberOf } from './member.js';
+
 export interface GitHubRemote {
   owner: string;
   repo: string;
@@ -30,6 +32,7 @@ export interface GitHubDetails {
 
 export const REVIEW_EVENTS = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const;
 export type ReviewEvent = (typeof REVIEW_EVENTS)[number];
+export const isReviewEvent = memberOf(REVIEW_EVENTS);
 
 export const PR_COMMENT_SIDES = ['LEFT', 'RIGHT'] as const;
 export type PrCommentSide = (typeof PR_COMMENT_SIDES)[number];
@@ -69,6 +72,9 @@ export interface ReviewResult {
   skipped: number;
   failed: number;
   errors: string[];
+  /** GitHub took the review; false when nothing was sent or GitHub refused it. */
+  accepted: boolean;
+  /** Where the review is on GitHub; null also for a review GitHub took without saying where. */
   reviewUrl: string | null;
   /**
    * The commit the review was posted against, which is the one that was reviewed rather than

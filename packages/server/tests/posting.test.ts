@@ -34,6 +34,10 @@ async function post(sessionId: string, path: string, json: unknown, cookie = ali
   return { status: res.status, body: await res.json() };
 }
 
+async function info(sessionId: string, cookie = aliceCookie): Promise<RepoInfoResponse> {
+  return (await fetch(`${server.base}/s/${sessionId}/api/info`, { headers: { cookie } })).json() as Promise<RepoInfoResponse>;
+}
+
 beforeAll(async () => {
   fixture = makeFixture();
   repoPulls = { 1: { title: 'Change line ten', baseSha: fixture.mainTip, headSha: fixture.head1, author: 'alice-gh' } };
@@ -110,7 +114,7 @@ describe('posting a review', () => {
         event: 'REQUEST_CHANGES',
         comments: [{ threadId: other.id, filePath: 'src.ts', side: 'RIGHT', endLine: 11, body: 'P2: another' }],
       });
-      expect(res.body).toMatchObject({ submitted: 0, failed: 1, reviewUrl: null });
+      expect(res.body).toMatchObject({ submitted: 0, failed: 1, accepted: false, reviewUrl: null });
       expect(res.body.errors[0]).toContain('Line could not be resolved');
       expect((await server.service.reviews.getThread(aliceId, other.id))!.submittedAt).toBeNull();
     } finally {
@@ -151,6 +155,31 @@ describe('posting a review', () => {
     } finally {
       repoPulls[1].headSha = fixture.head1;
     }
+  });
+
+  it('records on the session the last review GitHub took, a bare approval too, and nothing for one it refused', async () => {
+    repoPulls[2] = { title: 'The same change again', baseSha: fixture.mainTip, headSha: fixture.head1, author: 'alice-gh' };
+    const { session } = await server.service.reviews.findOrCreateSession({
+      userId: aliceId, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 2, prMeta: null, baseSha: fixture.mainTip, headSha: fixture.head1,
+    });
+    expect((await info(session.id)).postedReview).toBeNull();
+
+    github.failReviewWith = 422;
+    try {
+      expect((await post(session.id, '/github/create-review', { event: 'APPROVE' })).body).toMatchObject({ reviewUrl: null });
+    } finally {
+      github.failReviewWith = null;
+    }
+    expect((await info(session.id)).postedReview).toBeNull();
+
+    const approved = await post(session.id, '/github/create-review', { event: 'APPROVE' });
+    expect(approved.body.reviewUrl).toContain('#pullrequestreview-');
+    const posted = (await info(session.id)).postedReview;
+    expect(posted).toEqual({ url: approved.body.reviewUrl, event: 'APPROVE', at: expect.any(String) });
+
+    const commented = await post(session.id, '/github/create-review', { event: 'COMMENT', body: 'A summary only.' });
+    expect((await info(session.id)).postedReview).toMatchObject({ url: commented.body.reviewUrl, event: 'COMMENT' });
+    expect((await info(shasSession.id)).postedReview).toBeNull();
   });
 });
 
@@ -198,9 +227,6 @@ describe('GitHub details', () => {
 });
 
 describe('a pull request that moved on', () => {
-  const info = async (sessionId: string, cookie = aliceCookie) =>
-    (await fetch(`${server.base}/s/${sessionId}/api/info`, { headers: { cookie } })).json() as Promise<RepoInfoResponse>;
-
   it('is current until the head moves, then advances to a session at the new head that the old one points to', async () => {
     expect((await info(prSession.id)).movedOn).toBeNull();
     const same = await post(prSession.id, '/advance', {});

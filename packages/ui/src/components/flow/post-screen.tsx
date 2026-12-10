@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { CommentThread } from '../comments/types';
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
+import type { PostedReview } from '@diffity/api';
 import type { GitHubDetails } from '../../lib/api';
 import type { Finding } from '../../lib/findings';
 import type { FlowCounts } from '../../lib/flow-items';
@@ -9,7 +10,9 @@ import { findingOf } from '../../lib/review-submission';
 import type { ReviewSubmission } from '../../hooks/use-review-submission';
 import { ReviewEventButtons } from '../layout/review-event-buttons';
 import { OnPrLink } from './brief';
-import { FlowButton } from './flow-button';
+import { CheckIcon } from '../icons/check-icon';
+import { GitHubIcon } from '../icons/github-icon';
+import { FlowButton, flowButtonClass } from './flow-button';
 import { SeverityChip } from './severity-chip';
 
 interface PostScreenProps {
@@ -28,6 +31,8 @@ interface PostScreenProps {
   leaving: boolean;
   /** The review being put together, offered only the threads not on the pull request yet. */
   review: ReviewSubmission;
+  /** The last review posted from this session, or null when none was. */
+  posted: PostedReview | null;
   onBack: () => void;
 }
 
@@ -39,10 +44,11 @@ interface PostRow {
 
 /** The flow's last screen, where the review is put together and posted to the pull request. */
 export function PostScreen(props: PostScreenProps) {
-  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, onBack } = props;
+  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, posted, onBack } = props;
   const { submittable, chosen, movedTo, submitting, updating } = review;
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
+  const allPosted = !!posted && submittable.length === 0;
   const reason = !details
     ? 'Posting needs a pull request session.'
     : reviewInProgress
@@ -51,11 +57,10 @@ export function PostScreen(props: PostScreenProps) {
 
   return (
     <div className="flex flex-col gap-7">
+      {posted && <PostedNote posted={posted} prUrl={details?.prUrl ?? null} prominent={allPosted} />}
       <section className="flex flex-col gap-2.5">
         <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Post</div>
-        <h1 className="text-3xl font-bold leading-tight text-text">
-          {ready === 0 ? 'No new comments for the PR' : `${plural(ready, 'comment')} ready for the PR`}
-        </h1>
+        <h1 className="text-3xl font-bold leading-tight text-text">{heading(ready, allPosted)}</h1>
         <p className="text-text-secondary">
           You went through {plural(decided.findings, 'finding')}, {plural(decided.decisions, 'decision')} and{' '}
           {plural(decided.interfaces, 'interface change')}.
@@ -136,7 +141,7 @@ export function PostScreen(props: PostScreenProps) {
 
       <div className="flex flex-wrap items-center gap-3">
         <FlowButton
-          variant="primary"
+          variant={allPosted ? 'secondary' : 'primary'}
           onClick={() => void review.submit()}
           disabled={submitting || leaving || !!movedTo || !review.canSubmit}
         >
@@ -147,6 +152,52 @@ export function PostScreen(props: PostScreenProps) {
       </div>
     </div>
   );
+}
+
+function heading(ready: number, allPosted: boolean): string {
+  if (ready > 0) {
+    return `${plural(ready, 'comment')} ready for the PR`;
+  }
+  return allPosted ? 'Review posted' : 'No new comments for the PR';
+}
+
+/**
+ * What the last post was, with a link to see it on GitHub. `prominent` gives the link the weight
+ * of the primary button, for when nothing is left to post.
+ */
+function PostedNote(props: { posted: PostedReview; prUrl: string | null; prominent: boolean }) {
+  const { posted, prUrl, prominent } = props;
+  const href = posted.url ?? prUrl;
+
+  return (
+    <div
+      role="status"
+      data-testid="posted-review"
+      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border bg-bg-secondary"
+    >
+      <span className="inline-flex items-center gap-2 text-sm font-semibold text-text">
+        <CheckIcon className="w-4 h-4 text-accent" aria-hidden="true" />
+        {postedWords(posted.event)} on GitHub
+      </span>
+      {href && (
+        <a href={href} target="_blank" rel="noreferrer" className={flowButtonClass(prominent ? 'primary' : 'secondary')}>
+          <GitHubIcon className="w-4 h-4" aria-hidden="true" />
+          {posted.url ? 'View the review on GitHub' : 'View the pull request on GitHub'}
+        </a>
+      )}
+    </div>
+  );
+}
+
+function postedWords(event: PostedReview['event']): string {
+  switch (event) {
+    case 'APPROVE':
+      return 'Approved';
+    case 'REQUEST_CHANGES':
+      return 'Changes requested';
+    case 'COMMENT':
+      return 'Comments posted';
+  }
 }
 
 /** The threads the review can send: the flow's findings in the flow's order, then any other such thread. */
