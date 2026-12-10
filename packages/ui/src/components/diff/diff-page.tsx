@@ -50,7 +50,6 @@ import type { ParsedDiff } from '@diffity/parser';
 import { isThreadResolved } from '../comments/types';
 import { countOwnAgentFindings } from '../../lib/findings';
 import { PLAIN_TITLE, pageTitle } from '../../lib/page-title';
-import { titleWithCount } from '../../lib/favicon-badge';
 import { liveStatusOptions } from '../../queries/live';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 
@@ -112,9 +111,10 @@ export function DiffPage() {
     repoName: info?.name ?? '',
   });
   // Keeps the unseen-answers count that `useTabBadge` puts in front of the title.
+  const unseen = answerAlerts.unseenWhileHidden;
   useEffect(() => {
-    document.title = titleWithCount(title, answerAlerts.unseenWhileHidden);
-  }, [title, answerAlerts.unseenWhileHidden]);
+    document.title = unseen > 0 ? `(${unseen}) ${title}` : title;
+  }, [title, unseen]);
   useEffect(() => () => {
     document.title = PLAIN_TITLE;
   }, []);
@@ -440,6 +440,13 @@ export function DiffPage() {
   });
   const waitingFor = useReviewWaiting({ mode: review.mode, review: info?.review, arrival });
   const refreshThreads = useCallback(() => queryClient.invalidateQueries({ queryKey: ['threads'] }), [queryClient]);
+  // Threads and the live status are not polled while the tab is hidden, where the title is read:
+  // a change of the review's state fetches both, so the symbol goes with what the review left.
+  const reviewState = info?.review?.state;
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: ['threads'] });
+    void queryClient.invalidateQueries({ queryKey: ['live-status'] });
+  }, [reviewState, queryClient]);
   const pullNote = useAutoPull(sessionId, !!info?.github && !!githubDetails, refreshThreads);
 
   useKeyboard({
