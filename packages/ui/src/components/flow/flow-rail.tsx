@@ -1,6 +1,9 @@
+import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import type { FlowItem, FlowItemKind } from '../../lib/flow-items';
 import type { FlowScreen } from '../../hooks/use-flow';
 import { cn } from '../../lib/cn';
+import { moveSection } from '../../lib/flow-section-order';
+import { GripVerticalIcon } from '../icons/grip-vertical-icon';
 import { SeverityChip } from './severity-chip';
 
 interface FlowRailProps {
@@ -11,13 +14,16 @@ interface FlowRailProps {
   /** The threads already on the pull request: how many, and whether their screen has been opened. */
   onPr: { count: number; read: boolean };
   onSelect: (screen: FlowScreen) => void;
+  /** The reader's order of the three sections, including any this review has no items in. */
+  sectionOrder: readonly FlowItemKind[];
+  onReorder: (order: FlowItemKind[]) => void;
 }
 
-const SECTIONS: { kind: FlowItemKind; title: string }[] = [
-  { kind: 'finding', title: 'Findings' },
-  { kind: 'decision', title: 'Decisions' },
-  { kind: 'interface', title: 'Interface changes' },
-];
+const SECTION_TITLES: Record<FlowItemKind, string> = {
+  finding: 'Findings',
+  decision: 'Decisions',
+  interface: 'Interface changes',
+};
 
 const entryClass = 'flex items-start gap-2.5 w-full text-left px-2.5 py-2 rounded-lg text-sm text-text-secondary hover:bg-hover hover:text-text cursor-pointer';
 const currentClass = 'bg-accent/10 text-text';
@@ -25,7 +31,78 @@ const headingClass = 'px-2.5 pt-4 pb-2 text-xs font-semibold uppercase tracking-
 
 /** The flow's parts and items; on a narrow screen it sits above the item rather than beside it. */
 export function FlowRail(props: FlowRailProps) {
-  const { items, screen, currentKey, decided, onPr, onSelect } = props;
+  const { items, screen, currentKey, decided, onPr, onSelect, sectionOrder, onReorder } = props;
+  const shown = sectionOrder.filter(kind => items.some(item => item.kind === kind));
+  const reorderable = shown.length > 1;
+  const [dragging, setDragging] = useState<FlowItemKind | null>(null);
+  const [dropOn, setDropOn] = useState<FlowItemKind | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const handles = useRef(new Map<FlowItemKind, HTMLButtonElement>());
+  const refocus = useRef<FlowItemKind | null>(null);
+
+  // Moving a section moves its handle in the document, which takes the focus off it.
+  useLayoutEffect(() => {
+    const kind = refocus.current;
+    refocus.current = null;
+    if (kind) {
+      handles.current.get(kind)?.focus();
+    }
+  }, [sectionOrder]);
+
+  const move = (kind: FlowItemKind, to: number): boolean => {
+    const from = shown.indexOf(kind);
+    if (from === -1 || to === from || to < 0 || to >= shown.length) {
+      return false;
+    }
+    onReorder(moveSection(sectionOrder, shown, kind, to));
+    setAnnouncement(`${SECTION_TITLES[kind]} moved to position ${to + 1} of ${shown.length}`);
+    return true;
+  };
+
+  const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, kind: FlowItemKind) => {
+    const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (step === 0) {
+      return;
+    }
+    event.preventDefault();
+    if (move(kind, shown.indexOf(kind) + step)) {
+      refocus.current = kind;
+    }
+  };
+
+  const endDrag = () => {
+    setDragging(null);
+    setDropOn(null);
+  };
+
+  const onDragStart = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', SECTION_TITLES[kind]);
+    setDragging(kind);
+  };
+
+  const onDragOver = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+    if (dragging === null) {
+      return;
+    }
+    event.preventDefault();
+    setDropOn(kind);
+  };
+
+  const onDragLeave = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+    if (dropOn === kind && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setDropOn(null);
+    }
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+    if (dragging === null) {
+      return;
+    }
+    event.preventDefault();
+    move(dragging, shown.indexOf(kind));
+    endDrag();
+  };
 
   return (
     <nav aria-label="Review steps" className="flex flex-col gap-0.5 w-full lg:w-64 shrink-0">
@@ -37,14 +114,61 @@ export function FlowRail(props: FlowRailProps) {
       >
         Brief
       </button>
-      {SECTIONS.map(section => {
-        const inSection = items.filter(item => item.kind === section.kind);
-        if (inSection.length === 0) {
-          return null;
-        }
+      {shown.map(kind => {
+        const inSection = items.filter(item => item.kind === kind);
+        const title = SECTION_TITLES[kind];
+        // A dropped section takes the place of the one it is dropped on, so the line is on the side it arrives from.
+        const line = dragging !== null && dragging !== kind && dropOn === kind
+          ? (shown.indexOf(dragging) > shown.indexOf(kind) ? 'top' : 'bottom')
+          : null;
         return (
-          <div key={section.kind} className="flex flex-col gap-0.5">
-            <div className={headingClass}>{section.title}</div>
+          <div
+            key={kind}
+            className={cn('relative flex flex-col gap-0.5', dragging === kind && 'opacity-50')}
+            data-testid={`flow-section-${kind}`}
+            onDragOver={reorderable ? event => onDragOver(event, kind) : undefined}
+            onDragLeave={reorderable ? event => onDragLeave(event, kind) : undefined}
+            onDrop={reorderable ? event => onDrop(event, kind) : undefined}
+          >
+            {line && (
+              <div
+                aria-hidden="true"
+                data-testid="flow-section-drop-line"
+                className={cn('absolute inset-x-0 h-0.5 rounded-full bg-accent', line === 'top' ? '-top-px' : '-bottom-px')}
+              />
+            )}
+            {reorderable ? (
+              <div
+                className={cn(headingClass, 'group flex items-center')}
+                draggable
+                onDragStart={event => onDragStart(event, kind)}
+                onDragEnd={endDrag}
+              >
+                {title}
+                <button
+                  type="button"
+                  ref={element => {
+                    if (element) {
+                      handles.current.set(kind, element);
+                    } else {
+                      handles.current.delete(kind);
+                    }
+                  }}
+                  aria-label={`Reorder ${title}`}
+                  title="Drag to reorder, or use the arrow keys"
+                  className={cn(
+                    'ml-auto -mr-1 -my-1 flex items-center justify-center w-6 h-6 rounded text-text-secondary hover:text-text hover:bg-hover cursor-grab active:cursor-grabbing',
+                    'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+                    dragging === kind && 'opacity-100',
+                  )}
+                  onKeyDown={event => onHandleKeyDown(event, kind)}
+                >
+                  <GripVerticalIcon aria-hidden="true" className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className={headingClass}>{title}</div>
+            )}
             {inSection.map((item, index) => {
               const current = item.key === currentKey;
               const done = decided.has(item.key);
@@ -101,6 +225,7 @@ export function FlowRail(props: FlowRailProps) {
       >
         Post
       </button>
+      <div aria-live="polite" className="sr-only">{announcement}</div>
     </nav>
   );
 }

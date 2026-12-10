@@ -9,6 +9,7 @@ import {
   positionOf,
   previousItemKey,
   threadsOnPr,
+  type FlowItemKind,
 } from '../src/lib/flow-items';
 import { resolveMode } from '../src/lib/review-mode';
 import { makeComment, makeThread } from './helpers/wire';
@@ -26,18 +27,32 @@ const findings = buildFindings([
   makeThread({ id: 'first', startLine: 3, endLine: 5, comments: [makeComment({ id: 'c2', body: 'P1: first. More.' })] }),
 ], ['P1', 'P2'], ['src/a.ts']);
 
-const items = buildFlowItems(findings, tour([
+const walkthrough = tour([
   step('i1', 4, 'interface'),
   step('d2', 3, 'decision'),
   step('s1', 1, 'stop'),
   step('d1', 2, 'decision'),
-]));
+]);
+
+const items = buildFlowItems(findings, walkthrough);
 
 describe('buildFlowItems', () => {
   it('queues the findings, then the decisions, then the interface changes, leaving out reading stops', () => {
     expect(items.map(item => item.key)).toEqual(['finding:first', 'finding:late', 'step:d1', 'step:d2', 'step:i1']);
     expect(items[0]).toMatchObject({ kind: 'finding', filePath: 'src/a.ts', side: 'new', startLine: 3, endLine: 5, title: 'first.' });
     expect(items[2]).toMatchObject({ kind: 'decision', filePath: 'a.ts', startLine: 2, endLine: 3, title: 'd1' });
+  });
+
+  it.each([
+    [['decision', 'interface', 'finding'], ['step:d1', 'step:d2', 'step:i1', 'finding:first', 'finding:late']],
+    [['interface', 'finding', 'decision'], ['step:i1', 'finding:first', 'finding:late', 'step:d1', 'step:d2']],
+    [['finding', 'interface', 'decision'], ['finding:first', 'finding:late', 'step:i1', 'step:d1', 'step:d2']],
+  ] satisfies [FlowItemKind[], string[]][])('queues the sections in the order %j', (order, keys) => {
+    const ordered = buildFlowItems(findings, walkthrough, order);
+    expect(ordered.map(item => item.key)).toEqual(keys);
+    expect(nextItemKey(ordered, null)).toBe(keys[0]);
+    expect(previousItemKey(ordered, 'finding:first')).toBe(order[0] === 'finding' ? null : keys[keys.indexOf('finding:first') - 1]);
+    expect(positionOf(ordered, 'step:d2')).toEqual({ index: 2, total: 2 });
   });
 
   it('names a step without a title by its file', () => {

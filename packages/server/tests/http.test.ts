@@ -582,6 +582,35 @@ describe('the UI API', () => {
     expect((await api(`${base()}/diff`, { cookie: bobCookie })).status).toBe(404);
   });
 
+  it('keeps each user’s preferences, changing only the ones sent and refusing invalid values', async () => {
+    const prefs = (cookie?: string, sid = session.id) => api(`/s/${sid}/api/preferences`, { cookie });
+    const update = (json: unknown, cookie = aliceCookie) => api(`${base()}/preferences`, { method: 'PATCH', cookie, json });
+    expect((await prefs()).status).toBe(401);
+    expect((await prefs(aliceCookie)).body).toEqual({});
+
+    const saved = await update({ theme: 'dark', flowSectionOrder: ['interface', 'finding', 'decision'], color: 'red' });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({ theme: 'dark', flowSectionOrder: ['interface', 'finding', 'decision'] });
+    expect((await update({ wrapLines: false })).body).toEqual({ theme: 'dark', wrapLines: false, flowSectionOrder: ['interface', 'finding', 'decision'] });
+
+    for (const invalid of [{ theme: 'blue' }, { wrapLines: 'no' }, { flowSectionOrder: ['finding', 'finding', 'decision'] }, { flowSectionOrder: ['finding'] }, [1]]) {
+      expect((await update(invalid)).status).toBe(400);
+    }
+    expect((await update({ hideWhitespace: true, theme: 'blue' })).status).toBe(400);
+    expect((await prefs(aliceCookie)).body).toEqual({ theme: 'dark', wrapLines: false, flowSectionOrder: ['interface', 'finding', 'decision'] });
+
+    // The same user's preferences through another path, and none of them for somebody else.
+    expect((await api(`/s/${bobSession.id}/api/preferences`, { cookie: bobCookie })).body).toEqual({});
+    expect((await update({ theme: 'light' }, bobCookie)).status).toBe(200);
+    expect((await prefs(aliceCookie)).body).toMatchObject({ theme: 'dark' });
+    expect((await prefs(bobCookie, bobSession.id)).body).toEqual({ theme: 'light' });
+
+    // Saving the review-request filters keeps the preferences in the same column.
+    await server.users.setSettings(aliceId, { skipTitles: ['Bump'], includeDrafts: true });
+    expect(await server.users.preferences(aliceId)).toMatchObject({ theme: 'dark' });
+    await server.users.setSettings(aliceId, { skipTitles: [], includeDrafts: false });
+  });
+
   it('describes the session', async () => {
     const info = (await api(`${base()}/info`, { cookie: aliceCookie })).body as RepoInfoResponse;
     expect(info).toMatchObject({
