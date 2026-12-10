@@ -16,6 +16,14 @@ interface FlowStore {
   entries: Record<string, FlowEntry>;
 }
 
+/**
+ * Kept among the decided keys once the reader has opened the screen of threads already on the
+ * pull request. The count is part of it, so a new comment there makes the screen unread again.
+ */
+export function onPrReadKey(count: number): string {
+  return `on-pr:${count}`;
+}
+
 /** Which items of a session's review flow the reader has decided on, kept in this browser only. */
 export function loadDecided(sessionId: string): Set<string> {
   const decided = readStore().entries[sessionId]?.decided;

@@ -16,18 +16,21 @@ interface BriefProps {
   findings: number;
   decisions: number;
   interfaces: number;
+  /** Threads already on the pull request, read on their own screen. */
+  onPr: number;
   groups: GroupSummary[];
   filesByPath: Map<string, DiffFile>;
   theme: 'light' | 'dark';
   onStart: (kind: FlowItemKind) => void;
   onOpenFile: (path: string) => void;
   onReviewFinding: (key: string) => void;
+  onOpenOnPr: () => void;
 }
 
 export function Brief(props: BriefProps) {
   const {
-    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, groups, filesByPath, theme,
-    onStart, onOpenFile, onReviewFinding,
+    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, groups, filesByPath, theme,
+    onStart, onOpenFile, onReviewFinding, onOpenOnPr,
   } = props;
   const rankOf = (severity: string | null) => (severity === null ? severities.length : severities.indexOf(severity));
 
@@ -74,6 +77,11 @@ export function Brief(props: BriefProps) {
             onStart={interfaces > 0 ? () => onStart('interface') : undefined}
           />
         </div>
+        {onPr > 0 && (
+          <button type="button" className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer" onClick={onOpenOnPr}>
+            {plural(onPr, 'comment')} already on the pull request
+          </button>
+        )}
       </section>
 
       <section className="flex flex-col gap-3">

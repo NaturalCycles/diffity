@@ -8,6 +8,7 @@ import {
   nextItemKey,
   positionOf,
   previousItemKey,
+  threadsOnPr,
 } from '../src/lib/flow-items';
 import { resolveMode } from '../src/lib/review-mode';
 import { makeComment, makeThread } from './helpers/wire';
@@ -45,6 +46,24 @@ describe('buildFlowItems', () => {
 
   it('has only the findings without a walkthrough', () => {
     expect(buildFlowItems(findings, null).map(item => item.kind)).toEqual(['finding', 'finding']);
+  });
+});
+
+describe('findings to decide on, and threads already on the pull request', () => {
+  const mixed = buildFindings([
+    makeThread({ id: 'local', comments: [makeComment({ body: 'P2: ours.' })] }),
+    makeThread({ id: 'posted', submittedAt: '2026-12-02T00:00:00Z', comments: [makeComment({ body: 'P2: sent.' })] }),
+    makeThread({ id: 'copilot', githubCommentId: 1, comments: [makeComment({ body: 'P1: theirs.', author: { name: 'Copilot', type: 'user' } })] }),
+    makeThread({ id: 'author', githubCommentId: 2, comments: [makeComment({ body: 'Done.', author: { name: 'Octo', type: 'user' } })] }),
+  ], ['P1', 'P2', 'P3'], ['src/a.ts']);
+
+  it.each([
+    ['without a pull request author', null, ['finding:local'], ['copilot', 'posted', 'author']],
+    ['with the author, matched without regard to case', 'octo', ['finding:local'], ['copilot', 'posted']],
+    ['with someone else as the author', 'Copilot', ['finding:local'], ['posted', 'author']],
+  ])('queues only the local ones and lists the rest for reading, %s', (_case, prAuthor, queued, onPr) => {
+    expect(buildFlowItems(mixed, null).map(item => item.key)).toEqual(queued);
+    expect(threadsOnPr(mixed, prAuthor).map(finding => finding.thread.id)).toEqual(onPr);
   });
 });
 

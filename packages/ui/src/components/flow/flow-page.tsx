@@ -5,10 +5,10 @@ import type { CommentThread } from '../comments/types';
 import { DEFAULT_AUTHOR } from '../comments/types';
 import type { GitHubDetails, Tour } from '../../lib/api';
 import type { CommentActions } from '../../hooks/use-comment-actions';
-import { useFlow, type DiffTarget } from '../../hooks/use-flow';
+import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import { buildFindings, countBySeverity } from '../../lib/findings';
-import { buildFlowItems, positionOf, type FlowItem } from '../../lib/flow-items';
+import { buildFlowItems, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr, type FlowItem } from '../../lib/flow-items';
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
 import { pickActiveTour } from '../../lib/tour-order';
@@ -16,6 +16,7 @@ import { GitHubDialog } from '../layout/github-dialog';
 import { Brief } from './brief';
 import { FindingCard } from './finding-card';
 import { FlowRail } from './flow-rail';
+import { OnPrScreen } from './on-pr-screen';
 import { PostScreen } from './post-screen';
 import { StepCard } from './step-card';
 
@@ -41,6 +42,13 @@ const KIND_LABELS: Record<FlowItem['kind'], string> = {
   interface: 'Interface change',
 };
 
+const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
+  brief: 'Brief',
+  item: 'Brief',
+  onPr: 'Already on the PR',
+  post: 'Post',
+};
+
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
@@ -49,14 +57,21 @@ export function FlowPage(props: FlowPageProps) {
   const severities = info.severities;
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
   const filesByPath = useMemo(() => new Map(diff.files.map(file => [getFilePath(file), file])), [diff]);
-  const findings = useMemo(() => buildFindings(threads, severities, diffPaths), [threads, severities, diffPaths]);
+  const prAuthor = (info.github && githubDetails?.prAuthor) || null;
+  const findings = useMemo(
+    () => buildFindings(threads, severities, diffPaths).filter(finding => !isPrAuthors(finding, prAuthor)),
+    [threads, severities, diffPaths, prAuthor],
+  );
+  const toDecide = useMemo(() => findings.filter(isToDecide), [findings]);
+  const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor]);
+  const onPrKeys = useMemo(() => onPr.map(findingKey), [onPr]);
   const dismissed = useMemo(() => buildFindings(threads, severities, diffPaths, 'dismissed'), [threads, severities, diffPaths]);
   const items = useMemo(() => buildFlowItems(findings, pickActiveTour(tours)), [findings, tours]);
   const groups = useMemo(
-    () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, findings, getFilePath),
-    [diffPaths, info.fileGroups, diff.files, findings],
+    () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
+    [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
   );
-  const flow = useFlow(sessionId, items);
+  const flow = useFlow(sessionId, items, onPrKeys);
   const { current, decided } = flow;
   const [formFor, setFormFor] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
@@ -167,9 +182,7 @@ export function FlowPage(props: FlowPageProps) {
   }), [items, dismissed, decided]);
 
   const position = current ? positionOf(items, current.key) : null;
-  const where = current && position
-    ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}`
-    : flow.screen.kind === 'post' ? 'Post' : 'Brief';
+  const where = current && position ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}` : SCREEN_LABELS[flow.screen.kind];
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" data-testid="review-flow">
@@ -183,6 +196,7 @@ export function FlowPage(props: FlowPageProps) {
           screen={flow.screen}
           currentKey={current?.key ?? null}
           decided={decided}
+          onPr={{ count: onPr.length, read: flow.onPrRead }}
           onSelect={flow.setScreen}
         />
         <main className="flex-1 min-w-0">
@@ -192,17 +206,29 @@ export function FlowPage(props: FlowPageProps) {
               summary={info.github && githubDetails ? firstParagraph(githubDetails.prBody) : ''}
               files={diff.stats.filesChanged}
               linesChanged={diff.stats.totalAdditions + diff.stats.totalDeletions}
-              severityCounts={countBySeverity(findings, severities)}
+              severityCounts={countBySeverity(toDecide, severities)}
               severities={severities}
-              findings={findings.length}
+              findings={toDecide.length}
               decisions={items.filter(item => item.kind === 'decision').length}
               interfaces={items.filter(item => item.kind === 'interface').length}
+              onPr={onPr.length}
               groups={groups}
               filesByPath={filesByPath}
               theme={theme}
               onStart={flow.start}
               onOpenFile={path => onOpenInDiff({ filePath: path })}
               onReviewFinding={key => flow.setScreen({ kind: 'item', key })}
+              onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
+            />
+          )}
+          {flow.screen.kind === 'onPr' && (
+            <OnPrScreen
+              threads={onPr}
+              diffPaths={diffPaths}
+              filesByPath={filesByPath}
+              theme={theme}
+              commentActions={commentActions}
+              onOpenInDiff={onOpenInDiff}
             />
           )}
           {current?.kind === 'finding' && (

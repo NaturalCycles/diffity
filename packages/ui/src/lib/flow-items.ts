@@ -23,14 +23,35 @@ export interface FlowCounts {
   decided: number;
 }
 
-/** The flow's queue: the findings in their order, then the walkthrough's decisions, then its interface changes. */
+/**
+ * The flow's queue: the findings to decide on in their order, then the walkthrough's decisions,
+ * then its interface changes. Threads already on the pull request are read on a screen of their own.
+ */
 export function buildFlowItems(findings: Finding[], tour: Tour | null): FlowItem[] {
   const steps = tour ? [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder) : [];
   return [
-    ...findings.map(findingItem),
+    ...findings.filter(isToDecide).map(findingItem),
     ...steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision')),
     ...steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface')),
   ];
+}
+
+/** A finding not on the pull request yet, so the reader keeps or dismisses it. */
+export function isToDecide(finding: Finding): boolean {
+  return finding.origin === 'local';
+}
+
+/**
+ * Written on GitHub by the pull request's own author, such as a reply to a reviewer: the flow
+ * leaves it to the diff.
+ */
+export function isPrAuthors(finding: Finding, prAuthor: string | null): boolean {
+  return finding.origin === 'github' && !!prAuthor && finding.author.toLowerCase() === prAuthor.toLowerCase();
+}
+
+/** The threads already on the pull request that the flow shows for reading, in the order given. */
+export function threadsOnPr(findings: Finding[], prAuthor: string | null): Finding[] {
+  return findings.filter(finding => !isToDecide(finding) && !isPrAuthors(finding, prAuthor));
 }
 
 export function findingKey(finding: Finding): string {

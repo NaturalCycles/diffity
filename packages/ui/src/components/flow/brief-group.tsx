@@ -8,6 +8,7 @@ import { changeLines, opensInPlace } from '../../lib/file-preview';
 import { ChevronIcon } from '../icons/chevron-icon';
 import { MarkdownContent } from '../layout/markdown-content';
 import { DiffLinesTable } from './diff-lines-table';
+import { whoWrote } from './on-pr-screen';
 import { SeverityChip } from './severity-chip';
 
 interface BriefGroupProps {
@@ -71,6 +72,7 @@ export function BriefGroup(props: BriefGroupProps) {
               path={path}
               file={filesByPath.get(path)}
               findings={group.findings.filter(finding => finding.thread.filePath === path)}
+              onPr={group.onPr.filter(finding => finding.thread.filePath === path)}
               theme={theme}
               rankOf={rankOf}
               onOpenFile={onOpenFile}
@@ -94,6 +96,7 @@ interface FileRowProps {
   path: string;
   file: DiffFile | undefined;
   findings: Finding[];
+  onPr: Finding[];
   theme: 'light' | 'dark';
   rankOf: (severity: string | null) => number;
   onOpenFile: (path: string) => void;
@@ -101,7 +104,7 @@ interface FileRowProps {
 }
 
 function FileRow(props: FileRowProps) {
-  const { path, file, findings, theme, rankOf, onOpenFile, onReviewFinding } = props;
+  const { path, file, findings, onPr, theme, rankOf, onOpenFile, onReviewFinding } = props;
   const [open, setOpen] = useState(false);
   const inPlace = opensInPlace(file);
   const name = <>{dirname(path)}<span className="text-text">{basename(path)}</span></>;
@@ -151,6 +154,24 @@ function FileRow(props: FileRowProps) {
               >
                 Review this finding →
               </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {onPr.length > 0 && (
+        <ul className="flex flex-col gap-2 mb-2" aria-label={`Already on the pull request in ${path}`}>
+          {onPr.map(finding => (
+            <li key={finding.thread.id} className="flex flex-col gap-2 p-3.5 rounded-lg border border-border bg-bg-secondary">
+              <div className="flex flex-wrap items-start gap-2">
+                <SeverityChip severity={finding.severity} rank={rankOf(finding.severity)} />
+                <span className="text-sm text-text break-words">{finding.title || path}</span>
+                <span className="text-xs text-text-secondary">{whoWrote(finding)}</span>
+              </div>
+              {finding.detail && (
+                <div className="text-sm text-text-secondary">
+                  <MarkdownContent content={finding.detail} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

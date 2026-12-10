@@ -39,8 +39,6 @@ export function FindingCard(props: FindingCardProps) {
   const first = thread.comments.find(comment => comment.kind === 'review');
   const rest = thread.comments.filter(comment => comment !== first);
   const lines = thread.startLine === thread.endLine ? `line ${thread.endLine}` : `lines ${thread.startLine}–${thread.endLine}`;
-  // A finding that is on the pull request already is read here, not worded or posted again.
-  const local = finding.origin === 'local';
   const replied = (saved: Promise<void>) => saved.then(() => onAskingChange(false), (err: unknown) => {
     toast.error('Could not save the reply', { description: err instanceof Error ? err.message : 'Unknown error' });
     throw err;
@@ -52,11 +50,6 @@ export function FindingCard(props: FindingCardProps) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <SeverityChip severity={finding.severity} rank={finding.rank} />
           <span className="font-mono text-xs text-text-secondary break-all">{thread.filePath}</span>
-          {!local && (
-            <span className="text-xs text-text-secondary">
-              {finding.origin === 'github' ? `On GitHub${finding.author ? ` · ${finding.author}` : ''}` : 'Already posted'}
-            </span>
-          )}
         </div>
         <h1 className="text-2xl font-bold leading-tight text-text">{finding.title || thread.filePath}</h1>
         {finding.detail && (
@@ -77,7 +70,7 @@ export function FindingCard(props: FindingCardProps) {
         onOpenInDiff={onOpenInDiff}
       />
 
-      {first && local && (
+      {first && (
         <CommentEditor
           label={`Comment as it will appear on ${lines}`}
           body={first.body}
@@ -112,8 +105,8 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <FlowButton variant="primary" shortcut="K" onClick={onKeep}>{local ? 'Keep for the PR' : 'Seen'}</FlowButton>
-        {local && <FlowButton shortcut="X" onClick={onNotAProblem}>Not a problem</FlowButton>}
+        <FlowButton variant="primary" shortcut="K" onClick={onKeep}>Keep for the PR</FlowButton>
+        <FlowButton shortcut="X" onClick={onNotAProblem}>Not a problem</FlowButton>
         <FlowButton shortcut="Q" onClick={() => onAskingChange(true)} disabled={asking}>Ask the agent</FlowButton>
         <span className="grow" />
         <FlowButton variant="quiet" shortcut="J" onClick={onLater}>Decide later</FlowButton>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { CommentThread, ReviewRun, ReviewState, Tour } from '@diffity/api';
 import { firstItemKey, nextItemKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
-import { loadDecided, saveDecided } from '../lib/flow-progress';
+import { loadDecided, onPrReadKey, saveDecided } from '../lib/flow-progress';
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
 import { isReviewOutstanding } from '../lib/review-status';
 
@@ -89,6 +89,7 @@ export function useReviewMode(input: {
 
 const AT_PARAM = 'at';
 const POST_SCREEN = 'post';
+const ON_PR_SCREEN = 'on-pr';
 
 function withParam(params: URLSearchParams, name: string, value: string): URLSearchParams {
   const updated = new URLSearchParams(params);
@@ -106,7 +107,23 @@ function screenAt(at: string | null): FlowScreen {
   if (at === null) {
     return { kind: 'brief' };
   }
-  return at === POST_SCREEN ? { kind: 'post' } : { kind: 'item', key: at };
+  if (at === POST_SCREEN) {
+    return { kind: 'post' };
+  }
+  return at === ON_PR_SCREEN ? { kind: 'onPr' } : { kind: 'item', key: at };
+}
+
+function atOf(screen: FlowScreen): string | null {
+  switch (screen.kind) {
+    case 'brief':
+      return null;
+    case 'post':
+      return POST_SCREEN;
+    case 'onPr':
+      return ON_PR_SCREEN;
+    default:
+      return screen.key;
+  }
 }
 
 /**
@@ -136,16 +153,17 @@ export function useReviewWaiting(input: {
   return mode === 'flow' && review && (isReviewOutstanding(review.state) || takeIn) ? review : null;
 }
 
-export type FlowScreen = { kind: 'brief' } | { kind: 'item'; key: string } | { kind: 'post' };
+export type FlowScreen = { kind: 'brief' } | { kind: 'item'; key: string } | { kind: 'onPr' } | { kind: 'post' };
 
 /**
  * The reader's place in the review flow, held in the URL's `at` (absent on the brief) so Back
  * steps through the screens, and what they have decided, which is kept in this browser per
  * session. An item that leaves the queue while it is shown, such as a finding resolved elsewhere,
  * gives way to the item that took its place; an `at` naming an item that is not in the queue
- * shows the brief.
+ * shows the brief, or the threads already on the pull request when it names one of those.
+ * `onPrKeys` are the item keys those threads would have, and their number.
  */
-export function useFlow(sessionId: string, items: FlowItem[]) {
+export function useFlow(sessionId: string, items: FlowItem[], onPrKeys: string[] = []) {
   const [searchParams, setSearchParams] = useSearchParams();
   const at = searchParams.get(AT_PARAM);
   const screen = useMemo(() => screenAt(at), [at]);
@@ -172,7 +190,13 @@ export function useFlow(sessionId: string, items: FlowItem[]) {
 
   let shown: FlowScreen = screen;
   if (screen.kind === 'item' && !current) {
-    shown = lastShown.current?.key === screen.key ? { kind: 'post' } : { kind: 'brief' };
+    if (lastShown.current?.key === screen.key) {
+      shown = { kind: 'post' };
+    } else {
+      shown = onPrKeys.includes(screen.key) ? { kind: 'onPr' } : { kind: 'brief' };
+    }
+  } else if (screen.kind === 'onPr' && onPrKeys.length === 0) {
+    shown = { kind: 'brief' };
   }
 
   const tookPlace = screen.kind === 'item' && current?.key !== screen.key && lastShown.current?.key === screen.key
@@ -185,7 +209,7 @@ export function useFlow(sessionId: string, items: FlowItem[]) {
   }, [tookPlace, setSearchParams]);
 
   const setScreen = useCallback((next: FlowScreen) => {
-    const value = next.kind === 'brief' ? null : next.kind === 'post' ? POST_SCREEN : next.key;
+    const value = atOf(next);
     if (value === at) {
       return;
     }
@@ -224,11 +248,22 @@ export function useFlow(sessionId: string, items: FlowItem[]) {
 
   const markDecided = useCallback((key: string) => {
     setDecided(prev => {
+      if (prev.has(key)) {
+        return prev;
+      }
       const updated = new Set(prev).add(key);
       saveDecided(sessionId, updated);
       return updated;
     });
   }, [sessionId]);
+
+  const onPrRead = onPrReadKey(onPrKeys.length);
+  const onPrShown = shown.kind === 'onPr';
+  useEffect(() => {
+    if (onPrShown) {
+      markDecided(onPrRead);
+    }
+  }, [onPrShown, onPrRead, markDecided]);
 
   /** Marks the shown item as decided and moves on. */
   const decide = useCallback(() => {
@@ -245,5 +280,5 @@ export function useFlow(sessionId: string, items: FlowItem[]) {
     }
   }, [items, goToItem]);
 
-  return { screen: shown, current, decided, setScreen, next, previous, decide, start };
+  return { screen: shown, current, decided, onPrRead: decided.has(onPrRead), setScreen, next, previous, decide, start };
 }
