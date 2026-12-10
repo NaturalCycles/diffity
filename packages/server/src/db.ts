@@ -251,6 +251,14 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN file_groups JSONB;
     `,
   },
+  {
+    version: 8,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN posted_review_url TEXT;
+      ALTER TABLE sessions ADD COLUMN posted_review_event TEXT;
+      ALTER TABLE sessions ADD COLUMN posted_review_at TEXT;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

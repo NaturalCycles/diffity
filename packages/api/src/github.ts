@@ -1,3 +1,5 @@
+import { memberOf } from './member.js';
+
 export interface GitHubRemote {
   owner: string;
   repo: string;
@@ -30,6 +32,7 @@ export interface GitHubDetails {
 
 export const REVIEW_EVENTS = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const;
 export type ReviewEvent = (typeof REVIEW_EVENTS)[number];
+export const isReviewEvent = memberOf(REVIEW_EVENTS);
 
 export const PR_COMMENT_SIDES = ['LEFT', 'RIGHT'] as const;
 export type PrCommentSide = (typeof PR_COMMENT_SIDES)[number];

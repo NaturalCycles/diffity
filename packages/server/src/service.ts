@@ -911,6 +911,7 @@ export class ReviewService {
         errors: [...errors, err instanceof Error ? err.message : 'GitHub rejected the review'],
       };
     }
+    await this.reviews.recordPostedReview(session.userId, session.id, { url: review.htmlUrl, event: submission.event });
     // Without the ids a sent finding is still recognised by its wording later.
     const created = await this.github.reviewComments(token, owner, repo, prNumber, review.id).catch(() => []);
     const commentIds = matchCreatedComments(sent, created);

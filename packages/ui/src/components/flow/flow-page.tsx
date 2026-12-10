@@ -312,6 +312,7 @@ export function FlowPage(props: FlowPageProps) {
               details={githubDetails}
               reviewInProgress={reviewInProgress}
               review={review}
+              posted={info.postedReview ?? null}
               onBack={flow.previous}
             />
           )}

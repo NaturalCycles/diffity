@@ -3,6 +3,7 @@ import {
   isAuthorType,
   isCommentKind,
   isCommentSide,
+  isReviewEvent,
   isThreadStatus,
   isTourStatus,
   isTourStepKind,
@@ -14,6 +15,8 @@ import {
   type CommentThread,
   type FileGroup,
   type GroupExample,
+  type PostedReview,
+  type ReviewEvent,
   type ReviewRun,
   type ReviewState,
   type ThreadStatus,
@@ -51,6 +54,8 @@ export interface ReviewSessionRecord {
   review: ReviewRun;
   /** The agent's grouping of the changed files by purpose; it may name files a newer head no longer changes. */
   fileGroups: FileGroup[] | null;
+  /** The last review posted from this session; the session's user posted it, or the App on their behalf. */
+  postedReview: PostedReview | null;
   createdAt: string;
 }
 
@@ -74,6 +79,9 @@ interface SessionRow {
   review_queued_at: string | null;
   review_claim_expires_at: number | null;
   file_groups: unknown;
+  posted_review_url: string | null;
+  posted_review_event: string | null;
+  posted_review_at: string | null;
 }
 
 interface ThreadRow {
@@ -182,8 +190,16 @@ function rowToSession(row: SessionRow): ReviewSessionRecord {
     headSha: row.head_sha,
     review: reviewRun(row),
     fileGroups: fileGroupsOf(row.file_groups),
+    postedReview: postedReviewOf(row),
     createdAt: row.created_at,
   };
+}
+
+function postedReviewOf(row: SessionRow): PostedReview | null {
+  if (row.posted_review_at === null || !isReviewEvent(row.posted_review_event)) {
+    return null;
+  }
+  return { url: row.posted_review_url, event: row.posted_review_event, at: row.posted_review_at };
 }
 
 /** The stored JSON as it was written by `setFileGroups`; anything else reads as no groups. */
@@ -457,6 +473,14 @@ export class Reviews {
       sessionId,
       userId,
     ]);
+  }
+
+  /** Replaces the session's last posted review. */
+  async recordPostedReview(userId: string, sessionId: string, posted: { url: string | null; event: ReviewEvent }): Promise<void> {
+    await this.db.query(
+      'UPDATE sessions SET posted_review_url = $1, posted_review_event = $2, posted_review_at = $3 WHERE id = $4 AND user_id = $5',
+      [posted.url, posted.event, new Date().toISOString(), sessionId, userId],
+    );
   }
 
   async startReview(userId: string, sessionId: string, note: string): Promise<void> {

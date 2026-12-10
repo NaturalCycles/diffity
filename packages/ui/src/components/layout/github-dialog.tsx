@@ -36,6 +36,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
     reviewInProgress,
     onSubmitted: result => {
       setCommentCount(prev => prev + result.submitted);
+      // The page shows the posted review in its title, so it reads the session again.
+      onPulled();
       onClose();
     },
   });

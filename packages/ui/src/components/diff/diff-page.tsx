@@ -45,13 +45,15 @@ import {
   reconcileViewed,
   saveViewedFiles,
 } from '../../lib/viewed-storage';
-import { fetchGitHubDetails, type GitHubDetails } from '../../lib/api';
+import { fetchGitHubDetails, type GitHubDetails, type ReviewEvent } from '../../lib/api';
+import type { ReviewResult } from '@diffity/api';
 import type { LineSelection } from '../comments/types';
 import type { ParsedDiff } from '@diffity/parser';
 import { isThreadResolved } from '../comments/types';
 import { countOwnAgentFindings } from '../../lib/findings';
 import { PLAIN_TITLE, pageTitle } from '../../lib/page-title';
 import { liveStatusOptions } from '../../queries/live';
+import { repoInfoOptions } from '../../queries/info';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 
 export function DiffPage() {
@@ -103,12 +105,12 @@ export function DiffPage() {
   const agentReachable = agentListening || !!liveStatus?.routine;
   const requestReview = useRequestReview();
 
-  const openFindings = useMemo(() => countOwnAgentFindings(threads), [threads]);
   // A failed refresh keeps the threads loaded before it, and with them the title.
   const title = pageTitle(reviewsEnabled && serverThreads === undefined ? null : {
     reviewState: info?.review?.state,
     agentWorking: (liveStatus?.working ?? 0) > 0,
-    openFindings,
+    reviewDoneAt: info?.review?.doneAt ?? null,
+    postedAt: info?.postedReview?.at ?? null,
     prTitle: githubDetails?.prTitle ?? null,
     description: info?.description ?? '',
     github: info?.github ?? null,
@@ -444,6 +446,19 @@ export function DiffPage() {
   });
   const waitingFor = useReviewWaiting({ mode: review.mode, review: info?.review, arrival });
   const refreshThreads = useCallback(() => queryClient.invalidateQueries({ queryKey: ['threads'] }), [queryClient]);
+  /** A post changes the threads and the session's posted review, which the info carries. */
+  const refreshAfterPost = useCallback(() => {
+    void refreshThreads();
+    void queryClient.invalidateQueries({ queryKey: repoInfoOptions().queryKey });
+  }, [queryClient, refreshThreads]);
+  /** The title and the post screen show the posted review at once, before the info query refetches it. */
+  const onPosted = useCallback((result: ReviewResult, event: ReviewEvent) => {
+    if (result.reviewUrl !== null) {
+      const postedReview = { url: result.reviewUrl, event, at: new Date().toISOString() };
+      queryClient.setQueryData(repoInfoOptions().queryKey, current => (current ? { ...current, postedReview } : current));
+    }
+    refreshAfterPost();
+  }, [queryClient, refreshAfterPost]);
   const pullNote = useAutoPull(sessionId, !!info?.github && !!githubDetails, refreshThreads);
   const flowReview = useFlowReview({
     details: githubDetails,
@@ -451,7 +466,7 @@ export function DiffPage() {
     sessionId,
     reviewInProgress: info?.review?.state === 'reviewing',
     mode: review.mode,
-    onPosted: refreshThreads,
+    onPosted,
   });
   const head = useFollowHead(sessionId, info?.movedOn, isReviewPending(info?.review?.state), flowReview.review);
 
@@ -579,7 +594,7 @@ export function DiffPage() {
           agentListening={agentListening}
           agentWorking={liveStatus?.working ?? 0}
           sessionId={sessionId}
-          onGitHubPulled={refreshThreads}
+          onGitHubPulled={refreshAfterPost}
           mode={review.mode}
           onModeChange={review.setMode}
         />

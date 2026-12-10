@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { parseDiff } from '@diffity/parser';
 import type {
   CommentThread,
   DiffResponse,
+  GitHubDetails,
   RepoInfoResponse,
   ReviewRun,
   Tour,
@@ -173,7 +174,7 @@ describe('the diff page, mounted whole', () => {
 });
 
 describe('the browser tab title', () => {
-  it('names the session and follows the review from running to done', async () => {
+  it('names the session and follows the review from running to done to posted', async () => {
     const review: ReviewRun = { state: 'reviewing', queuedAt: null, startedAt: null, doneAt: null, note: '' };
     let current: RepoInfoResponse = { ...info, review };
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
@@ -194,8 +195,68 @@ describe('the browser tab title', () => {
 
       await waitFor(() => expect(document.title).toBe('● Unstaged changes · repo'), { timeout: 4000 });
 
+      current = { ...current, postedReview: { url: null, event: 'COMMENT', at: '2026-12-10T10:00:00.000Z' } };
+      await queryClient.invalidateQueries({ queryKey: ['repo-info'] });
+
+      await waitFor(() => expect(document.title).toBe('✓ Unstaged changes · repo'), { timeout: 4000 });
+
       cleanup();
       expect(document.title).toBe('diffity');
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
+describe('posting from the flow', () => {
+  it('turns the title to posted and shows the posted review on the post screen at once', async () => {
+    const reviewUrl = 'https://github.com/acme/widgets/pull/7#pullrequestreview-9';
+    const details: GitHubDetails = {
+      prNumber: 7, prTitle: 'Greet the reviewer', prUrl: 'https://github.com/acme/widgets/pull/7', prCreatedAt: '2026-12-01T00:00:00Z',
+      headSha: 'abc1234567', commentCount: 0, prAuthor: 'octo-author', viewerDidAuthor: false, prBody: '', reviews: [],
+    };
+    const done: ReviewRun = { state: 'done', queuedAt: null, startedAt: null, doneAt: '2026-12-10T10:00:00.000Z', note: '' };
+    let onPr: RepoInfoResponse = { ...info, review: done, github: { owner: 'acme', repo: 'widgets' } };
+    let infoRequests = 0;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const { pathname } = new URL(url, 'http://localhost');
+      const json = (value: unknown) => Promise.resolve(Response.json(value));
+      if (pathname === '/api/info') {
+        infoRequests++;
+        return json(onPr);
+      }
+      if (pathname === '/api/github/details') {
+        return json(details);
+      }
+      if (pathname === '/api/github/pull-comments') {
+        return json({ pulled: 0, resolved: 0, skipped: 0, resolutionUnavailable: false, unmapped: 0 });
+      }
+      if (init?.method === 'POST' && pathname === '/api/github/create-review') {
+        // As the server does: the session holds the posted review from now on.
+        onPr = { ...onPr, postedReview: { url: reviewUrl, event: 'COMMENT', at: '2026-12-10T10:05:00.000Z' } };
+        return json({
+          submitted: 1, submittedThreadIds: [threads[0].id], commentIds: [], skipped: 0, failed: 0, errors: [], reviewUrl,
+          commitSha: details.headSha,
+        });
+      }
+      return stubbedFetch(input);
+    });
+    try {
+      document.title = 'diffity';
+      mountDiffPage('/diff?mode=flow&at=post');
+      const post = await screen.findByRole('button', { name: 'Post 1 comment' }, { timeout: 4000 });
+      await waitFor(() => expect(document.title).toBe('● Greet the reviewer · acme/widgets#7'), { timeout: 4000 });
+      expect(screen.queryByTestId('posted-review')).toBeNull();
+      const before = infoRequests;
+
+      fireEvent.click(post);
+
+      const note = await screen.findByTestId('posted-review', undefined, { timeout: 4000 });
+      expect(note.textContent).toContain('Comments posted on GitHub');
+      expect(within(note).getByRole('link', { name: 'View the review on GitHub' }).getAttribute('href')).toBe(reviewUrl);
+      expect(document.title).toBe('✓ Greet the reviewer · acme/widgets#7');
+      await waitFor(() => expect(infoRequests).toBeGreaterThan(before));
     } finally {
       vi.stubGlobal('fetch', stubbedFetch);
     }

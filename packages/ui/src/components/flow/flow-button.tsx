@@ -1,8 +1,10 @@
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '../../lib/cn';
 
+type FlowButtonVariant = 'primary' | 'secondary' | 'quiet';
+
 interface FlowButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'quiet';
+  variant?: FlowButtonVariant;
   /** The key that does the same, shown beside the label. */
   shortcut?: string;
 }
@@ -12,13 +14,7 @@ export function FlowButton(props: FlowButtonProps) {
   return (
     <button
       type="button"
-      className={cn(
-        'inline-flex items-center gap-2 min-h-11 px-4 rounded-lg border text-sm font-semibold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
-        variant === 'primary' && 'bg-accent border-accent text-white hover:bg-accent-hover',
-        variant === 'secondary' && 'bg-bg-secondary border-border text-text hover:bg-hover',
-        variant === 'quiet' && 'bg-transparent border-transparent text-text-secondary hover:text-text',
-        className,
-      )}
+      className={cn(flowButtonClass(variant), className)}
       {...rest}
     >
       {children}
@@ -33,5 +29,15 @@ export function FlowButton(props: FlowButtonProps) {
         </kbd>
       )}
     </button>
+  );
+}
+
+/** The look of a flow button, for a link that should look like one. */
+export function flowButtonClass(variant: FlowButtonVariant): string {
+  return cn(
+    'inline-flex items-center gap-2 min-h-11 px-4 rounded-lg border text-sm font-semibold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
+    variant === 'primary' && 'bg-accent border-accent text-white hover:bg-accent-hover',
+    variant === 'secondary' && 'bg-bg-secondary border-border text-text hover:bg-hover',
+    variant === 'quiet' && 'bg-transparent border-transparent text-text-secondary hover:text-text',
   );
 }

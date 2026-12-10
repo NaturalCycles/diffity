@@ -136,6 +136,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       movedOn: await service.movedOn(session),
       severities: await service.severities(session),
       fileGroups: session.fileGroups,
+      postedReview: session.postedReview,
     } satisfies RepoInfoResponse);
   }));
 

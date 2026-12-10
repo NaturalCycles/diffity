@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { parseDiff } from '@diffity/parser';
-import type { CommentThread, DiffResponse, GitHubDetails, RepoInfoResponse, Tour, TourStep } from '@diffity/api';
+import type { CommentThread, DiffResponse, GitHubDetails, PostedReview, RepoInfoResponse, Tour, TourStep } from '@diffity/api';
 import { makeComment, makeThread } from './helpers/wire';
 
 // Shiki loads a wasm highlighter in an effect; the excerpt renders plain tokens while it is null.
@@ -142,6 +142,8 @@ interface HarnessProps {
   agentReachable?: boolean;
   /** The page's mode at mount, null while it is not known yet; the flow by default. */
   mode?: ReviewMode | null;
+  /** The last review posted from the session; none by default. */
+  posted?: PostedReview;
 }
 
 let setPageMode: (mode: ReviewMode | null) => void = () => {};
@@ -162,7 +164,12 @@ function Harness(props: HarnessProps) {
     <AgentReachableContext.Provider value={props.agentReachable ?? true}>
     <FlowPage
       diff={diff}
-      info={{ ...info, fileGroups: props.groups ?? null, github: github ? { owner: 'acme', repo: 'widgets' } : null }}
+      info={{
+        ...info,
+        fileGroups: props.groups ?? null,
+        github: github ? { owner: 'acme', repo: 'widgets' } : null,
+        postedReview: props.posted ?? null,
+      }}
       sessionId="s1"
       threads={props.threads}
       tours={props.tours}
@@ -971,6 +978,40 @@ describe('posting from the last screen', () => {
     act(() => setShownThreads(threads.map(thread => ({ ...thread, submittedAt: '2026-12-10T00:00:00Z' }))));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No new comments for the PR');
     expect(current()).toBe('Post');
+  });
+
+  it('shows a posted review above the rest with a prominent link to it once nothing is left to post', () => {
+    const review = 'https://github.com/acme/widgets/pull/7#pullrequestreview-9';
+    const onPr = threads.map(thread => ({ ...thread, submittedAt: '2026-12-10T00:00:00Z' }));
+    mount({ threads: onPr, details, posted: { url: review, event: 'APPROVE', at: '2026-12-10T00:00:00Z' } }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Review posted');
+    const note = screen.getByTestId('posted-review');
+    expect(note.textContent).toContain('Approved on GitHub');
+    const link = within(note).getByRole('link', { name: 'View the review on GitHub' });
+    expect(link.getAttribute('href')).toBe(review);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.className).toContain('bg-accent');
+    expect(note.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('links to the pull request when GitHub gave no review link, and keeps the heading while there are new comments', () => {
+    mount({ threads, details, posted: { url: null, event: 'REQUEST_CHANGES', at: '2026-12-10T00:00:00Z' } }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
+    const note = screen.getByTestId('posted-review');
+    expect(note.textContent).toContain('Changes requested on GitHub');
+    const link = within(note).getByRole('link', { name: 'View the pull request on GitHub' });
+    expect(link.getAttribute('href')).toBe(details.prUrl);
+    expect(link.className).not.toContain('bg-accent');
+  });
+
+  it('shows no posted review before one was posted', () => {
+    mount({ threads: threads.map(thread => ({ ...thread, submittedAt: '2026-12-10T00:00:00Z' })), details }, '/diff?mode=flow&at=post');
+
+    expect(screen.queryByTestId('posted-review')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No new comments for the PR');
   });
 
   it('neither counts nor sends a chosen comment that reached the pull request meanwhile', async () => {

@@ -5,17 +5,19 @@ export const PLAIN_TITLE = 'diffity';
 
 /** An agent's review is queued or running, or the agent is answering a request. */
 export const WORKING_SYMBOL = '◌';
-/** The review is done and has open findings to look at. */
-export const FINDINGS_SYMBOL = '●';
-/** The review is done and nothing it found is open. */
-export const DONE_SYMBOL = '✓';
+/** The review is done and no review was posted to the pull request from this session since. */
+export const NOT_POSTED_SYMBOL = '●';
+/** The review is done and a review was posted to the pull request from this session after it. */
+export const POSTED_SYMBOL = '✓';
 
 export interface PageTitleInput {
   reviewState: ReviewState | undefined;
   /** The agent has taken a request on this session and not answered it yet. */
   agentWorking: boolean;
-  /** Open findings an agent wrote on the session that are not on the pull request yet. */
-  openFindings: number;
+  /** When the agent's review last finished, or null when it has not. */
+  reviewDoneAt: string | null;
+  /** When a review was last posted from this session to its pull request, or null when none was. */
+  postedAt: string | null;
   /** The pull request's title, once its details are loaded. */
   prTitle: string | null;
   /** The session's own description, used when there is no pull request title. */
@@ -42,14 +44,21 @@ export function pageTitle(input: PageTitleInput | null): string {
 }
 
 /** The review's state as a tab symbol; null when no review was ever asked for. */
-export function reviewSymbol(input: Pick<PageTitleInput, 'reviewState' | 'agentWorking' | 'openFindings'>): string | null {
+export function reviewSymbol(
+  input: Pick<PageTitleInput, 'reviewState' | 'agentWorking' | 'reviewDoneAt' | 'postedAt'>,
+): string | null {
   if (input.agentWorking || isReviewOutstanding(input.reviewState)) {
     return WORKING_SYMBOL;
   }
   if (input.reviewState === 'done') {
-    return input.openFindings > 0 ? FINDINGS_SYMBOL : DONE_SYMBOL;
+    return postedSinceReview(input) ? POSTED_SYMBOL : NOT_POSTED_SYMBOL;
   }
   return null;
+}
+
+/** A review run again after a post has new findings that the post did not carry. Both times are ISO strings from the server. */
+function postedSinceReview(input: Pick<PageTitleInput, 'reviewDoneAt' | 'postedAt'>): boolean {
+  return input.postedAt !== null && (input.reviewDoneAt === null || input.postedAt >= input.reviewDoneAt);
 }
 
 function titleOf(input: PageTitleInput): string {

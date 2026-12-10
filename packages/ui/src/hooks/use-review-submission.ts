@@ -26,8 +26,8 @@ interface ReviewSubmissionInput {
    * after that where it is not null and the session is known. True by default.
    */
   restore?: boolean | null;
-  /** Called after the forge took the review. */
-  onSubmitted: (result: ReviewResult) => void;
+  /** Called after the forge took the review, with the type the review was posted as. */
+  onSubmitted: (result: ReviewResult, event: ReviewEvent) => void;
 }
 
 export type ReviewSubmission = ReturnType<typeof useReviewSubmission>;
@@ -169,7 +169,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         setSummary('');
         setSummaryOpen(false);
         setMovedTo(null);
-        onSubmitted(result);
+        onSubmitted(result, event);
       }
     } catch (err) {
       if (err instanceof MovedOnError) {
