@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type Keyb
 import type { FlowItem, FlowItemKind } from '../../lib/flow-items';
 import type { FlowScreen } from '../../hooks/use-flow';
 import { cn } from '../../lib/cn';
+import { ChangeBadge } from './change-badge';
 import { moveSection } from '../../lib/flow-section-order';
 import { GripVerticalIcon } from '../icons/grip-vertical-icon';
 import { menuItemClass } from '../layout/options-menu';
@@ -14,6 +15,8 @@ interface FlowRailProps {
   decided: Set<string>;
   /** The threads already on the pull request: how many, and whether their screen has been opened. */
   onPr: { count: number; read: boolean };
+  /** The review was updated for a newer head, so its "What changed" screen leads the flow. */
+  changes: boolean;
   onSelect: (screen: FlowScreen) => void;
   /** The reader's order of the three sections, including any this review has no items in. */
   sectionOrder: readonly FlowItemKind[];
@@ -36,7 +39,7 @@ const CLICK_AFTER_DRAG_MS = 300;
 
 /** The flow's parts and items; on a narrow screen it sits above the item rather than beside it. */
 export function FlowRail(props: FlowRailProps) {
-  const { items, screen, currentKey, decided, onPr, onSelect, sectionOrder, onReorder } = props;
+  const { items, screen, currentKey, decided, onPr, changes, onSelect, sectionOrder, onReorder } = props;
   const shown = sectionOrder.filter(kind => items.some(item => item.kind === kind));
   const reorderable = shown.length > 1;
   const [dragging, setDragging] = useState<FlowItemKind | null>(null);
@@ -131,6 +134,16 @@ export function FlowRail(props: FlowRailProps) {
 
   return (
     <nav aria-label="Review steps" className="flex flex-col gap-0.5 w-full lg:w-64 shrink-0">
+      {changes && (
+        <button
+          type="button"
+          className={cn(entryClass, screen.kind === 'changes' && currentClass)}
+          aria-current={screen.kind === 'changes' ? 'step' : undefined}
+          onClick={() => onSelect({ kind: 'changes' })}
+        >
+          What changed
+        </button>
+      )}
       <button
         type="button"
         className={cn(entryClass, screen.kind === 'brief' && currentClass)}
@@ -212,7 +225,7 @@ export function FlowRail(props: FlowRailProps) {
             )}
             {inSection.map((item, index) => {
               const current = item.key === currentKey;
-              const done = decided.has(item.key);
+              const done = decided.has(item.decidedKey);
               return (
                 <button
                   key={item.key}
@@ -236,7 +249,12 @@ export function FlowRail(props: FlowRailProps) {
                   )}
                   <span className="min-w-0 break-words">
                     <span className="line-clamp-2">{item.title}</span>
-                    {done && <span className="block text-xs text-added">decided</span>}
+                    {(done || item.change) && (
+                      <span className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        {item.change && <ChangeBadge change={item.change} />}
+                        {done && <span className="text-xs text-added">decided</span>}
+                      </span>
+                    )}
                   </span>
                 </button>
               );

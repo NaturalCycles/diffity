@@ -19,6 +19,22 @@ export const THREAD_STATUSES = ['open', 'resolved', 'dismissed'] as const;
 export type ThreadStatus = (typeof THREAD_STATUSES)[number];
 export const isThreadStatus = memberOf(THREAD_STATUSES);
 
+/**
+ * What an agent found when it checked a finding again at a newer head: `kept` still holds as
+ * written, `changed` still holds and was reworded or moved, `fixed` no longer holds.
+ */
+export const RECHECK_VERDICTS = ['kept', 'changed', 'fixed'] as const;
+export type RecheckVerdict = (typeof RECHECK_VERDICTS)[number];
+export const isRecheckVerdict = memberOf(RECHECK_VERDICTS);
+
+export interface Recheck {
+  verdict: RecheckVerdict;
+  /** For a fixed finding: what in the new commits fixed it. */
+  note: string | null;
+  /** For a changed finding: its wording before the agent changed it. */
+  previousBody: string | null;
+}
+
 export const AUTHOR_TYPES = ['user', 'agent'] as const;
 export type AuthorType = (typeof AUTHOR_TYPES)[number];
 export const isAuthorType = memberOf(AUTHOR_TYPES);
@@ -64,5 +80,14 @@ export interface CommentThread {
   submittedBody: string | null;
   /** The forge's id for the comment this finding went out as, or null while it has none. */
   githubCommentId: number | null;
+  /** The thread was moved into this session from an older head of the pull request. */
+  carried?: boolean;
+  /** The agent's check of the finding at this session's head, or null when there was none. */
+  recheck?: Recheck | null;
+  /**
+   * The head at which the agent last reworded or moved the finding, at this head or an older one;
+   * null when it never did. A decision made on an earlier wording does not count for this one.
+   */
+  revision?: string | null;
   comments: Comment[];
 }

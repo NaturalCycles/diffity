@@ -40,6 +40,13 @@ That diff is the one the reader sees, with the same line numbers. The repository
 
 {{reviewSteps}}
 
+{{reviewUpdateSteps}}
+
+When the payload line ends with `previous <sha>`, the session holds a review made at that sha: update
+it with *Updating a review* instead of Steps 3 to 5, and use `<sha>` as `previousHead`. Fetch it too:
+`git fetch origin <sha>`. When the fetch fails because a force-push removed it, review the whole diff
+for new findings in step 3 of *Updating a review*, and still give every carried finding its verdict.
+
 ### Ending the review
 
 Do not call `post_review`: the reader decides what goes to GitHub. After `review_done`, including when you stopped early, make sure the await loop is armed (section 1) and give a one-line final message: the counts per severity and the session url.

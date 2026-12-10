@@ -84,6 +84,7 @@ export class Routine {
       'kind', kind,
       'url', new URL(`/s/${session.id}/`, this.publicUrl).href,
       'token', token,
+      ...(session.updateFromSha ? ['previous', session.updateFromSha] : []),
     ].join(' ');
     try {
       const res = await this.fetchImpl(routine.url, {

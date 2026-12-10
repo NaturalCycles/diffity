@@ -1,13 +1,21 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, GetPromptResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { GENERAL_THREAD_FILE_PATH, THREAD_STATUSES, TOUR_STEP_KINDS, type CommentAuthor, type CommentThread } from '@diffity/api';
+import {
+  GENERAL_THREAD_FILE_PATH,
+  THREAD_STATUSES,
+  TOUR_STEP_KINDS,
+  type CommentAuthor,
+  type CommentThread,
+  type RecheckVerdict,
+  type Tour,
+} from '@diffity/api';
 import { AmbiguousIdError, type ReviewSessionRecord } from './reviews.js';
 import { GROUP_EXAMPLE_LINE_LIMIT, GROUP_NOTE_LIMIT, ServiceError, describeSession, type ReviewService } from './service.js';
 import { clampToFile, readAnchor, splitLines } from './anchor.js';
 import { MAX_WAIT_SECONDS, awaitCommand, type Live } from './live.js';
 import type { AutomationTokens } from './automation.js';
-import { attendantMethod, reviewPromptMethod } from './method.js';
+import { attendantMethod, reviewPromptMethod, reviewUpdateSteps } from './method.js';
 
 export interface McpContext {
   service: ReviewService;
@@ -68,6 +76,13 @@ const sessionArg = z.string().min(1).describe('Session id (full or its first 8 c
 const line = z.number().int().min(1);
 const body = z.string().min(1);
 
+/** How the agent names a verdict, and how it is kept. */
+const RECHECK_VERDICTS: Record<'still_valid' | 'changed' | 'fixed', RecheckVerdict> = {
+  still_valid: 'kept',
+  changed: 'changed',
+  fixed: 'fixed',
+};
+
 function summariseThread(thread: CommentThread) {
   return {
     id: thread.id,
@@ -76,12 +91,32 @@ function summariseThread(thread: CommentThread) {
     side: thread.side,
     startLine: thread.startLine,
     endLine: thread.endLine,
+    carried: thread.carried ?? false,
+    recheck: thread.recheck ? { verdict: thread.recheck.verdict, note: thread.recheck.note } : null,
     comments: thread.comments.map(comment => ({
       id: comment.id,
       author: comment.author,
       kind: comment.kind,
       body: comment.body,
       createdAt: comment.createdAt,
+    })),
+  };
+}
+
+function summariseTour(tour: Tour) {
+  return {
+    id: tour.id,
+    topic: tour.topic,
+    status: tour.status,
+    steps: tour.steps.map(step => ({
+      id: step.id,
+      kind: step.kind,
+      file: step.filePath,
+      line: step.startLine,
+      endLine: step.endLine,
+      annotation: step.annotation,
+      body: step.body,
+      change: step.change ?? null,
     })),
   };
 }
@@ -121,6 +156,17 @@ export function createMcpServer(ctx: McpContext): McpServer {
     }
     return found;
   };
+
+  const tourStep = async (id: string) => {
+    const found = await reviews.getTourStep(userId, id);
+    if (!found) {
+      throw new ServiceError(`No walkthrough step matches ${id}`);
+    }
+    return { step: found, tour: await tour(found.tourId) };
+  };
+
+  /** The head a step added or amended now is marked with: only while the session's carried review is updated. */
+  const changeHead = (record: ReviewSessionRecord): string | null => (record.updateFromSha === null ? null : record.headSha);
 
   const describe = (record: ReviewSessionRecord) => ({
     session: record.id,
@@ -218,12 +264,23 @@ export function createMcpServer(ctx: McpContext): McpServer {
     server.registerTool(
       'get_diff',
       {
-        description: "The session's unified diff; line numbers are in the @@ hunk headers.",
-        inputSchema: { session: sessionArg, file: z.string().optional().describe('Only this file') },
+        description:
+          "The session's unified diff; line numbers are in the @@ hunk headers. With `since`, the diff from that commit to the "
+          + "session's head instead: what is new since the review being updated. `since` must be the head of one of your sessions "
+          + "of the same pull request, such as the update's `previousHead`. After a rebase that diff also holds the changes the "
+          + 'rebase brought in from the base branch.',
+        inputSchema: {
+          session: sessionArg,
+          file: z.string().optional().describe('Only this file'),
+          since: z.string().optional().describe('Full 40-character commit sha: diff from here to the head'),
+        },
         annotations: { readOnlyHint: true },
       },
       guarded(async args => {
-        const raw = await service.diffText(await session(args.session), { path: args.file });
+        const record = await session(args.session);
+        const raw = args.since === undefined
+          ? await service.diffText(record, { path: args.file })
+          : await service.diffSince(record, args.since, { path: args.file });
         return text(raw.trim() ? raw : 'No changes.');
       }),
     );
@@ -313,14 +370,20 @@ export function createMcpServer(ctx: McpContext): McpServer {
   server.registerTool(
     'review_start',
     {
-      description: 'Say a review is under way, so the page shows it is not finished. Call review_done at the end, always.',
+      description:
+        'Say a review is under way, so the page shows it is not finished. Call review_done at the end, always. '
+        + 'For a session that holds a review carried from an older head, the result holds `update` and the `steps` to update it with.',
       inputSchema: { session: sessionArg, note: z.string().optional() },
     },
     guarded(async args => {
       const record = await session(args.session);
       await reviews.startReview(userId, record.id, args.note ?? '');
       await ctx.live.extendClaims(userId, record.id);
-      return text('Review marked as in progress');
+      const update = await service.agentUpdate(record);
+      if (!update) {
+        return text('Review marked as in progress');
+      }
+      return json({ review: 'Review marked as in progress', update, steps: reviewUpdateSteps() });
     }),
   );
 
@@ -487,9 +550,105 @@ export function createMcpServer(ctx: McpContext): McpServer {
   );
 
   server.registerTool(
+    'recheck',
+    {
+      description:
+        "Give a finding carried from an older head its verdict at the session's head. `still_valid`: it holds as written. "
+        + '`changed`: it holds but needs other words or other lines; `body` is the new wording, and `line`/`endLine` (new side) '
+        + 'move it. `fixed`: the new commits fixed it; `note` says in one sentence what fixed it, and the finding is resolved. '
+        + 'A finding the reader wrote is never `changed`.',
+      inputSchema: {
+        id: z.string().min(1).describe('Thread id (full or first 8 characters)'),
+        verdict: z.enum(['still_valid', 'changed', 'fixed']),
+        note: z.string().optional(),
+        body: z.string().optional(),
+        line: line.optional(),
+        endLine: line.optional(),
+        session: sessionArg.optional(),
+      },
+    },
+    guarded(async args => {
+      const found = await thread(args.id, args.session);
+      const record = await session(found.sessionId);
+      const verdict = RECHECK_VERDICTS[args.verdict];
+      if (found.status !== 'open') {
+        if ((await reviews.recheckAt(userId, found.id, record.headSha)) === verdict) {
+          return json({ thread: found.id, verdict: args.verdict });
+        }
+        throw new ServiceError(`Thread ${found.id.slice(0, 8)} is ${found.status}; only open findings get a verdict`);
+      }
+      const finding = found.comments.find(comment => comment.kind === 'review');
+      if (!found.carried || found.filePath === GENERAL_THREAD_FILE_PATH || !finding) {
+        throw new ServiceError(`Thread ${found.id.slice(0, 8)} is not a finding carried from an older head; only those get a verdict`);
+      }
+      if (verdict === 'changed') {
+        await recheckChanged(found, record, finding, args);
+      } else if (verdict === 'fixed' && !args.note?.trim()) {
+        throw new ServiceError('A fixed finding needs `note`: one sentence on what in the new commits fixed it');
+      }
+      if (verdict !== 'changed' && (args.body !== undefined || args.line !== undefined || args.endLine !== undefined)) {
+        throw new ServiceError('body, line and endLine go with the verdict changed only');
+      }
+      await reviews.recordRecheck(userId, found.id, {
+        verdict,
+        note: args.note?.trim() || null,
+        previousBody: verdict === 'changed' ? finding?.body ?? null : null,
+        headSha: record.headSha,
+      });
+      if (verdict === 'changed' && finding && args.body !== undefined) {
+        await reviews.editComment(userId, finding.id, args.body);
+      }
+      if (verdict === 'fixed') {
+        await reviews.updateThreadStatus(userId, found.id, 'resolved');
+      }
+      return json({ thread: found.id, verdict: args.verdict });
+    }),
+  );
+
+  /** Checks a changed verdict and moves the finding to its new lines; the new wording is written once the old one is kept. */
+  async function recheckChanged(
+    found: CommentThread,
+    record: ReviewSessionRecord,
+    finding: CommentThread['comments'][number] | undefined,
+    args: { body?: string; line?: number; endLine?: number },
+  ): Promise<void> {
+    if (!finding) {
+      throw new ServiceError(`Thread ${found.id.slice(0, 8)} holds no finding to change`);
+    }
+    if (finding.author.type === 'user') {
+      throw new ServiceError("The reader wrote this finding; do not rewrite their words: give still_valid or fixed");
+    }
+    if (!args.body?.trim()) {
+      throw new ServiceError('A changed finding needs `body`: its new wording');
+    }
+    if (args.line === undefined) {
+      if (args.endLine !== undefined) {
+        throw new ServiceError('endLine goes with line');
+      }
+      return;
+    }
+    if (found.filePath === GENERAL_THREAD_FILE_PATH) {
+      throw new ServiceError('A general comment is on no line');
+    }
+    if (args.endLine !== undefined && args.endLine < args.line) {
+      throw new ServiceError('endLine must not be before line');
+    }
+    await service.assertInDiff(record, found.filePath, 'new');
+    const content = await service.readFile(record, 'new', found.filePath);
+    const { startLine, endLine } = clampToFile(content === null ? null : splitLines(content).length, args.line, args.endLine ?? args.line);
+    await reviews.moveThreadAnchor(userId, found.id, {
+      startLine,
+      endLine,
+      anchorContent: content !== null ? readAnchor(content, startLine, endLine) : null,
+    });
+  }
+
+  server.registerTool(
     'list_comments',
     {
-      description: "The session's threads with their comments.",
+      description:
+        "The session's threads with their comments. `carried` is true for a thread moved in from an older head of the pull request; "
+        + "`recheck` is the verdict given to it at this head, if any.",
       inputSchema: { session: sessionArg, status: z.enum(THREAD_STATUSES).optional() },
       annotations: { readOnlyHint: true },
     },
@@ -514,9 +673,10 @@ export function createMcpServer(ctx: McpContext): McpServer {
     'tour_step',
     {
       description:
-        'Add a step to a walkthrough. A `stop` (the default) is a place in the reading order, and its `annotation` becomes the '
-        + 'file\'s label in the reordered file list: say why it is read here. A `decision` is a choice that changes behaviour and '
-        + 'an `interface` is a changed signature, route or shared type: for those, `annotation` is the title and `body` is markdown.',
+        'Add a step to a walkthrough, last or right `after` the step with that id. A `stop` (the default) is a place in the reading '
+        + 'order, and its `annotation` becomes the file\'s label in the reordered file list: say why it is read here. A `decision` '
+        + 'is a choice that changes behaviour and an `interface` is a changed signature, route or shared type: for those, '
+        + '`annotation` is the title and `body` is markdown. A walkthrough marked ready takes steps too, and stays ready.',
       inputSchema: {
         tour: z.string().min(1),
         file: z.string().min(1),
@@ -525,6 +685,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
         body,
         annotation: z.string().optional(),
         kind: z.enum(TOUR_STEP_KINDS).default('stop'),
+        after: z.string().min(1).optional().describe('Step id (full or first 8 characters)'),
       },
     },
     guarded(async args => {
@@ -533,9 +694,11 @@ export function createMcpServer(ctx: McpContext): McpServer {
       }
       const found = await tour(args.tour);
       const record = await session(found.sessionId);
-      if ((await service.readFile(record, 'new', args.file)) === null) {
-        throw new ServiceError(`${args.file} does not exist at the session's head`);
+      const after = args.after === undefined ? undefined : (await tourStep(args.after)).step;
+      if (after && after.tourId !== found.id) {
+        throw new ServiceError(`Step ${args.after} is in another walkthrough`);
       }
+      await assertAtHead(record, args.file);
       const step = await reviews.addTourStep(userId, found.id, {
         filePath: args.file,
         startLine: args.line,
@@ -543,10 +706,75 @@ export function createMcpServer(ctx: McpContext): McpServer {
         body: args.body,
         annotation: args.annotation ?? '',
         kind: args.kind,
-      });
-      return json({ tour: found.id, step: step.sortOrder });
+      }, { afterId: after?.id, changedAt: changeHead(record) });
+      return json({ tour: found.id, step: step.sortOrder, id: step.id });
     }),
   );
+
+  server.registerTool(
+    'tour_step_amend',
+    {
+      description: 'Change a walkthrough step: what is given replaces what it had, the rest stays. Use it when the code it points at moved or changed.',
+      inputSchema: {
+        step: z.string().min(1).describe('Step id (full or first 8 characters)'),
+        file: z.string().min(1).optional(),
+        line: line.optional(),
+        endLine: line.optional(),
+        body: body.optional(),
+        annotation: z.string().optional(),
+      },
+    },
+    guarded(async args => {
+      const { step, tour: found } = await tourStep(args.step);
+      const record = await session(found.sessionId);
+      const startLine = args.line ?? step.startLine;
+      const endLine = args.endLine ?? (args.line ?? step.endLine);
+      if (endLine < startLine) {
+        throw new ServiceError('endLine must not be before line');
+      }
+      const filePath = args.file ?? step.filePath;
+      if (args.file !== undefined) {
+        await assertAtHead(record, filePath);
+      }
+      await reviews.amendTourStep(userId, step.id, {
+        filePath,
+        startLine,
+        endLine,
+        body: args.body ?? step.body,
+        annotation: args.annotation ?? step.annotation,
+      }, changeHead(record));
+      return json({ tour: found.id, step: step.id });
+    }),
+  );
+
+  server.registerTool(
+    'tour_step_delete',
+    {
+      description: 'Remove one step from a walkthrough, such as one about code that is gone.',
+      inputSchema: { step: z.string().min(1).describe('Step id (full or first 8 characters)') },
+    },
+    guarded(async args => {
+      const { step, tour: found } = await tourStep(args.step);
+      await reviews.deleteTourStep(userId, step.id, changeHead(await session(found.sessionId)));
+      return text(`Removed step ${step.id.slice(0, 8)} from walkthrough ${found.id.slice(0, 8)}`);
+    }),
+  );
+
+  server.registerTool(
+    'list_tours',
+    {
+      description: "The session's walkthroughs with their steps and the steps' ids.",
+      inputSchema: { session: sessionArg },
+      annotations: { readOnlyHint: true },
+    },
+    guarded(async args => json((await reviews.toursForSession(userId, (await session(args.session)).id)).map(summariseTour))),
+  );
+
+  async function assertAtHead(record: ReviewSessionRecord, file: string): Promise<void> {
+    if ((await service.readFile(record, 'new', file)) === null) {
+      throw new ServiceError(`${file} does not exist at the session's head`);
+    }
+  }
 
   server.registerTool(
     'set_groups',

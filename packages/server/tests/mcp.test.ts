@@ -16,7 +16,7 @@ import {
   type Fixture,
   type TestServer,
 } from './helpers.js';
-import { reviewSteps } from '../src/method.js';
+import { reviewSteps, reviewUpdateSteps } from '../src/method.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -131,8 +131,8 @@ describe('a review through the tools', () => {
     expect(tools.map(tool => tool.name).sort()).toEqual([
       'amend', 'automation_token', 'automation_token_revoke', 'automation_tokens', 'comment', 'create_session', 'dismiss',
       'general_comment', 'get_diff', 'get_file', 'get_method', 'get_standards', 'list_comments', 'list_review_requests', 'list_sessions',
-      'live_token', 'post_review', 'reply', 'resolve', 'review_done', 'review_start', 'set_groups', 'tour_delete', 'tour_done',
-      'tour_start', 'tour_step',
+      'list_tours', 'live_token', 'post_review', 'recheck', 'reply', 'resolve', 'review_done', 'review_start', 'set_groups', 'tour_delete',
+      'tour_done', 'tour_start', 'tour_step', 'tour_step_amend', 'tour_step_delete',
     ]);
   });
 
@@ -339,6 +339,8 @@ describe('the review prompt', () => {
     expect(steps).toContain('set_groups { session, groups: [{ title, files, note?, example? }] }');
     expect((prompt.messages[0].content as { text: string }).text).toContain(steps);
     expect(await ok<string>(alice, 'get_method', { session })).toContain(steps);
+    expect((prompt.messages[0].content as { text: string }).text).toContain(reviewUpdateSteps());
+    expect(await ok<string>(alice, 'get_method', { session })).toContain(reviewUpdateSteps());
     expect((prompt.messages[0].content as { text: string }).text).not.toContain('{{');
   });
 

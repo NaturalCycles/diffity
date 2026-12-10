@@ -101,6 +101,23 @@ containing any of a list of patterns (one per line, ignoring case) are left out,
 unless they tick **List drafts too**. The `list_review_requests` tool answers the same list, so an
 agent can be asked to review what is waiting.
 
+#### Updated reviews
+
+When a pull request session moves to a newer head after an agent finished its review, the open
+findings and the walkthrough carry over and the newer session remembers the reviewed head. If an
+agent is listening or a routine can be called at that moment, diffity asks it to update the review;
+otherwise the banner offers **Ask your agent to update the review** once an agent can be reached.
+Until the update is done the brief says the carried findings are not checked against the new
+commits yet. The agent reviews only the new commits (`get_diff` with
+`since`), gives each carried finding one verdict with `recheck` (`still_valid`, `changed` with a new
+wording or place, or `fixed` with a note, which resolves it), and edits the walkthrough with
+`tour_step` `after`, `tour_step_amend` and `tour_step_delete`. Once the update is done the flow opens
+once on **What changed**: the new commits, the fixed, changed and new findings, the new and amended
+steps, how many steps were removed, and how many findings were kept or not rechecked. The rail marks new and changed items.
+On the first visit to the newer session, however it is opened, the flow takes the reader's
+decisions from their newest earlier session of the pull request. A finding or step the agent
+reworded or amended is decided again, once per revision.
+
 ### Live questions and the attendant
 
 A reader can ask the agent that wrote the review about a finding: **Ask Claude** on a comment or

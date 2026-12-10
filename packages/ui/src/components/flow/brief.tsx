@@ -18,6 +18,8 @@ interface BriefProps {
   interfaces: number;
   /** Threads already on the pull request, read on their own screen. */
   onPr: number;
+  /** The head the findings were carried from, while the agent has not updated them for this head yet. */
+  carriedFrom: string | null;
   /** The order the reader chose for the three parts, which the entry cards follow. */
   sectionOrder: readonly FlowItemKind[];
   groups: GroupSummary[];
@@ -31,7 +33,7 @@ interface BriefProps {
 
 export function Brief(props: BriefProps) {
   const {
-    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, sectionOrder, groups, filesByPath, theme,
+    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, sectionOrder, groups, filesByPath, theme,
     onStart, onOpenFile, onReviewFinding, onOpenOnPr,
   } = props;
   const rankOf = (severity: string | null) => (severity === null ? severities.length : severities.indexOf(severity));
@@ -45,6 +47,11 @@ export function Brief(props: BriefProps) {
         <div className="text-sm text-text-secondary">
           {plural(files, 'file')} · {linesChanged.toLocaleString('en-US')} line{linesChanged === 1 ? '' : 's'} changed
         </div>
+        {carriedFrom && (
+          <p className="text-sm text-text-secondary" data-testid="carried-from">
+            Findings carried from <code className="font-mono">{carriedFrom.slice(0, 7)}</code>. They are not checked against the new commits yet.
+          </p>
+        )}
       </section>
 
       <section className="flex flex-col gap-3">

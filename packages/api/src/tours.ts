@@ -13,6 +13,9 @@ export const TOUR_STEP_KINDS = ['stop', 'decision', 'interface'] as const;
 export type TourStepKind = (typeof TOUR_STEP_KINDS)[number];
 export const isTourStepKind = memberOf(TOUR_STEP_KINDS);
 
+/** How a step differs at the session's head: added to the carried walkthrough, or amended in it. */
+export type TourStepChange = 'new' | 'changed';
+
 export interface TourStep {
   id: string;
   tourId: string;
@@ -24,6 +27,13 @@ export interface TourStep {
   annotation: string;
   kind: TourStepKind;
   createdAt: string;
+  /** Set when the step was added or amended at the session's head while the review was updated. */
+  change?: TourStepChange | null;
+  /**
+   * The head at which the step was last amended, at this head or an older one; null when it never
+   * was. A decision made on an earlier version does not count for this one.
+   */
+  revision?: string | null;
 }
 
 export interface Tour {

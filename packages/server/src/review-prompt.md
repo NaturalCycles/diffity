@@ -17,7 +17,8 @@ The connector is usually added as `diffity`, so in Claude Code the tools are nam
 create_session  { repo: "owner/name", pr? , base?, head?, patch?, review? }  → { session, url, base, head, files }
 list_sessions   { repo? }
 list_review_requests {}                       open pull requests waiting for the user's review
-get_diff        { session, file? }            unified diff; line numbers are in the @@ headers
+get_diff        { session, file?, since? }    unified diff; line numbers are in the @@ headers;
+                                              `since` diffs from an earlier head (see Updating a review)
 get_file        { session, path, side? }      side "new" (head, default) or "old" (base)
 get_standards   { session }                   the project's standards and severity labels
 review_start    { session, note? }
@@ -28,10 +29,16 @@ reply           { id, body, aside? }
 amend           { id, body }                  a comment id, or a thread id for its finding
 resolve         { id, summary? }
 dismiss         { id, reason? }
-list_comments   { session, status? }
+recheck         { id, verdict, note?, body?, line?, endLine? }
+                                              verdict "still_valid", "changed" or "fixed" on a carried finding
+list_comments   { session, status? }          each thread says whether it was `carried` and its `recheck`
 tour_start      { session, topic, body? }     → { tour }
-tour_step       { tour, file, line, endLine?, body, annotation?, kind? }
-                                              kind "stop" (default), "decision" or "interface"
+tour_step       { tour, file, line, endLine?, body, annotation?, kind?, after? }
+                                              kind "stop" (default), "decision" or "interface";
+                                              `after` puts it right after that step id
+tour_step_amend { step, file?, line?, endLine?, body?, annotation? }
+tour_step_delete { step }
+list_tours      { session }                   the walkthroughs with their step ids
 tour_done       { tour }
 tour_delete     { tour }
 set_groups      { session, groups: [{ title, files, note?, example? }] }
@@ -83,6 +90,8 @@ it is not, read files with `get_file` instead.
 
 {{reviewSteps}}
 
+{{reviewUpdateSteps}}
+
 ### Step 6: Hand over the review
 
 Give the user the session `url` and the counts, using the labels you used:
@@ -127,7 +136,8 @@ When it exits with status 0, its output is one request as JSON:
 - `kind: "review"` — a session to review: `session`, `repo`, `pr` and `url`. The session exists
   already; review it with Steps 2–5 above, from `review_start` to `review_done`. The page shows the
   review arriving, and `review_done` tells it the review is ready. Work from `get_diff` and
-  `get_file` when your checkout is not of that repository.
+  `get_file` when your checkout is not of that repository. A request with `update` asks you to
+  update the review carried from an older head instead: follow *Updating a review*.
 - `kind: "ask"` — a question on a finding: answer it with `reply { id: <thread>, body, aside: true }`
   as in Step 7.
 

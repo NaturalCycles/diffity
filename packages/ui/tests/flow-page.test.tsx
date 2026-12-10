@@ -149,6 +149,8 @@ interface HarnessProps {
   posted?: PostedReview;
   /** The page is moving to the pull request's current head. */
   leaving?: boolean;
+  /** Fields of the session's info that a test sets, such as the review and its update. */
+  infoExtra?: Partial<RepoInfoResponse>;
 }
 
 let setPageMode: (mode: ReviewMode | null) => void = () => {};
@@ -174,6 +176,7 @@ function Harness(props: HarnessProps) {
         fileGroups: props.groups ?? null,
         github: github ? { owner: 'acme', repo: 'widgets' } : null,
         postedReview: props.posted ?? null,
+        ...props.infoExtra,
       }}
       sessionId="s1"
       threads={props.threads}
@@ -1316,5 +1319,115 @@ describe('posting from the last screen', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post 2 comments' }).disabled).toBe(true);
     expect(screen.getByText('Posting needs a pull request session.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Review type' })).toBeNull();
+  });
+});
+
+describe('a review updated for a newer head', () => {
+  const HEAD = 'b'.repeat(40);
+  const PREVIOUS = 'a'.repeat(40);
+  const update = { previousHead: PREVIOUS, commits: [{ sha: 'c'.repeat(40), subject: 'Fix the flag' }], moreCommits: 2, rewritten: false, stepsRemoved: 0 };
+
+  function updated(done = true, fields: Partial<typeof update> = {}): Partial<RepoInfoResponse> {
+    return {
+      headSha: HEAD,
+      update: { ...update, ...fields },
+      review: { state: done ? 'done' : 'none', queuedAt: null, startedAt: null, doneAt: null, note: '', update: { previousHead: PREVIOUS } },
+    };
+  }
+
+  const carriedThreads = [
+    makeThread({
+      id: 'kept', sessionId: 's1', filePath: 'src/core.ts', startLine: 1, endLine: 1, carried: true,
+      recheck: { verdict: 'kept', note: null, previousBody: null }, comments: [makeComment({ id: 'c-kept', body: 'P3: The name is vague.' })],
+    }),
+    makeThread({
+      id: 'reworded', sessionId: 's1', filePath: 'src/view.ts', startLine: 2, endLine: 2, carried: true, revision: HEAD,
+      recheck: { verdict: 'changed', note: null, previousBody: 'P1: The flag is set twice.' },
+      comments: [makeComment({ id: 'c-reworded', body: 'P1: The flag is always true.' })],
+    }),
+    makeThread({
+      id: 'gone', sessionId: 's1', filePath: 'src/core.ts', startLine: 3, endLine: 3, status: 'resolved', carried: true,
+      recheck: { verdict: 'fixed', note: 'run returns a + 1 now', previousBody: null }, comments: [makeComment({ id: 'c-gone', body: 'P2: run returns a.' })],
+    }),
+    finding('added', 'tests/core.test.ts', 2, 'P2: The test asserts nothing.'),
+  ];
+
+  const updatedTours: Tour[] = [{
+    ...tours[0],
+    steps: [{ ...step('d1', 1, 'decision', 'run returns one more'), change: 'changed', revision: HEAD }, step('stop', 2, 'stop', 'the change')],
+  }];
+
+  it('opens on the "What changed" screen once, with fixed, changed and new apart', async () => {
+    const user = userEvent.setup({ delay: null });
+    const router = mount({ threads: carriedThreads, tours: updatedTours, infoExtra: updated() });
+
+    const shown = within(screen.getByTestId('changes-screen'));
+    expect(shown.getByRole('heading', { level: 1 }).textContent).toBe('Review updated for bbbbbbb');
+    expect(shown.getByText('from')).toBeTruthy();
+    expect(shown.getByRole('list', { name: 'New commits' }).textContent).toContain('Fix the flag');
+    expect(shown.getByText('and 2 more commits')).toBeTruthy();
+    const fixed = within(shown.getByRole('region', { name: 'Fixed' }));
+    expect(fixed.getByText('run returns a.')).toBeTruthy();
+    expect(fixed.getByText('run returns a + 1 now')).toBeTruthy();
+    const changed = within(shown.getByRole('region', { name: 'Changed' }));
+    expect(changed.getByText('The flag is set twice.', { exact: false })).toBeTruthy();
+    const added = within(shown.getByRole('region', { name: 'New' }));
+    expect(added.getByText('The test asserts nothing.')).toBeTruthy();
+    expect(added.getByText('run returns one more')).toBeTruthy();
+    expect(shown.getByText('Still valid: 1')).toBeTruthy();
+    expect(router.state.location.search).toContain('at=changes');
+
+    await user.click(shown.getByRole('button', { name: 'Go to the brief' }));
+    expect(current()).toContain('Brief');
+    cleanup();
+
+    mount({ threads: carriedThreads, tours: updatedTours, infoExtra: updated() });
+    expect(screen.queryByTestId('changes-screen')).toBeNull();
+    expect(rail().getByText('What changed')).toBeTruthy();
+  });
+
+  it('badges the new and changed items in the rail, and asks again about a changed one decided earlier', () => {
+    saveDecided('s1', ['finding:kept', 'finding:reworded', 'step:d1']);
+    mount({ threads: carriedThreads, tours: updatedTours, infoExtra: updated() });
+
+    const badges = rail().getAllByTestId('change-badge').map(badge => badge.textContent);
+    expect(badges.sort()).toEqual(['changed', 'changed', 'new']);
+    const reworded = rail().getByText('The flag is always true.').closest('button');
+    expect(reworded?.textContent).not.toContain('decided');
+    const kept = rail().getByText('The name is vague.').closest('button');
+    expect(kept?.textContent).toContain('decided');
+  });
+
+  it('says there was nothing to change when the update kept every finding', () => {
+    mount({ threads: [carriedThreads[0]], infoExtra: updated() });
+    expect(screen.getByText('The new commits did not change any finding or walkthrough step.')).toBeTruthy();
+  });
+
+  it('counts the removed walkthrough steps, and then does not say that nothing changed', () => {
+    mount({ threads: [carriedThreads[0]], infoExtra: updated(true, { stepsRemoved: 2 }) });
+    expect(screen.getByText('2 walkthrough steps removed')).toBeTruthy();
+    expect(screen.queryByText('The new commits did not change any finding or walkthrough step.')).toBeNull();
+  });
+
+  it('does not say that nothing changed while a carried finding has no verdict', () => {
+    mount({ threads: [{ ...carriedThreads[0], recheck: null }], infoExtra: updated() });
+    expect(screen.getByText('Not rechecked: 1')).toBeTruthy();
+    expect(screen.queryByText('The new commits did not change any finding or walkthrough step.')).toBeNull();
+  });
+
+  it('takes the decisions of the newest earlier session on a first visit', () => {
+    saveDecided('older', ['finding:kept']);
+    mount({ threads: carriedThreads, infoExtra: { ...updated(), earlierSessions: ['older'] } }, '/diff?mode=flow&at=brief');
+    const kept = rail().getByText('The name is vague.').closest('button');
+    expect(kept?.textContent).toContain('decided');
+  });
+
+  it('says on the brief that carried findings are not checked yet before the update', () => {
+    // Before the update no verdict is at this head, so the server sends none.
+    const notChecked = carriedThreads.filter(thread => thread.status === 'open').map(thread => ({ ...thread, recheck: null }));
+    mount({ threads: notChecked, infoExtra: updated(false) });
+    expect(screen.queryByTestId('changes-screen')).toBeNull();
+    expect(screen.queryByTestId('change-badge')).toBeNull();
+    expect(screen.getByTestId('carried-from').textContent).toBe('Findings carried from aaaaaaa. They are not checked against the new commits yet.');
   });
 });

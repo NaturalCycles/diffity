@@ -170,7 +170,7 @@ describe('a review’s state', () => {
   }, now);
 
   it('is none until something happens, and done once a review finished', () => {
-    expect(row({})).toEqual({ state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '' });
+    expect(row({})).toEqual({ state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '', update: null });
     expect(row({ review_started_at: at(5000), review_finished_at: at(1000) }).state).toBe('done');
   });
 
@@ -247,5 +247,137 @@ describe('file groups', () => {
     await reviews.setFileGroups(alice, newest.id, [{ title: 'Own', files: ['b.ts'] }]);
     await reviews.moveOpenWork(alice, [newer.id], newest.id);
     expect((await reviews.getSession(alice, newest.id))?.fileGroups).toEqual([{ title: 'Own', files: ['b.ts'] }]);
+  });
+});
+
+describe('carrying a review to a newer head', () => {
+  const at = async (head: string) => (await reviews.findOrCreateSession({
+    userId: alice, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 4, prMeta: null,
+    baseSha: 'a'.repeat(40), headSha: head.repeat(40),
+  })).session;
+  const reviewed = async (head: string) => {
+    const reviewedSession = await at(head);
+    await reviews.startReview(alice, reviewedSession.id, '');
+    await reviews.finishReview(alice, reviewedSession.id);
+    return reviewedSession;
+  };
+  const updateFrom = async (id: string) => (await reviews.getSession(alice, id))?.updateFromSha;
+
+  it('marks the moved threads as carried to the new head, and records the head of the finished review', async () => {
+    const first = await reviewed('1');
+    const finding = await thread(alice, first.id);
+    const second = await at('2');
+    expect(await reviews.moveOpenWork(alice, [first.id], second.id)).toEqual([finding.id]);
+    expect((await reviews.getThread(alice, finding.id))?.carried).toBe(true);
+    expect(await updateFrom(second.id)).toBe('1'.repeat(40));
+    expect((await reviews.getSession(alice, second.id))?.review.update).toEqual({ previousHead: '1'.repeat(40) });
+
+    const own = await thread(alice, second.id);
+    expect((await reviews.getThread(alice, own.id))?.carried).toBe(false);
+  });
+
+  it('keeps the head of the last finished review across hops with no review in between', async () => {
+    const first = await reviewed('1');
+    await thread(alice, first.id);
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    const third = await at('3');
+    await reviews.moveOpenWork(alice, [second.id, first.id], third.id);
+    expect(await updateFrom(third.id)).toBe('1'.repeat(40));
+
+    await reviews.startReview(alice, third.id, '');
+    await reviews.finishReview(alice, third.id);
+    const fourth = await at('4');
+    await reviews.moveOpenWork(alice, [third.id, second.id, first.id], fourth.id);
+    expect(await updateFrom(fourth.id)).toBe('3'.repeat(40));
+  });
+
+  it('records nothing when no earlier review finished, or when the destination is under review already', async () => {
+    const first = await at('1');
+    await thread(alice, first.id);
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    expect(await updateFrom(second.id)).toBeNull();
+    expect((await reviews.getSession(alice, second.id))?.review.update).toBeNull();
+
+    const done = await reviewed('5');
+    const started = await at('6');
+    await reviews.startReview(alice, started.id, '');
+    await reviews.moveOpenWork(alice, [done.id], started.id);
+    expect(await updateFrom(started.id)).toBeNull();
+  });
+
+  it('shows a verdict only at the head it was given at', async () => {
+    const first = await reviewed('1');
+    const finding = await thread(alice, first.id);
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    await reviews.recordRecheck(alice, finding.id, { verdict: 'changed', note: null, previousBody: 'Finding', headSha: '2'.repeat(40) });
+    await reviews.recordRecheck(alice, finding.id, { verdict: 'changed', note: null, previousBody: 'Second wording', headSha: '2'.repeat(40) });
+    expect((await reviews.getThread(alice, finding.id))?.recheck).toEqual({ verdict: 'changed', note: null, previousBody: 'Finding' });
+
+    const third = await at('3');
+    await reviews.moveOpenWork(alice, [second.id], third.id);
+    expect(await reviews.getThread(alice, finding.id)).toMatchObject({ carried: true, recheck: null });
+  });
+
+  it('keeps the head of the last rewording as the revision across later verdicts and carries', async () => {
+    const first = await reviewed('1');
+    const finding = await thread(alice, first.id);
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBeNull();
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    await reviews.recordRecheck(alice, finding.id, { verdict: 'changed', note: null, previousBody: 'Finding', headSha: '2'.repeat(40) });
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBe('2'.repeat(40));
+
+    const third = await at('3');
+    await reviews.moveOpenWork(alice, [second.id], third.id);
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBe('2'.repeat(40));
+    await reviews.recordRecheck(alice, finding.id, { verdict: 'kept', note: null, previousBody: null, headSha: '3'.repeat(40) });
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBe('2'.repeat(40));
+  });
+
+  it('keeps the head of the last amendment as a step\'s revision, and not the head it was added at', async () => {
+    const first = await reviewed('1');
+    const tour = await reviews.createTour(alice, first.id, 'Walkthrough', '');
+    const step = { filePath: 'a.ts', startLine: 1, endLine: 1, body: 'b', annotation: 'a', kind: 'decision' as const };
+    const old = await reviews.addTourStep(alice, tour.id, step);
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    const added = await reviews.addTourStep(alice, tour.id, step, { changedAt: '2'.repeat(40) });
+    await reviews.amendTourStep(alice, old.id, { ...step, body: 'amended' }, '2'.repeat(40));
+    expect(await reviews.getTourStep(alice, added.id)).toMatchObject({ change: 'new', revision: null });
+    expect(await reviews.getTourStep(alice, old.id)).toMatchObject({ change: 'changed', revision: '2'.repeat(40) });
+
+    const third = await at('3');
+    await reviews.moveOpenWork(alice, [second.id], third.id);
+    expect(await reviews.getTourStep(alice, old.id)).toMatchObject({ change: null, revision: '2'.repeat(40) });
+  });
+
+  it('counts the steps removed during the update at its head, but not one added at that head', async () => {
+    const first = await reviewed('1');
+    const tour = await reviews.createTour(alice, first.id, 'Walkthrough', '');
+    const step = { filePath: 'a.ts', startLine: 1, endLine: 1, body: 'b', annotation: 'a' };
+    const one = await reviews.addTourStep(alice, tour.id, step);
+    const two = await reviews.addTourStep(alice, tour.id, step);
+    const outside = await reviews.addTourStep(alice, tour.id, step);
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    const added = await reviews.addTourStep(alice, tour.id, step, { changedAt: '2'.repeat(40) });
+
+    await reviews.deleteTourStep(alice, one.id, '2'.repeat(40));
+    await reviews.deleteTourStep(alice, two.id, '2'.repeat(40));
+    await reviews.deleteTourStep(alice, added.id, '2'.repeat(40));
+    await reviews.deleteTourStep(alice, outside.id);
+    expect((await reviews.getSession(alice, second.id))?.stepsRemoved).toBe(2);
+    expect((await reviews.getSession(alice, first.id))?.stepsRemoved).toBe(0);
+  });
+
+  it('lists the earlier sessions of the same pull request, newest first', async () => {
+    const first = await at('1');
+    const second = await at('2');
+    const third = await at('3');
+    expect(await reviews.earlierPrSessionIds(alice, third.id)).toEqual([second.id, first.id]);
+    expect(await reviews.earlierPrSessionIds(alice, first.id)).toEqual([]);
   });
 });

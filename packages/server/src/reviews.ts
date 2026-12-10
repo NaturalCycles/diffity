@@ -7,6 +7,7 @@ import {
   isThreadStatus,
   isTourStatus,
   isTourStepKind,
+  isRecheckVerdict,
   type Comment,
   type AskState,
   type CommentAuthor,
@@ -16,6 +17,8 @@ import {
   type FileGroup,
   type GroupExample,
   type PostedReview,
+  type Recheck,
+  type RecheckVerdict,
   type ReviewEvent,
   type ReviewRun,
   type ReviewState,
@@ -23,6 +26,7 @@ import {
   type Tour,
   type TourStatus,
   type TourStep,
+  type TourStepChange,
   type TourStepKind,
 } from '@diffity/api';
 import type { Db, Queryable } from './db.js';
@@ -56,6 +60,10 @@ export interface ReviewSessionRecord {
   fileGroups: FileGroup[] | null;
   /** The last review posted from this session; the session's user posted it, or the App on their behalf. */
   postedReview: PostedReview | null;
+  /** The head the review carried into this session was made at; null when no finished review was carried. */
+  updateFromSha: string | null;
+  /** How many walkthrough steps the agent removed while it updated the carried review at this head. */
+  stepsRemoved: number;
   createdAt: string;
 }
 
@@ -82,6 +90,8 @@ interface SessionRow {
   posted_review_url: string | null;
   posted_review_event: string | null;
   posted_review_at: string | null;
+  update_from_sha: string | null;
+  steps_removed: number;
 }
 
 interface ThreadRow {
@@ -98,8 +108,16 @@ interface ThreadRow {
   submitted_head_sha: string | null;
   submitted_body: string | null;
   github_comment_id: number | null;
+  carried_head_sha: string | null;
+  recheck_verdict: string | null;
+  recheck_note: string | null;
+  recheck_previous_body: string | null;
+  recheck_head_sha: string | null;
+  revised_head_sha: string | null;
   created_at: string;
   updated_at: string;
+  /** The head of the session the thread is in, joined in for `carried` and `recheck`. */
+  session_head_sha: string;
 }
 
 interface CommentRow {
@@ -132,8 +150,12 @@ interface TourStepRow {
   body: string;
   annotation: string;
   kind: string;
+  changed_head_sha: string | null;
+  change: string | null;
   created_at: string;
 }
+
+const THREAD_SELECT = 'SELECT t.*, s.head_sha AS session_head_sha FROM threads t JOIN sessions s ON s.id = t.session_id';
 
 const SESSION_SELECT = `
   SELECT s.*, r.owner, r.name, q.created_at AS review_queued_at, q.claim_expires_at AS review_claim_expires_at
@@ -145,13 +167,18 @@ const SESSION_SELECT = `
  * agent holds is claimed until the claim runs out; one nobody holds goes stale after a while, so
  * the page can stop waiting for it.
  */
-export function reviewRun(row: Pick<SessionRow, 'review_started_at' | 'review_finished_at' | 'review_note' | 'review_queued_at' | 'review_claim_expires_at'>, now = Date.now()): ReviewRun {
+export function reviewRun(
+  row: Pick<SessionRow, 'review_started_at' | 'review_finished_at' | 'review_note' | 'review_queued_at' | 'review_claim_expires_at'>
+    & Partial<Pick<SessionRow, 'update_from_sha'>>,
+  now = Date.now(),
+): ReviewRun {
   return {
     state: reviewState(row, now),
     queuedAt: row.review_queued_at,
     startedAt: row.review_started_at,
     doneAt: row.review_finished_at,
     note: row.review_note,
+    update: row.update_from_sha ? { previousHead: row.update_from_sha } : null,
   };
 }
 
@@ -191,6 +218,8 @@ function rowToSession(row: SessionRow): ReviewSessionRecord {
     review: reviewRun(row),
     fileGroups: fileGroupsOf(row.file_groups),
     postedReview: postedReviewOf(row),
+    updateFromSha: row.update_from_sha,
+    stepsRemoved: row.steps_removed,
     createdAt: row.created_at,
   };
 }
@@ -259,11 +288,26 @@ function rowToThread(row: ThreadRow, comments: Comment[]): CommentThread {
     submittedBody: row.submitted_body,
     submittedHeadSha: row.submitted_head_sha,
     githubCommentId: row.github_comment_id,
+    carried: row.carried_head_sha !== null && row.carried_head_sha === row.session_head_sha,
+    recheck: recheckOf(row),
+    revision: row.revised_head_sha,
     comments,
   };
 }
 
-function rowToStep(row: TourStepRow): TourStep {
+/** Only a check made at the thread's current head counts; an older one was about other code. */
+function recheckOf(row: ThreadRow): Recheck | null {
+  if (row.recheck_head_sha !== row.session_head_sha || !isRecheckVerdict(row.recheck_verdict)) {
+    return null;
+  }
+  return {
+    verdict: row.recheck_verdict,
+    note: row.recheck_note,
+    previousBody: row.recheck_verdict === 'changed' ? row.recheck_previous_body : null,
+  };
+}
+
+function rowToStep(row: TourStepRow, headSha: string): TourStep {
   return {
     id: row.id,
     tourId: row.tour_id,
@@ -275,7 +319,13 @@ function rowToStep(row: TourStepRow): TourStep {
     annotation: row.annotation,
     kind: isTourStepKind(row.kind) ? row.kind : 'stop',
     createdAt: row.created_at,
+    change: row.changed_head_sha === headSha && isStepChange(row.change) ? row.change : null,
+    revision: row.change === 'changed' ? row.changed_head_sha : null,
   };
+}
+
+function isStepChange(value: string | null): value is TourStepChange {
+  return value === 'new' || value === 'changed';
 }
 
 export function prKey(owner: string, repo: string, number: number): string {
@@ -295,7 +345,7 @@ export class Reviews {
   constructor(private readonly db: Db) {}
 
   /** A full id, or a prefix of at least 8 characters, among this user's rows only. */
-  private async resolveId(table: 'sessions' | 'threads' | 'comments' | 'tours', userId: string, idOrPrefix: string): Promise<string | null> {
+  private async resolveId(table: 'sessions' | 'threads' | 'comments' | 'tours' | 'tour_steps', userId: string, idOrPrefix: string): Promise<string | null> {
     const exact = await this.db.one<{ id: string }>(`SELECT id FROM ${table} WHERE id = $1 AND user_id = $2`, [idOrPrefix, userId]);
     if (exact) {
       return exact.id;
@@ -428,9 +478,23 @@ export class Reviews {
     return rows.map(rowToSession);
   }
 
+  /** The ids of the user's sessions of this pull request created before `sessionId`, newest first. */
+  async earlierPrSessionIds(userId: string, sessionId: string): Promise<string[]> {
+    const rows = await this.db.query<{ id: string }>(
+      `SELECT p.id FROM sessions p JOIN sessions s ON s.id = $2 AND s.user_id = $1
+        WHERE p.user_id = $1 AND p.repo_id = s.repo_id AND p.pr_number = s.pr_number
+          AND (p.created_at, p.seq) < (s.created_at, s.seq)
+        ORDER BY p.created_at DESC, p.seq DESC`,
+      [userId, sessionId],
+    );
+    return rows.map(row => row.id);
+  }
+
   /**
    * Moves rather than copies, so ids stay stable. Resolved and dismissed threads stay with the
-   * commit where they were dealt with.
+   * commit where they were dealt with. A moved thread records the head it was carried to. The
+   * destination, while its own review has not started, records the head of the newest source whose
+   * review finished, so the agent knows which review to update; with none, there is nothing to update.
    */
   async moveOpenWork(userId: string, fromSessionIds: string[], toSessionId: string): Promise<string[]> {
     if (fromSessionIds.length === 0) {
@@ -438,7 +502,16 @@ export class Reviews {
     }
     return this.db.transaction(async tx => {
       const moved = await tx.query<{ id: string }>(
-        `UPDATE threads SET session_id = $1 WHERE user_id = $2 AND status = 'open' AND session_id = ANY($3) RETURNING id`,
+        `UPDATE threads SET session_id = $1, carried_head_sha = (SELECT head_sha FROM sessions WHERE id = $1)
+          WHERE user_id = $2 AND status = 'open' AND session_id = ANY($3) RETURNING id`,
+        [toSessionId, userId, fromSessionIds],
+      );
+      await tx.query(
+        `UPDATE sessions d SET update_from_sha = (
+           SELECT p.head_sha FROM sessions p
+            WHERE p.user_id = $2 AND p.id = ANY($3) AND p.review_finished_at IS NOT NULL AND p.head_sha <> d.head_sha
+            ORDER BY p.created_at DESC, p.seq DESC LIMIT 1)
+          WHERE d.id = $1 AND d.user_id = $2 AND d.update_from_sha IS NULL AND d.review_started_at IS NULL`,
         [toSessionId, userId, fromSessionIds],
       );
       await tx.query('UPDATE live_requests SET session_id = $1 WHERE user_id = $2 AND thread_id = ANY($3)', [
@@ -559,7 +632,7 @@ export class Reviews {
     if (!id) {
       return null;
     }
-    const row = await this.db.one<ThreadRow>('SELECT * FROM threads WHERE id = $1 AND user_id = $2', [id, userId]);
+    const row = await this.db.one<ThreadRow>(`${THREAD_SELECT} WHERE t.id = $1 AND t.user_id = $2`, [id, userId]);
     if (!row) {
       return null;
     }
@@ -569,10 +642,10 @@ export class Reviews {
   async threadsForSession(userId: string, sessionId: string, status?: ThreadStatus): Promise<CommentThread[]> {
     const rows = status
       ? await this.db.query<ThreadRow>(
-          'SELECT * FROM threads WHERE user_id = $1 AND session_id = $2 AND status = $3 ORDER BY seq ASC',
+          `${THREAD_SELECT} WHERE t.user_id = $1 AND t.session_id = $2 AND t.status = $3 ORDER BY t.seq ASC`,
           [userId, sessionId, status],
         )
-      : await this.db.query<ThreadRow>('SELECT * FROM threads WHERE user_id = $1 AND session_id = $2 ORDER BY seq ASC', [
+      : await this.db.query<ThreadRow>(`${THREAD_SELECT} WHERE t.user_id = $1 AND t.session_id = $2 ORDER BY t.seq ASC`, [
           userId,
           sessionId,
         ]);
@@ -626,6 +699,53 @@ export class Reviews {
 
   async updateThreadPath(userId: string, threadId: string, filePath: string): Promise<void> {
     await this.db.query('UPDATE threads SET file_path = $1 WHERE id = $2 AND user_id = $3', [filePath, threadId, userId]);
+  }
+
+  /** Puts the thread on other lines of the new side, with the code it is now about. */
+  async moveThreadAnchor(userId: string, threadId: string, anchor: { startLine: number; endLine: number; anchorContent: string | null }): Promise<void> {
+    await this.db.query(
+      "UPDATE threads SET side = 'new', start_line = $1, end_line = $2, anchor_content = $3 WHERE id = $4 AND user_id = $5",
+      [anchor.startLine, anchor.endLine, anchor.anchorContent, threadId, userId],
+    );
+  }
+
+  /**
+   * Records the agent's verdict on a finding at `headSha`. `previousBody` is the finding's wording
+   * before a `changed` verdict rewords it; the first one given at a head is kept, so the reader sees
+   * the wording they read before the update. A `changed` verdict also makes `headSha` the finding's
+   * revision, which later verdicts and carries keep.
+   */
+  async recordRecheck(
+    userId: string,
+    threadId: string,
+    recheck: { verdict: RecheckVerdict; note: string | null; previousBody: string | null; headSha: string },
+  ): Promise<void> {
+    await this.db.query(
+      `UPDATE threads SET recheck_verdict = $1, recheck_note = $2,
+         recheck_previous_body = COALESCE(CASE WHEN recheck_head_sha = $4 THEN recheck_previous_body END, $3),
+         recheck_head_sha = $4,
+         revised_head_sha = CASE WHEN $1 = 'changed' THEN $4 ELSE revised_head_sha END
+       WHERE id = $5 AND user_id = $6`,
+      [recheck.verdict, recheck.note, recheck.previousBody, recheck.headSha, threadId, userId],
+    );
+  }
+
+  /** The verdict stored for the thread at `headSha`, whether or not the thread is still at that head. */
+  async recheckAt(userId: string, threadId: string, headSha: string): Promise<RecheckVerdict | null> {
+    const row = await this.db.one<{ recheck_verdict: string | null }>(
+      'SELECT recheck_verdict FROM threads WHERE id = $1 AND user_id = $2 AND recheck_head_sha = $3',
+      [threadId, userId, headSha],
+    );
+    return row && isRecheckVerdict(row.recheck_verdict) ? row.recheck_verdict : null;
+  }
+
+  /** Whether `sha` is the head of one of the user's sessions of this pull request. */
+  async isPrSessionHead(userId: string, repoId: number, prNumber: number, sha: string): Promise<boolean> {
+    const row = await this.db.one(
+      'SELECT 1 FROM sessions WHERE user_id = $1 AND repo_id = $2 AND pr_number = $3 AND head_sha = $4 LIMIT 1',
+      [userId, repoId, prNumber, sha],
+    );
+    return row !== undefined;
   }
 
   /** The ids among these whose findings are already on the pull request. */
@@ -721,51 +841,146 @@ export class Reviews {
     if (!id) {
       return null;
     }
-    const row = await this.db.one<TourRow>('SELECT * FROM tours WHERE id = $1 AND user_id = $2', [id, userId]);
+    const row = await this.db.one<TourRow & { session_head_sha: string }>(
+      'SELECT t.*, s.head_sha AS session_head_sha FROM tours t JOIN sessions s ON s.id = t.session_id WHERE t.id = $1 AND t.user_id = $2',
+      [id, userId],
+    );
     if (!row) {
       return null;
     }
     const steps = await this.db.query<TourStepRow>('SELECT * FROM tour_steps WHERE tour_id = $1 ORDER BY sort_order ASC', [row.id]);
-    return rowToTour(row, steps.map(rowToStep));
+    return rowToTour(row, steps.map(step => rowToStep(step, row.session_head_sha)));
   }
 
   async toursForSession(userId: string, sessionId: string): Promise<Tour[]> {
-    const rows = await this.db.query<TourRow>('SELECT * FROM tours WHERE user_id = $1 AND session_id = $2 ORDER BY seq ASC', [
-      userId,
-      sessionId,
-    ]);
+    const rows = await this.db.query<TourRow & { session_head_sha: string }>(
+      `SELECT t.*, s.head_sha AS session_head_sha FROM tours t JOIN sessions s ON s.id = t.session_id
+        WHERE t.user_id = $1 AND t.session_id = $2 ORDER BY t.seq ASC`,
+      [userId, sessionId],
+    );
     if (rows.length === 0) {
       return [];
     }
     const steps = await this.db.query<TourStepRow>('SELECT * FROM tour_steps WHERE tour_id = ANY($1) ORDER BY sort_order ASC', [
       rows.map(row => row.id),
     ]);
-    return rows.map(row => rowToTour(row, steps.filter(step => step.tour_id === row.id).map(rowToStep)));
+    return rows.map(row => rowToTour(row, steps.filter(step => step.tour_id === row.id).map(step => rowToStep(step, row.session_head_sha))));
   }
 
+  /**
+   * Adds the step last, or right after the step `afterId` names. `changedAt`, the session's head
+   * while its carried review is updated, marks the step as new at that head.
+   */
   async addTourStep(
     userId: string,
     tourId: string,
     step: { filePath: string; startLine: number; endLine: number; body: string; annotation: string; kind?: TourStepKind },
+    placement: { afterId?: string; changedAt?: string | null } = {},
   ): Promise<TourStep> {
-    const row = await this.db.one<TourStepRow>(
-      `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, body, annotation, kind, created_at)
-       VALUES ($1, $2, $3, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tour_steps WHERE tour_id = $3), $4, $5, $6, $7, $8, $9, $10)
-       RETURNING *`,
-      [
-        randomUUID(),
-        userId,
-        tourId,
-        step.filePath,
-        step.startLine,
-        step.endLine,
-        step.body,
-        step.annotation,
-        step.kind ?? 'stop',
-        new Date().toISOString(),
-      ],
+    const id = randomUUID();
+    await this.db.transaction(async tx => {
+      let sortOrder: number;
+      if (placement.afterId === undefined) {
+        const last = await tx.one<{ n: number | null }>('SELECT MAX(sort_order) AS n FROM tour_steps WHERE tour_id = $1', [tourId]);
+        sortOrder = (last?.n ?? 0) + 1;
+      } else {
+        const after = await tx.one<{ sort_order: number }>(
+          'SELECT sort_order FROM tour_steps WHERE id = $1 AND tour_id = $2 AND user_id = $3',
+          [placement.afterId, tourId, userId],
+        );
+        if (!after) {
+          throw new Error(`Step ${placement.afterId} is not in this walkthrough`);
+        }
+        await tx.query('UPDATE tour_steps SET sort_order = sort_order + 1 WHERE tour_id = $1 AND sort_order > $2', [tourId, after.sort_order]);
+        sortOrder = after.sort_order + 1;
+      }
+      await tx.query(
+        `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, body, annotation, kind, created_at, changed_head_sha, change)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [
+          id,
+          userId,
+          tourId,
+          sortOrder,
+          step.filePath,
+          step.startLine,
+          step.endLine,
+          step.body,
+          step.annotation,
+          step.kind ?? 'stop',
+          new Date().toISOString(),
+          placement.changedAt ?? null,
+          placement.changedAt ? 'new' : null,
+        ],
+      );
+    });
+    const added = await this.getTourStep(userId, id);
+    if (!added) {
+      throw new Error(`Step ${id} vanished after it was added`);
+    }
+    return added;
+  }
+
+  async getTourStep(userId: string, idOrPrefix: string): Promise<TourStep | null> {
+    const id = await this.resolveId('tour_steps', userId, idOrPrefix);
+    if (!id) {
+      return null;
+    }
+    const row = await this.db.one<TourStepRow & { session_head_sha: string }>(
+      `SELECT st.*, s.head_sha AS session_head_sha FROM tour_steps st
+         JOIN tours t ON t.id = st.tour_id JOIN sessions s ON s.id = t.session_id
+        WHERE st.id = $1 AND st.user_id = $2`,
+      [id, userId],
     );
-    return rowToStep(row!);
+    return row ? rowToStep(row, row.session_head_sha) : null;
+  }
+
+  /**
+   * Changes what is given and keeps the rest. `changedAt` marks the step as changed at that head,
+   * unless it was added at that head, which it then stays.
+   */
+  async amendTourStep(
+    userId: string,
+    stepId: string,
+    changes: { filePath: string; startLine: number; endLine: number; body: string; annotation: string },
+    changedAt: string | null,
+  ): Promise<void> {
+    await this.db.query(
+      `UPDATE tour_steps SET file_path = $1, start_line = $2, end_line = $3, body = $4, annotation = $5,
+         change = CASE WHEN $6::text IS NULL THEN change WHEN changed_head_sha = $6 AND change = 'new' THEN 'new' ELSE 'changed' END,
+         changed_head_sha = COALESCE($6, changed_head_sha)
+       WHERE id = $7 AND user_id = $8`,
+      [changes.filePath, changes.startLine, changes.endLine, changes.body, changes.annotation, changedAt, stepId, userId],
+    );
+  }
+
+  /**
+   * The steps after it move up, so the order stays without gaps. `removedAt`, the session's head
+   * while its carried review is updated, counts the removal on that session, unless the step was
+   * added at that head.
+   */
+  async deleteTourStep(userId: string, stepId: string, removedAt: string | null = null): Promise<void> {
+    await this.db.transaction(async tx => {
+      const deleted = await tx.one<{ tour_id: string; sort_order: number; changed_head_sha: string | null; change: string | null }>(
+        'DELETE FROM tour_steps WHERE id = $1 AND user_id = $2 RETURNING tour_id, sort_order, changed_head_sha, change',
+        [stepId, userId],
+      );
+      if (!deleted) {
+        return;
+      }
+      await tx.query('UPDATE tour_steps SET sort_order = sort_order - 1 WHERE tour_id = $1 AND sort_order > $2', [
+        deleted.tour_id,
+        deleted.sort_order,
+      ]);
+      const addedThen = deleted.change === 'new' && deleted.changed_head_sha === removedAt;
+      if (removedAt !== null && !addedThen) {
+        await tx.query(
+          `UPDATE sessions SET steps_removed = steps_removed + 1
+            WHERE user_id = $1 AND head_sha = $2 AND id = (SELECT session_id FROM tours WHERE id = $3)`,
+          [userId, removedAt, deleted.tour_id],
+        );
+      }
+    });
   }
 
   async updateTourStatus(userId: string, tourId: string, status: TourStatus): Promise<void> {

@@ -10,12 +10,25 @@ import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import type { FlowReview } from '../../hooks/use-flow-review';
 import { buildFindings, countBySeverity } from '../../lib/findings';
-import { asidesAt, buildFlowItems, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr, type FlowItem } from '../../lib/flow-items';
-import { onPrReadKey } from '../../lib/flow-progress';
+import {
+  asidesAt,
+  buildFlowItems,
+  findingDecidedKey,
+  findingKey,
+  isPrAuthors,
+  isToDecide,
+  positionOf,
+  threadsOnPr,
+  type FlowItem,
+  type FlowSession,
+} from '../../lib/flow-items';
+import { buildChanges } from '../../lib/flow-changes';
+import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress';
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
 import { pickActiveTour } from '../../lib/tour-order';
 import { Brief } from './brief';
+import { ChangesScreen } from './changes-screen';
 import { FindingCard } from './finding-card';
 import { FlowRail } from './flow-rail';
 import { OnPrScreen } from './on-pr-screen';
@@ -50,6 +63,7 @@ const KIND_LABELS: Record<FlowItem['kind'], string> = {
 };
 
 const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
+  changes: 'What changed',
   brief: 'Brief',
   item: 'Brief',
   onPr: 'Already on the PR',
@@ -77,12 +91,25 @@ export function FlowPage(props: FlowPageProps) {
   const onPrThreads = useMemo(() => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }), [onPr]);
   const dismissed = useMemo(() => buildFindings(threads, severities, diffPaths, 'dismissed'), [threads, severities, diffPaths]);
   const { sectionOrder, setSectionOrder } = useFlowSectionOrder();
-  const items = useMemo(() => buildFlowItems(findings, pickActiveTour(tours), sectionOrder), [findings, tours, sectionOrder]);
+  const activeTour = useMemo(() => pickActiveTour(tours), [tours]);
+  // The agent's update of a carried review counts once it is done; until then the carried findings are as they were.
+  const update = info.review?.state === 'done' ? info.update ?? null : null;
+  const session = useMemo<FlowSession>(() => ({ updated: update !== null }), [update]);
+  const items = useMemo(() => buildFlowItems(findings, activeTour, sectionOrder, session), [findings, activeTour, sectionOrder, session]);
+  const changes = useMemo(
+    () => (update ? buildChanges(findings, buildFindings(threads, severities, diffPaths, 'resolved'), activeTour, session, update.stepsRemoved) : null),
+    [update, findings, threads, severities, diffPaths, activeTour, session],
+  );
+  const changesScreen = useMemo(
+    () => (update && info.headSha ? { seenKey: changesSeenKey(info.headSha) } : null),
+    [update, info.headSha],
+  );
+  const carriedFrom = info.review?.state === 'none' ? info.update?.previousHead ?? null : null;
   const groups = useMemo(
     () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
   );
-  const flow = useFlow(sessionId, items, onPrThreads);
+  const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions);
   const { current, decided } = flow;
   const { review, showDraft, onDraftShown } = flowReview;
   // A draft brought along from an older session's post screen is picked up where it was left.
@@ -215,9 +242,9 @@ export function FlowPage(props: FlowPageProps) {
   });
 
   const decidedCounts = useMemo(() => ({
-    findings: [...findings, ...dismissed].filter(finding => decided.has(findingKey(finding))).length,
-    decisions: items.filter(item => item.kind === 'decision' && decided.has(item.key)).length,
-    interfaces: items.filter(item => item.kind === 'interface' && decided.has(item.key)).length,
+    findings: [...findings, ...dismissed].filter(finding => decided.has(findingDecidedKey(finding))).length,
+    decisions: items.filter(item => item.kind === 'decision' && decided.has(item.decidedKey)).length,
+    interfaces: items.filter(item => item.kind === 'interface' && decided.has(item.decidedKey)).length,
   }), [findings, items, dismissed, decided]);
 
   const position = current ? positionOf(items, current.key) : null;
@@ -236,11 +263,22 @@ export function FlowPage(props: FlowPageProps) {
           currentKey={current?.key ?? null}
           decided={decided}
           onPr={{ count: onPr.length, read: flow.onPrRead }}
+          changes={changesScreen !== null}
           onSelect={flow.setScreen}
           sectionOrder={sectionOrder}
           onReorder={setSectionOrder}
         />
         <main className="flex-1 min-w-0">
+          {flow.screen.kind === 'changes' && update && changes && info.headSha && (
+            <ChangesScreen
+              update={update}
+              headSha={info.headSha}
+              changes={changes}
+              onOpenItem={key => flow.setScreen({ kind: 'item', key })}
+              onOpenStop={step => onOpenInDiff({ filePath: step.filePath, line: step.startLine })}
+              onContinue={flow.next}
+            />
+          )}
           {flow.screen.kind === 'brief' && (
             <Brief
               title={(info.github && githubDetails?.prTitle) || info.description}
@@ -253,6 +291,7 @@ export function FlowPage(props: FlowPageProps) {
               decisions={items.filter(item => item.kind === 'decision').length}
               interfaces={items.filter(item => item.kind === 'interface').length}
               onPr={onPr.length}
+              carriedFrom={carriedFrom}
               sectionOrder={sectionOrder}
               groups={groups}
               filesByPath={filesByPath}

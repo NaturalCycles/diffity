@@ -38,6 +38,35 @@ function hashString(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
+/**
+ * Kept among the decided keys once the reader has seen the "What changed" screen of a review
+ * updated for `headSha`. It names the head, so a key carried over from an older session's screen
+ * does not count for this one.
+ */
+export function changesSeenKey(headSha: string): string {
+  return `changes:${headSha.slice(0, 7)}`;
+}
+
+/**
+ * The decisions kept for the session. On a first visit, with nothing kept for it yet, they are the
+ * ones kept for the newest of `earlierSessionIds` that has any, so decisions made at an older head
+ * of the pull request carry to the newer one however the reader got there. They are then kept for
+ * this session too.
+ */
+export function loadDecidedOrEarlier(sessionId: string, earlierSessionIds: readonly string[]): Set<string> {
+  const { entries } = readStore();
+  if (entries[sessionId]) {
+    return loadDecided(sessionId);
+  }
+  const earlier = earlierSessionIds.find(id => entries[id]);
+  if (earlier === undefined) {
+    return new Set();
+  }
+  const decided = loadDecided(earlier);
+  saveDecided(sessionId, decided);
+  return decided;
+}
+
 /** Which items of a session's review flow the reader has decided on, kept in this browser only. */
 export function loadDecided(sessionId: string): Set<string> {
   const decided = readStore().entries[sessionId]?.decided;
