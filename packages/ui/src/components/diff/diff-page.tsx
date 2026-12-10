@@ -49,6 +49,8 @@ import type { LineSelection } from '../comments/types';
 import type { ParsedDiff } from '@diffity/parser';
 import { isThreadResolved } from '../comments/types';
 import { countOwnAgentFindings } from '../../lib/findings';
+import { PLAIN_TITLE, pageTitle } from '../../lib/page-title';
+import { titleWithCount } from '../../lib/favicon-badge';
 import { liveStatusOptions } from '../../queries/live';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 
@@ -97,6 +99,25 @@ export function DiffPage() {
   const agentCalled = !agentListening && !!liveStatus?.calledAt;
   const agentReachable = agentListening || !!liveStatus?.routine;
   const requestReview = useRequestReview();
+
+  const openFindings = useMemo(() => countOwnAgentFindings(threads), [threads]);
+  const title = pageTitle(reviewsEnabled && !threadsFetched ? null : {
+    reviewState: info?.review?.state,
+    agentWorking: (liveStatus?.working ?? 0) > 0,
+    openFindings,
+    prTitle: githubDetails?.prTitle ?? null,
+    description: info?.description ?? '',
+    github: info?.github ?? null,
+    prNumber: githubDetails?.prNumber ?? null,
+    repoName: info?.name ?? '',
+  });
+  // Keeps the unseen-answers count that `useTabBadge` puts in front of the title.
+  useEffect(() => {
+    document.title = titleWithCount(title, answerAlerts.unseenWhileHidden);
+  }, [title, answerAlerts.unseenWhileHidden]);
+  useEffect(() => () => {
+    document.title = PLAIN_TITLE;
+  }, []);
   const head = useFollowHead(sessionId, info?.movedOn, isReviewPending(info?.review?.state));
 
   const commentCountsByFile = useMemo(() => buildThreadCountsByFile(threads), [threads]);
