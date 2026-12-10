@@ -241,7 +241,8 @@ The image keeps its data (mirrors, and PGlite without `DATABASE_URL`) in `/data`
 
 ## Deploy
 
-`.github/workflows/deploy.yml`, run by hand (`workflow_dispatch`), builds and smoke-tests the image,
+`.github/workflows/deploy.yml` runs after `test` passes on a push to `develop`, or by hand
+(`workflow_dispatch`). It builds and smoke-tests the image,
 pushes it to `europe-west1-docker.pkg.dev/nc-innovation-496314/diffity/diffity`, and deploys the
 Cloud Run service `diffity` in `nc-innovation-496314`. The infrastructure (IAP load balancer at
 `diffity.prod.naturalcycles.net`, Cloud SQL Postgres over the VPC connector, runtime service

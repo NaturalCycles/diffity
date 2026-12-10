@@ -2,6 +2,11 @@ name: deploy
 
 on:
   workflow_dispatch:
+  # Every push to develop that passes `test` is deployed.
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+    branches: [develop]
 
 concurrency:
   group: deploy
@@ -13,10 +18,51 @@ env:
   IMAGE: europe-west1-docker.pkg.dev/nc-innovation-496314/diffity/diffity
 
 jobs:
+  gate:
+    # `test` also runs on pull requests, whose branch can be named develop in a fork.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      # A run by hand deploys the commit it was started on. A run after `test` deploys develop's
+      # head as it is now, and only when `test` passed on it: runs are taken one at a time, so
+      # whichever run comes last deploys the newest tested commit, and an older push's late tests
+      # cannot put its commit back. A head still being tested is deployed by its own run.
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          STARTED_ON: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "sha=$STARTED_ON" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          head=$(gh api "repos/$REPO/commits/develop" --jq .sha)
+          tested=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=test" --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+          if [ "$tested" -gt 0 ]; then
+            echo "sha=$head" >> "$GITHUB_OUTPUT"
+          else
+            echo "develop is at $head, which has not passed test yet; its own run deploys it"
+          fi
+
   build:
+    needs: gate
+    if: needs.gate.outputs.sha != ''
+    env:
+      SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -25,13 +71,13 @@ jobs:
           context: .
           push: false
           load: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ env.SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke test
         run: |
-          docker run -d --name smoke -p 127.0.0.1:5390:5390 ${{ env.IMAGE }}:${{ github.sha }}
+          docker run -d --name smoke -p 127.0.0.1:5390:5390 ${{ env.IMAGE }}:${{ env.SHA }}
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:5390/healthz; then
               docker rm -f smoke
@@ -43,7 +89,9 @@ jobs:
           exit 1
 
   deploy:
-    needs: build
+    needs: [gate, build]
+    env:
+      SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     environment:
       name: prod
@@ -53,6 +101,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -71,7 +121,7 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:${{ env.SHA }}
             ${{ env.IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -109,7 +159,7 @@ jobs:
 
           gcloud run deploy diffity \
             --project "$PROJECT" \
-            --image ${{ env.IMAGE }}:${{ github.sha }} \
+            --image ${{ env.IMAGE }}:${{ env.SHA }} \
             --region "$REGION" \
             --service-account diffity-runtime@nc-innovation-496314.iam.gserviceaccount.com \
             --vpc-connector diffity-vpc-connector \
