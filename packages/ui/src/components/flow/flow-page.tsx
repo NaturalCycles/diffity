@@ -13,7 +13,6 @@ import { onPrReadKey } from '../../lib/flow-progress';
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
 import { pickActiveTour } from '../../lib/tour-order';
-import { GitHubDialog } from '../layout/github-dialog';
 import { Brief } from './brief';
 import { FindingCard } from './finding-card';
 import { FlowRail } from './flow-rail';
@@ -36,7 +35,8 @@ interface FlowPageProps {
   /** What bringing in the pull request's GitHub threads did on this page load, in words. */
   pullNote: string | null;
   onOpenInDiff: (target: DiffTarget) => void;
-  onGitHubPulled: () => void;
+  /** Called after the post screen sent a review to the pull request. */
+  onPosted: () => void;
 }
 
 const KIND_LABELS: Record<FlowItem['kind'], string> = {
@@ -55,7 +55,7 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onGitHubPulled,
+    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onPosted,
   } = props;
   const severities = info.severities;
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
@@ -81,7 +81,6 @@ export function FlowPage(props: FlowPageProps) {
   const { current, decided } = flow;
   /** The form open on an item: the question to the author, or, on a finding or a step, asking the agent. */
   const [formFor, setFormFor] = useState<{ key: string; form: 'question' | 'ask' } | null>(null);
-  const [posting, setPosting] = useState(false);
   /** The reader's unsaved wording of the shown finding's comment. */
   const [draft, setDraft] = useState<{ key: string; body: string } | null>(null);
   const formOpen = !!current && formFor?.key === current.key;
@@ -200,7 +199,7 @@ export function FlowPage(props: FlowPageProps) {
     },
     onNext: flow.next,
     onPrevious: flow.previous,
-  }, !posting);
+  });
 
   const decidedCounts = useMemo(() => ({
     findings: [...findings, ...dismissed].filter(finding => decided.has(findingKey(finding))).length,
@@ -301,22 +300,16 @@ export function FlowPage(props: FlowPageProps) {
               onPr={onPr.length}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               decided={decidedCounts}
-              onPost={githubDetails ? () => setPosting(true) : null}
+              details={githubDetails}
+              threads={threads}
+              sessionId={sessionId}
+              reviewInProgress={reviewInProgress}
+              onPosted={onPosted}
               onBack={flow.previous}
             />
           )}
         </main>
       </div>
-      {posting && githubDetails && (
-        <GitHubDialog
-          details={githubDetails}
-          threads={threads}
-          sessionId={sessionId}
-          reviewInProgress={reviewInProgress}
-          onPulled={onGitHubPulled}
-          onClose={() => setPosting(false)}
-        />
-      )}
     </div>
   );
 }

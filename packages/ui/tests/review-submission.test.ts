@@ -4,6 +4,7 @@ import {
   isGeneral,
   isSubmittable,
   movedOnNote,
+  submitLabel,
   summaryFromGeneralThreads,
   threadToPayload,
 } from '../src/lib/review-submission';
@@ -261,5 +262,19 @@ describe('where a submitted review landed', () => {
   it('says the pull request has moved on when it went to an earlier commit', () => {
     expect(movedOnNote({ commitSha: 'aaa', headSha: 'bbb' }))
       .toBe('Posted against the commit you reviewed; the pull request has moved on since.');
+  });
+});
+
+describe('submitLabel', () => {
+  it.each([
+    ['COMMENT', 2, 'Post 2 comments'],
+    ['COMMENT', 1, 'Post 1 comment'],
+    ['COMMENT', 0, 'Post summary'],
+    ['APPROVE', 2, 'Approve with 2 comments'],
+    ['APPROVE', 0, 'Approve'],
+    ['REQUEST_CHANGES', 1, 'Request changes with 1 comment'],
+    ['REQUEST_CHANGES', 0, 'Request changes'],
+  ] as const)('%s with %i comments reads %s', (event, comments, label) => {
+    expect(submitLabel(event, comments)).toBe(label);
   });
 });

@@ -57,6 +57,12 @@ author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items ar
 the browser. On a decision or an interface change, **Ask the agent** (no key) asks the agent about
 the step's lines; the step stays shown and undecided, and lists that conversation under its code.
 
+The last screen posts the review itself. It lists the comments to post, each with a checkbox,
+checked by default; an unchecked one is not sent. The reader picks the review type (Comment,
+Approve or Request changes), can add a summary with **Write a summary**, and submits with one
+button that says what it does, such as "Approve with 2 comments". The posted comments then leave
+the list, and the screen stays open. In the diff, the toolbar's GitHub dialog posts the same way.
+
 The page opens in the mode named by `?mode=flow` or `?mode=diff`, else in the reader's last choice
 on that session, else in the flow when an agent's review is under way or the session has an open
 finding by an agent or a finished walkthrough, else in the diff. The mode and the flow's screen

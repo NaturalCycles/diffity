@@ -283,7 +283,7 @@ describe('posting after the pull request moved on', () => {
     const user = userEvent.setup();
     renderDialog('old');
 
-    await user.click(screen.getByRole('button', { name: /^submit 2/i }));
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
     const confirm = await screen.findByTestId('moved-on-confirm');
     expect(confirm.textContent).toContain(NEW.slice(0, 7));
     expect(screen.getByRole('button', { name: `Update to ${NEW.slice(0, 7)}` })).toBeTruthy();
@@ -300,7 +300,7 @@ describe('posting after the pull request moved on', () => {
     const user = userEvent.setup();
     renderDialog('old');
 
-    await user.click(screen.getByRole('button', { name: /^submit 2/i }));
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
     const anyway = await screen.findByRole('button', { name: `Post to ${OLD.slice(0, 7)} anyway` });
     expect((anyway as HTMLButtonElement).disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Deselect all' }));
@@ -320,7 +320,7 @@ describe('posting after the pull request moved on', () => {
     await user.click(screen.getByRole('button', { name: 'Write a summary' }));
     await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Looks right');
     await user.click(screen.getByRole('button', { name: /^request changes$/i }));
-    await user.click(screen.getByRole('button', { name: /^submit 1/i }));
+    await user.click(screen.getByRole('button', { name: 'Request changes with 1 comment' }));
     await user.click(await screen.findByRole('button', { name: `Update to ${NEW.slice(0, 7)}` }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/new/'));
     expect(calls.map(call => call.url)).toEqual(['/api/github/create-review', '/api/advance']);
@@ -329,7 +329,7 @@ describe('posting after the pull request moved on', () => {
     renderDialog('new');
     expect((screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement).value).toBe('Looks right');
     expect(screen.getByRole('button', { name: /^request changes$/i }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: /^submit 1/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Request changes with 1 comment' })).toBeTruthy();
 
     cleanup();
     renderDialog('new');

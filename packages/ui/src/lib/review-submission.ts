@@ -53,6 +53,24 @@ export function summaryFromGeneralThreads(threads: CommentThread[]): string {
     .join('\n\n');
 }
 
+export const REVIEW_EVENT_LABELS: Record<ReviewEvent, string> = {
+  COMMENT: 'Comment',
+  APPROVE: 'Approve',
+  REQUEST_CHANGES: 'Request changes',
+};
+
+/**
+ * The submit button's words: what the review does, then how many comments go with it. A plain
+ * comment review with no comments has only its summary to send.
+ */
+export function submitLabel(event: ReviewEvent, comments: number): string {
+  const attached = `${comments} comment${comments === 1 ? '' : 's'}`;
+  if (event === 'COMMENT') {
+    return comments > 0 ? `Post ${attached}` : 'Post summary';
+  }
+  return comments > 0 ? `${REVIEW_EVENT_LABELS[event]} with ${attached}` : REVIEW_EVENT_LABELS[event];
+}
+
 /**
  * A plain comment needs something to say. A verdict does not: an approval with nothing attached
  * is a normal thing to send, and the forge accepts it.

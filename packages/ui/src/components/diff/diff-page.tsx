@@ -584,7 +584,7 @@ export function DiffPage() {
               diff={diff} info={info} sessionId={sessionId} threads={threads} tours={tours} githubDetails={githubDetails}
               githubDetailsLoading={githubDetailsLoading}
               theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
-              pullNote={pullNote} onOpenInDiff={review.openInDiff} onGitHubPulled={refreshThreads}
+              pullNote={pullNote} onOpenInDiff={review.openInDiff} onPosted={refreshThreads}
             />
           )}
         </> : <>
