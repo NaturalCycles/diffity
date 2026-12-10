@@ -1,4 +1,4 @@
-import type { GitHubRemote } from './github.js';
+import type { GitHubRemote, ReviewEvent } from './github.js';
 
 /**
  * Where a session's review stands. `queued` waits for an agent to take it, `stale` waited too long
@@ -30,6 +30,16 @@ export interface RepoInfoResponse {
   severities: string[];
   /** The agent's grouping of the changed files by purpose, or null when it set none. */
   fileGroups?: FileGroup[] | null;
+  /** The last review posted from this session to its pull request, or null when none was. */
+  postedReview?: PostedReview | null;
+}
+
+/** A review GitHub accepted, with or without comments. */
+export interface PostedReview {
+  /** GitHub's page for the review; null when GitHub answered without one. */
+  url: string | null;
+  event: ReviewEvent;
+  at: string;
 }
 
 /** A set of changed files that serve one purpose. A file is in one group at most. */

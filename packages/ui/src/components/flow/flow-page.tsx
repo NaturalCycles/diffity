@@ -320,6 +320,7 @@ export function FlowPage(props: FlowPageProps) {
               reviewInProgress={reviewInProgress}
               leaving={leaving}
               review={review}
+              posted={info.postedReview ?? null}
               onBack={flow.previous}
             />
           )}

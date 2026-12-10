@@ -77,7 +77,9 @@ finding by an agent or a finished walkthrough, else in the diff. The mode and th
 left. While the agent's review is queued or under way the flow shows a waiting screen, and the
 brief once the review is done. The browser tab shows the pull request's title and
 `owner/repo#number` (else the session's description and repository name), after `◌` while the agent
-works, `●` when its review is done with open findings, or `✓` when it is done with none.
+works, `●` when its review is done and no review was posted to the pull request from the session
+since that review started, or `✓` once one was. The last screen of the flow shows the last review posted from the
+session, with a link to it on GitHub.
 
 The agent shapes the flow with two tools. `tour_step` takes an optional `kind`: `stop` (the
 default) is a stop in the reading order, `decision` is a choice the author made that the reader

@@ -581,6 +581,8 @@ describe('post_review', () => {
         comments: [{ path: 'src.ts', side: 'RIGHT', line: 10, body: 'P2: line ten changed without a test' }],
       });
       expect(github.reviewTokens.at(-1)).toMatch(/^ghs_/);
+      const aliceId = (await botServer.users.findOrCreate('alice@example.com')).id;
+      expect((await botServer.service.reviews.getSession(aliceId, session))?.postedReview).toMatchObject({ url: posted.url, event: 'COMMENT' });
 
       expect(await ok(routine, 'post_review', { session, event: 'COMMENT' })).toEqual({ posted: 0, skipped: 1, url: null });
       expect(await ok(routine, 'post_review', { session, event: 'REQUEST_CHANGES' })).toEqual({ posted: 0, skipped: 1, url: null });
