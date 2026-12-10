@@ -16,6 +16,7 @@ vi.mock('../src/hooks/use-highlighter', () => ({
 
 import { FlowPage } from '../src/components/flow/flow-page';
 import { useCommentActions } from '../src/hooks/use-comment-actions';
+import { AgentReachableContext } from '../src/lib/agent-listening';
 import { saveDecided } from '../src/lib/flow-progress';
 
 const RAW_DIFF = `diff --git a/src/core.ts b/src/core.ts
@@ -132,12 +133,17 @@ interface HarnessProps {
   details?: GitHubDetails;
   /** Whether the session is on a pull request; by default, whether `details` are given. */
   github?: boolean;
+  /** The request for the details has not ended yet. */
+  detailsLoading?: boolean;
+  /** Whether an agent can be asked; by default one can. */
+  agentReachable?: boolean;
 }
 
 function Harness(props: HarnessProps) {
   const commentActions = useCommentActions('s1', true);
   const github = props.github ?? !!props.details;
   return (
+    <AgentReachableContext.Provider value={props.agentReachable ?? true}>
     <FlowPage
       diff={diff}
       info={{ ...info, fileGroups: props.groups ?? null, github: github ? { owner: 'acme', repo: 'widgets' } : null }}
@@ -145,6 +151,7 @@ function Harness(props: HarnessProps) {
       threads={props.threads}
       tours={props.tours}
       githubDetails={props.details ?? null}
+      githubDetailsLoading={props.detailsLoading ?? false}
       theme="light"
       commentActions={commentActions}
       reviewInProgress={false}
@@ -152,6 +159,7 @@ function Harness(props: HarnessProps) {
       onOpenInDiff={vi.fn()}
       onGitHubPulled={vi.fn()}
     />
+    </AgentReachableContext.Provider>
   );
 }
 
@@ -164,7 +172,7 @@ function Changing(props: Omit<HarnessProps, 'tours' | 'groups'>) {
   const [details, setDetails] = useState(props.details);
   setShownThreads = setShown;
   setShownDetails = setDetails;
-  return <Harness threads={shown} details={details} github={props.github} />;
+  return <Harness threads={shown} details={details} github={props.github} detailsLoading={props.detailsLoading} />;
 }
 
 function mountChanging(threadsAtStart: CommentThread[], url: string, options: Omit<HarnessProps, 'threads' | 'tours' | 'groups'> = {}) {
@@ -432,6 +440,18 @@ describe('a decision', () => {
     expect(screen.getByPlaceholderText<HTMLTextAreaElement>(/What should the author explain/).value).toBe('Why one more?');
     expect(screen.getByText('Decision 1 of 1')).toBeTruthy();
     expect(rail().queryByText(/decided/)).toBeNull();
+  });
+
+  it('cannot ask about a step when no agent can be reached', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [], tours, agentReachable: false });
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    await user.click(screen.getByRole('button', { name: 'Ask the agent' }));
+    await user.type(screen.getByPlaceholderText('What do you want to know?'), 'Why one more?{Control>}{Enter}{/Control}');
+
+    expect(screen.getByRole('button', { name: 'Ask Claude' })).toHaveProperty('disabled', true);
+    expect(requests.some(request => request.method === 'POST' && request.path === '/api/threads')).toBe(false);
   });
 
   it('asks the agent about the step on its lines, and stays on it undecided', async () => {
@@ -776,10 +796,15 @@ describe('threads already on the pull request', () => {
   });
 
   it('leaves out the threads from GitHub until the pull request\'s author is known', () => {
-    mountChanging([copilot, posted], '/diff?mode=flow', { github: true });
+    mountChanging([copilot, posted], '/diff?mode=flow', { github: true, detailsLoading: true });
     expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 1');
 
     act(() => setShownDetails(details));
+    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 2');
+  });
+
+  it('shows the threads from GitHub when the pull request\'s details could not be fetched', () => {
+    mount({ threads: [copilot, posted], github: true }, '/diff?mode=flow');
     expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe('Already on the PR · 2');
   });
 

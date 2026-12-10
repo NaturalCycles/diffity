@@ -28,6 +28,8 @@ interface FlowPageProps {
   threads: CommentThread[];
   tours: Tour[] | undefined;
   githubDetails: GitHubDetails | null;
+  /** The details are still being fetched; null details after that mean the request failed. */
+  githubDetailsLoading: boolean;
   theme: 'light' | 'dark';
   commentActions: CommentActions;
   reviewInProgress: boolean;
@@ -53,14 +55,14 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onGitHubPulled,
+    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onGitHubPulled,
   } = props;
   const severities = info.severities;
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
   const filesByPath = useMemo(() => new Map(diff.files.map(file => [getFilePath(file), file])), [diff]);
   const prAuthor = (info.github && githubDetails?.prAuthor) || null;
-  // Until the pull request's author is known, a thread from GitHub could be one of theirs.
-  const authorPending = !!info.github && !githubDetails;
+  // While the pull request's author is being fetched, a thread from GitHub could be one of theirs.
+  const authorPending = !!info.github && !githubDetails && githubDetailsLoading;
   const findings = useMemo(
     () => buildFindings(threads, severities, diffPaths)
       .filter(finding => !(authorPending && finding.origin === 'github') && !isPrAuthors(finding, prAuthor)),

@@ -77,6 +77,8 @@ export function DiffPage() {
   const sessionId = info?.sessionId ?? null;
   const reviewsEnabled = sessionId !== null;
   const [githubDetails, setGithubDetails] = useState<GitHubDetails | null>(null);
+  /** False once the request for the details has ended, with or without them. */
+  const [githubDetailsLoading, setGithubDetailsLoading] = useState(true);
 
   useEffect(() => {
     if (!info?.github) {
@@ -84,7 +86,8 @@ export function DiffPage() {
     }
     fetchGitHubDetails()
       .then(data => setGithubDetails(data))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setGithubDetailsLoading(false));
   }, [info?.github]);
 
   const { data: serverThreads, isFetched: threadsFetched } = useReviewThreads(reviewsEnabled ? sessionId : null);
@@ -579,6 +582,7 @@ export function DiffPage() {
           {!waitingFor && (
             <FlowPage
               diff={diff} info={info} sessionId={sessionId} threads={threads} tours={tours} githubDetails={githubDetails}
+              githubDetailsLoading={githubDetailsLoading}
               theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
               pullNote={pullNote} onOpenInDiff={review.openInDiff} onGitHubPulled={refreshThreads}
             />

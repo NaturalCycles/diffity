@@ -90,8 +90,7 @@ export function StepCard(props: StepCardProps) {
         <CommentForm
           lineLabel="Ask the agent about this step; it answers here"
           placeholder="What do you want to know?"
-          submitLabel="Ask Claude"
-          onSubmit={onAsk}
+          onAsk={onAsk}
           onCancel={() => onAskingChange(false)}
         />
       )}
