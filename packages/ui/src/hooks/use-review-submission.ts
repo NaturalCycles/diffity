@@ -191,6 +191,10 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     deselected: submittable.filter(thread => !selected.has(thread.id)).map(thread => thread.id),
   });
 
+  // The review can still be edited while the move to the newer head is being prepared.
+  const saveDraftNow = useRef(saveDraft);
+  saveDraftNow.current = saveDraft;
+
   /** Moves to the pull request's current head, taking the review along as a draft. */
   const update = async () => {
     if (!sessionId) {
@@ -198,7 +202,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     }
     setUpdating(true);
     try {
-      const left = await advanceAndGo(sessionId, saveDraft);
+      const left = await advanceAndGo(sessionId, next => saveDraftNow.current(next));
       if (!left) {
         setUpdating(false);
         setMovedTo(null);
