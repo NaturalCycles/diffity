@@ -38,7 +38,10 @@ export function GitHubDialog(props: GitHubDialogProps) {
       setCommentCount(prev => prev + result.submitted);
       // The page shows the posted review in its title, so it reads the session again.
       onPulled();
-      onClose();
+      // With comments held back the dialog stays, so what is still chosen is not lost.
+      if (result.failed === 0) {
+        onClose();
+      }
     },
   });
   const { submittable, chosen, canSubmit, movedTo, submitting, updating } = review;

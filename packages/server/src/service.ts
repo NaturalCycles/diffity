@@ -885,6 +885,7 @@ export class ReviewService {
       skipped,
       failed: errors.length,
       errors,
+      accepted: false,
       reviewUrl: null,
       commitSha: session.headSha,
     };
@@ -926,6 +927,7 @@ export class ReviewService {
       submitted: payload.length,
       submittedThreadIds: sent.map(entry => entry.threadId),
       commentIds,
+      accepted: true,
       reviewUrl: review.htmlUrl,
     };
   }

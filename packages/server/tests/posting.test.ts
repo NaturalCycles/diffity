@@ -114,7 +114,7 @@ describe('posting a review', () => {
         event: 'REQUEST_CHANGES',
         comments: [{ threadId: other.id, filePath: 'src.ts', side: 'RIGHT', endLine: 11, body: 'P2: another' }],
       });
-      expect(res.body).toMatchObject({ submitted: 0, failed: 1, reviewUrl: null });
+      expect(res.body).toMatchObject({ submitted: 0, failed: 1, accepted: false, reviewUrl: null });
       expect(res.body.errors[0]).toContain('Line could not be resolved');
       expect((await server.service.reviews.getThread(aliceId, other.id))!.submittedAt).toBeNull();
     } finally {

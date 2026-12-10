@@ -453,7 +453,7 @@ export function DiffPage() {
   }, [queryClient, refreshThreads]);
   /** The title and the post screen show the posted review at once, before the info query refetches it. */
   const onPosted = useCallback((result: ReviewResult, event: ReviewEvent) => {
-    if (result.reviewUrl !== null) {
+    if (result.accepted) {
       const postedReview = { url: result.reviewUrl, event, at: new Date().toISOString() };
       queryClient.setQueryData(repoInfoOptions().queryKey, current => (current ? { ...current, postedReview } : current));
     }

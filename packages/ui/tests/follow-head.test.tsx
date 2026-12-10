@@ -275,7 +275,7 @@ const movedOn = () => Response.json(
 );
 
 const posted = () => Response.json({
-  submitted: 2, submittedThreadIds: ['t1', 't2'], commentIds: [], skipped: 0, failed: 0, errors: [], reviewUrl: 'u', commitSha: OLD,
+  submitted: 2, submittedThreadIds: ['t1', 't2'], commentIds: [], skipped: 0, failed: 0, errors: [], accepted: true, reviewUrl: 'u', commitSha: OLD,
 });
 
 describe('posting after the pull request moved on', () => {

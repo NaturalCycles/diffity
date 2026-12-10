@@ -72,6 +72,9 @@ export interface ReviewResult {
   skipped: number;
   failed: number;
   errors: string[];
+  /** GitHub took the review; false when nothing was sent or GitHub refused it. */
+  accepted: boolean;
+  /** Where the review is on GitHub; null also for a review GitHub took without saying where. */
   reviewUrl: string | null;
   /**
    * The commit the review was posted against, which is the one that was reviewed rather than

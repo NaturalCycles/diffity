@@ -148,7 +148,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
 
       const rejected = `${result.failed} comment${result.failed !== 1 ? 's' : ''} rejected`;
       // GitHub can take a review while the server held back comments it could not place.
-      if (result.failed > 0 && result.reviewUrl === null) {
+      if (result.failed > 0 && !result.accepted) {
         toast.error(`Review not submitted — ${rejected}`, { description: result.errors.join('\n') });
         return;
       }

@@ -37,11 +37,11 @@ describe('a review GitHub took while some comments were held back', () => {
   ];
   const details = { headSha: 'abc1234', prUrl: 'https://github.com/acme/widgets/pull/1', viewerDidAuthor: false } as GitHubDetails;
   const answer = (result: Partial<ReviewResult>) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-    submitted: 1, submittedThreadIds: ['placed'], commentIds: [], skipped: 0, failed: 1, errors: ['outside the diff'], commitSha: 'abc1234', ...result,
+    submitted: 1, submittedThreadIds: ['placed'], commentIds: [], skipped: 0, failed: 1, errors: ['outside the diff'], accepted: true, reviewUrl: null, commitSha: 'abc1234', ...result,
   }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
 
   it('counts as posted, and keeps the held-back comment chosen', async () => {
-    answer({ reviewUrl: 'https://github.com/acme/widgets/pull/1#pullrequestreview-9' });
+    answer({});
     const onSubmitted = vi.fn();
     const { result } = renderHook(() => useReviewSubmission({ details, threads, sessionId: 's1', onSubmitted }));
     await waitFor(() => expect(result.current.chosen).toHaveLength(2));
@@ -54,7 +54,7 @@ describe('a review GitHub took while some comments were held back', () => {
   });
 
   it('is not posted when GitHub took nothing', async () => {
-    answer({ reviewUrl: null, submitted: 0, submittedThreadIds: [] });
+    answer({ accepted: false, submitted: 0, submittedThreadIds: [] });
     const onSubmitted = vi.fn();
     const { result } = renderHook(() => useReviewSubmission({ details, threads, sessionId: 's1', onSubmitted }));
     await waitFor(() => expect(result.current.chosen).toHaveLength(2));
