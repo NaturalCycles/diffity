@@ -9,8 +9,9 @@ import { useRequestReview } from '../src/hooks/use-info';
 import { repoInfoOptions } from '../src/queries/info';
 import { MovedOnBanner } from '../src/components/layout/moved-on-banner';
 import { GitHubDialog } from '../src/components/layout/github-dialog';
-import { navigation, sessionHref } from '../src/lib/session-head';
+import { hasReviewDraft, navigation, saveReviewDraft, sessionHref, takeReviewDraft } from '../src/lib/session-head';
 import type { GitHubDetails, MovedOn } from '../src/lib/api';
+import type { ReviewMode } from '../src/lib/review-mode';
 import { makeComment, makeThread } from './helpers/wire';
 
 const OLD = 'a'.repeat(40);
@@ -369,16 +370,16 @@ describe('asking for a review after the pull request moved on', () => {
 const flowThreads = [makeThread({ id: 't1', comments: [makeComment({ id: 'c1', body: 'P2: something' })] })];
 
 /** The page with the flow's review held above its screens, none of them the post screen. */
-function FlowReviewHarness({ movedOn }: { movedOn: MovedOn | null }) {
+function FlowReviewHarness({ movedOn, mode = 'flow' }: { movedOn: MovedOn | null; mode?: ReviewMode | null }) {
   const { review } = useFlowReview({
     details: null,
     threads: flowThreads,
     sessionId: 'old',
     reviewInProgress: false,
-    mode: 'flow',
+    mode,
     onPosted: () => {},
   });
-  const head = useFollowHead('old', movedOn, false, review.dirty);
+  const head = useFollowHead('old', movedOn, false, review);
   return (
     <>
       <button onClick={() => review.setEvent('APPROVE')}>Choose approve</button>
@@ -414,6 +415,78 @@ describe('a review put together in the flow, on another screen than posting', ()
     setVisibility('hidden', false);
 
     rerender(<FlowReviewHarness movedOn={moved} />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/new/'));
+  });
+});
+
+describe('the update banner with a review held by the flow', () => {
+  it('takes a changed review along as a draft for the new session', async () => {
+    const calls = stubServer({ '/api/advance': () => Response.json({ sessionId: 'new', headSha: NEW }) });
+    const replace = stubNavigation();
+    const user = userEvent.setup();
+    const { rerender } = render(<FlowReviewHarness movedOn={null} />);
+    await user.click(screen.getByRole('button', { name: 'Choose approve' }));
+    await user.click(screen.getByRole('button', { name: 'Uncheck' }));
+
+    rerender(<FlowReviewHarness movedOn={moved} />);
+    await user.click(await screen.findByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/new/'));
+    expect(calls.map(call => call.url)).toEqual(['/api/advance']);
+    expect(takeReviewDraft('new')).toEqual({ summary: null, event: 'APPROVE', deselected: ['t1'] });
+  });
+
+  it('leaves an untouched review behind', async () => {
+    stubServer({ '/api/advance': () => Response.json({ sessionId: 'new', headSha: NEW }) });
+    const replace = stubNavigation();
+    const { rerender } = render(<FlowReviewHarness movedOn={null} />);
+
+    rerender(<FlowReviewHarness movedOn={moved} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/new/'));
+    expect(hasReviewDraft('new')).toBe(false);
+  });
+
+  it('does nothing while the review is being submitted', async () => {
+    const calls = stubServer({ '/api/advance': () => Response.json({ sessionId: 'new', headSha: NEW }) });
+    const replace = stubNavigation();
+    const saveDraft = vi.fn();
+    function Submitting() {
+      const head = useFollowHead('old', null, false, { dirty: true, submitting: true, saveDraft });
+      return <button onClick={head.update}>Update</button>;
+    }
+    render(<Submitting />);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Update' }));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(calls).toHaveLength(0);
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe('opening an outdated session that takes up a review draft', () => {
+  it.each([
+    ['known at mount', 'flow' as const],
+    ['decided once the mode is known', null],
+  ])('stays with the draft when its mode is %s', async (_name, mode) => {
+    saveReviewDraft('old', { summary: null, event: 'APPROVE', deselected: [] });
+    const calls = stubServer({ '/api/advance': () => Response.json({ sessionId: 'new', headSha: NEW }) });
+    const replace = stubNavigation();
+    const { rerender } = render(<FlowReviewHarness movedOn={moved} mode={mode} />);
+    rerender(<FlowReviewHarness movedOn={moved} mode="flow" />);
+
+    expect(await screen.findByTestId('moved-on-banner')).toBeTruthy();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(calls.map(call => call.body)).toEqual([{ prepare: true }]);
+    expect(replace).not.toHaveBeenCalled();
+    expect(hasReviewDraft('old')).toBe(false);
+  });
+
+  it('moves on with a review left at its defaults', async () => {
+    stubServer({ '/api/advance': () => Response.json({ sessionId: 'new', headSha: NEW }) });
+    const replace = stubNavigation();
+    render(<FlowReviewHarness movedOn={moved} />);
+
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/new/'));
   });
 });

@@ -453,7 +453,7 @@ export function DiffPage() {
     mode: review.mode,
     onPosted: refreshThreads,
   });
-  const head = useFollowHead(sessionId, info?.movedOn, isReviewPending(info?.review?.state), flowReview.review.dirty || flowReview.review.submitting);
+  const head = useFollowHead(sessionId, info?.movedOn, isReviewPending(info?.review?.state), flowReview.review);
 
   useKeyboard({
     onNextFile: () => navigateFile(1),

@@ -184,6 +184,13 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     }
   };
 
+  /** Keeps the review as a draft for the session `next`, which takes it up when it opens. */
+  const saveDraft = (next: string) => saveReviewDraft(next, {
+    summary: summaryOpen ? summary : null,
+    event,
+    deselected: submittable.filter(thread => !selected.has(thread.id)).map(thread => thread.id),
+  });
+
   /** Moves to the pull request's current head, taking the review along as a draft. */
   const update = async () => {
     if (!sessionId) {
@@ -191,11 +198,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     }
     setUpdating(true);
     try {
-      const left = await advanceAndGo(sessionId, next => saveReviewDraft(next, {
-        summary: summaryOpen ? summary : null,
-        event,
-        deselected: submittable.filter(thread => !selected.has(thread.id)).map(thread => thread.id),
-      }));
+      const left = await advanceAndGo(sessionId, saveDraft);
       if (!left) {
         setUpdating(false);
         setMovedTo(null);
@@ -231,6 +234,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     updating,
     submit,
     update,
+    saveDraft,
     submitLabel: submitLabel(event, chosen.length),
   };
 }

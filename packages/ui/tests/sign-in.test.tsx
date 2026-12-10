@@ -3,6 +3,8 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { apiRequest } from '../src/lib/request';
 import { isSignedOut, markSignedOut, readPageState, reloadIfSafe, resetSignInForTests, shouldAutoReload } from '../src/lib/sign-in';
 import { SignedOutBanner } from '../src/components/layout/signed-out-banner';
+import { useFlowReview } from '../src/hooks/use-flow-review';
+import { makeComment, makeThread } from './helpers/wire';
 
 beforeEach(() => {
   resetSignInForTests();
@@ -117,5 +119,32 @@ describe('the signed-out banner', () => {
 
     expect(screen.getByTestId('signed-out-banner').textContent).toContain('Your sign-in expired. Reload to sign in again.');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+  });
+});
+
+const flowThreads = [makeThread({ id: 't1', comments: [makeComment({ id: 'c1', body: 'P2: something' })] })];
+
+/** The page with the flow's review held in memory, and no post screen showing it. */
+function HeldReview() {
+  const { review } = useFlowReview({
+    details: null, threads: flowThreads, sessionId: null, reviewInProgress: false, mode: 'flow', onPosted: () => {},
+  });
+  return <button onClick={() => review.setEvent('APPROVE')}>Choose approve</button>;
+}
+
+describe('a review held off the post screen', () => {
+  it('keeps the signed-out page from reloading once changed, and is released on leaving', () => {
+    const reload = vi.fn();
+    render(<HeldReview />);
+    expect(readPageState().hasDraft).toBe(false);
+
+    act(() => screen.getByRole('button', { name: 'Choose approve' }).click());
+    expect(readPageState().hasDraft).toBe(true);
+    expect(reloadIfSafe(reload)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+
+    cleanup();
+    expect(reloadIfSafe(reload)).toBe(true);
+    expect(reload).toHaveBeenCalledOnce();
   });
 });

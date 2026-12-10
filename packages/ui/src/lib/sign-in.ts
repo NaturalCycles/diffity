@@ -2,6 +2,8 @@ let signedOut = false;
 let reloaded = false;
 let lostWrite = false;
 let writesInFlight = 0;
+/** Unsaved work held in memory rather than in a field on the page, such as a review being put together. */
+let heldWork = 0;
 const listeners = new Set<() => void>();
 
 export function isSignedOut(): boolean {
@@ -27,6 +29,18 @@ export function writeSettled(): void {
   writesInFlight--;
 }
 
+/** Marks unsaved work kept off the page's fields, so leaving counts it as a draft; the returned function releases it. */
+export function holdUnsavedWork(): () => void {
+  heldWork++;
+  let released = false;
+  return () => {
+    if (!released) {
+      released = true;
+      heldWork--;
+    }
+  };
+}
+
 export function subscribeSignedOut(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -36,7 +50,7 @@ export function subscribeSignedOut(listener: () => void): () => void {
 
 export interface PageState {
   visible: boolean;
-  /** Something the reader typed that a reload would throw away. */
+  /** Something the reader typed or chose that a reload would throw away. */
   hasDraft: boolean;
   editing: boolean;
   /** A save is under way, or failed on the expired sign-in; its text may live only in memory. */
@@ -64,7 +78,7 @@ export function readPageState(doc: Document = document): PageState {
     && (active.isContentEditable || active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement);
   return {
     visible: doc.visibilityState === 'visible',
-    hasDraft: fields.some(field => field.value.trim() !== ''),
+    hasDraft: heldWork > 0 || fields.some(field => field.value.trim() !== ''),
     editing,
     unsavedWrite: lostWrite || writesInFlight > 0,
   };
@@ -88,5 +102,6 @@ export function resetSignInForTests(): void {
   reloaded = false;
   lostWrite = false;
   writesInFlight = 0;
+  heldWork = 0;
   listeners.clear();
 }

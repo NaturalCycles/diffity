@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CommentThread } from '../components/comments/types';
 import type { GitHubDetails } from '../lib/api';
 import type { ReviewMode } from '../lib/review-mode';
 import { wasSubmitted } from '../lib/review-submission';
+import { holdUnsavedWork } from '../lib/sign-in';
 import { useReviewSubmission, type ReviewSubmission } from './use-review-submission';
 
 interface FlowReviewInput {
@@ -26,7 +27,8 @@ export interface FlowReview {
  * The review the flow's post screen puts together, held by the page so it outlives the flow's
  * screens and a switch to the diff. It is offered only the threads not on the pull request yet.
  * A saved draft is taken up only when the page opens in the flow; in the diff the toolbar's dialog
- * takes it.
+ * takes it. While changed from its defaults or being submitted, the review counts as unsaved work
+ * for leaving the page.
  */
 export function useFlowReview(input: FlowReviewInput): FlowReview {
   const { details, threads, sessionId, reviewInProgress, mode, onPosted } = input;
@@ -39,6 +41,8 @@ export function useFlowReview(input: FlowReviewInput): FlowReview {
     restore: mode === null ? null : mode === 'flow',
     onSubmitted: onPosted,
   });
+  const holding = review.dirty || review.submitting;
+  useEffect(() => (holding ? holdUnsavedWork() : undefined), [holding]);
   const [draftShown, setDraftShown] = useState(false);
   const onDraftShown = useCallback(() => setDraftShown(true), []);
   return { review, showDraft: review.restored && !draftShown, onDraftShown };
