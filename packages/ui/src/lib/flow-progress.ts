@@ -1,3 +1,5 @@
+import type { Finding } from './findings';
+
 const STORAGE_KEY = 'diffity-flow';
 const STORAGE_VERSION = 1;
 const MAX_ENTRIES = 20;
@@ -14,6 +16,26 @@ interface FlowStore {
   version: number;
   seq: number;
   entries: Record<string, FlowEntry>;
+}
+
+/**
+ * Kept among the decided keys once the reader has opened the screen of threads already on the
+ * pull request. It hashes each thread's id and number of comments, in any order, so another
+ * thread or a new reply there makes the screen unread again.
+ */
+export function onPrReadKey(findings: Finding[]): string {
+  const identities = findings.map(finding => `${finding.thread.id}:${finding.thread.comments.length}`).sort();
+  return `on-pr:${hashString(identities.join('\n'))}`;
+}
+
+/** A short deterministic FNV-1a hash of `text`, in base 36. */
+function hashString(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 /** Which items of a session's review flow the reader has decided on, kept in this browser only. */

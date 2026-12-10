@@ -5,7 +5,8 @@ import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from
 type Send = (body: string) => void | Promise<void>;
 
 interface CommentFormProps {
-  onSubmit: Send;
+  /** Without it the form only asks the agent, and `onAsk` is its one way to send. */
+  onSubmit?: Send;
   onCancel: () => void;
   placeholder?: string;
   submitLabel?: string;
@@ -48,7 +49,13 @@ export function CommentForm(props: CommentFormProps) {
       .then(() => setBody(current => (current.trim() === trimmed ? '' : current)), () => {})
       .finally(() => setSending(false));
   };
-  const handleSubmit = () => send(onSubmit);
+  const handleSubmit = () => {
+    if (onSubmit) {
+      send(onSubmit);
+    } else if (onAsk && reachable) {
+      send(onAsk);
+    }
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -104,13 +111,15 @@ export function CommentForm(props: CommentFormProps) {
             </button>
           </span>
         )}
-        <button
-          onClick={handleSubmit}
-          disabled={!body.trim() || sending}
-          className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        >
-          {submitLabel}
-        </button>
+        {onSubmit && (
+          <button
+            onClick={handleSubmit}
+            disabled={!body.trim() || sending}
+            className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {submitLabel}
+          </button>
+        )}
       </div>
     </div>
   );
