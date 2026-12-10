@@ -12,15 +12,23 @@ function postDialogOpen(doc: Document = document): boolean {
  * A page opened on an outdated session moves to the current one before the reader starts. Later it
  * follows the head only while nobody is looking at it — the tab hidden, or just shown again — and
  * only when nothing would be lost: no draft, no field being edited, no save under way, no post
- * dialog open. Otherwise, and always while the reader is on the page, a head that moves is offered
- * as an update instead. It never moves while a review of this session is queued or under way,
- * whose findings would land where the reader no longer looks.
+ * dialog open, and no review for the pull request changed from its defaults (`reviewDirty`).
+ * Otherwise, and always while the reader is on the page, a head that moves is offered as an update
+ * instead. It never moves while a review of this session is queued or under way, whose findings
+ * would land where the reader no longer looks.
  */
-export function useFollowHead(sessionId: string | null, movedOn: MovedOn | null | undefined, reviewing = false) {
+export function useFollowHead(
+  sessionId: string | null,
+  movedOn: MovedOn | null | undefined,
+  reviewing = false,
+  reviewDirty = false,
+) {
   const checked = useRef(false);
   // Read when the server answers, which can be after a review was asked for meanwhile.
   const reviewingNow = useRef(reviewing);
   reviewingNow.current = reviewing;
+  const reviewDirtyNow = useRef(reviewDirty);
+  reviewDirtyNow.current = reviewDirty;
   const inFlight = useRef(false);
   const [updating, setUpdating] = useState(false);
 
@@ -45,7 +53,7 @@ export function useFollowHead(sessionId: string | null, movedOn: MovedOn | null 
   }, [sessionId]);
 
   const followIfUnattended = useCallback(() => {
-    const unattended = () => !reviewingNow.current && safeToLeave(readPageState()) && !postDialogOpen();
+    const unattended = () => !reviewingNow.current && !reviewDirtyNow.current && safeToLeave(readPageState()) && !postDialogOpen();
     if (!movedOn || !unattended()) {
       return;
     }

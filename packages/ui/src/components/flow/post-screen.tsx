@@ -48,7 +48,7 @@ export function PostScreen(props: PostScreenProps) {
       : null;
 
   return (
-    <div className="flex flex-col gap-7" data-post-dialog>
+    <div className="flex flex-col gap-7">
       <section className="flex flex-col gap-2.5">
         <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Post</div>
         <h1 className="text-3xl font-bold leading-tight text-text">

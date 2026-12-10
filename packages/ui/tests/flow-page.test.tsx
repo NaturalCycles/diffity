@@ -16,6 +16,8 @@ vi.mock('../src/hooks/use-highlighter', () => ({
 
 import { FlowPage } from '../src/components/flow/flow-page';
 import { useCommentActions } from '../src/hooks/use-comment-actions';
+import { useFlowReview } from '../src/hooks/use-flow-review';
+import type { ReviewMode } from '../src/lib/review-mode';
 import { AgentReachableContext } from '../src/lib/agent-listening';
 import { saveDecided } from '../src/lib/flow-progress';
 import { hasReviewDraft, saveReviewDraft } from '../src/lib/session-head';
@@ -138,11 +140,24 @@ interface HarnessProps {
   detailsLoading?: boolean;
   /** Whether an agent can be asked; by default one can. */
   agentReachable?: boolean;
+  /** The page's mode at mount, null while it is not known yet; the flow by default. */
+  mode?: ReviewMode | null;
 }
 
+let setPageMode: (mode: ReviewMode | null) => void = () => {};
+
+/** The flow as the page shows it: the review held above it, and the flow shown only in its mode. */
 function Harness(props: HarnessProps) {
   const commentActions = useCommentActions('s1', true);
   const github = props.github ?? !!props.details;
+  const [mode, setMode] = useState<ReviewMode | null>(props.mode === undefined ? 'flow' : props.mode);
+  setPageMode = setMode;
+  const flowReview = useFlowReview({
+    details: props.details ?? null, threads: props.threads, sessionId: 's1', reviewInProgress: false, mode, onPosted: vi.fn(),
+  });
+  if (mode !== 'flow') {
+    return null;
+  }
   return (
     <AgentReachableContext.Provider value={props.agentReachable ?? true}>
     <FlowPage
@@ -158,7 +173,7 @@ function Harness(props: HarnessProps) {
       reviewInProgress={false}
       pullNote={null}
       onOpenInDiff={vi.fn()}
-      onPosted={vi.fn()}
+      flowReview={flowReview}
     />
     </AgentReachableContext.Provider>
   );
@@ -1005,6 +1020,58 @@ describe('posting from the last screen', () => {
     expect(current()).toBe('Post');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(hasReviewDraft('s1')).toBe(false);
+    expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Carried over.');
+  });
+
+  it('keeps the review across a switch to the diff and back, without going to Post by itself', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(reviewType().getByRole('button', { name: 'Approve' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }));
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Good to go.');
+    await user.click(rail().getByRole('button', { name: 'Brief' }));
+
+    act(() => setPageMode('diff'));
+    expect(screen.queryByTestId('review-flow')).toBeNull();
+    act(() => setPageMode('flow'));
+    expect(current()).toBe('Brief');
+
+    await user.click(rail().getByRole('button', { name: 'Post' }));
+    expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Good to go.');
+  });
+
+  it('shows a taken-up draft on Post once, not again after a switch to the diff and back', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveReviewDraft('s1', { summary: null, event: 'REQUEST_CHANGES', deselected: [] });
+    mount({ threads, details }, '/diff?mode=flow');
+    expect(current()).toBe('Post');
+
+    await user.click(rail().getByRole('button', { name: 'Brief' }));
+    act(() => setPageMode('diff'));
+    act(() => setPageMode('flow'));
+    expect(current()).toBe('Brief');
+  });
+
+  it('takes up a draft once the page settles on the flow, and leaves it to the dialog in the diff', () => {
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    mount({ threads, details, mode: 'diff' }, '/diff?mode=flow');
+    act(() => setPageMode('flow'));
+    expect(current()).not.toBe('Post');
+    expect(hasReviewDraft('s1')).toBe(true);
+    cleanup();
+
+    mount({ threads, details, mode: null }, '/diff?mode=flow');
+    expect(hasReviewDraft('s1')).toBe(true);
+    act(() => setPageMode('flow'));
+    expect(hasReviewDraft('s1')).toBe(false);
+    expect(current()).toBe('Post');
     expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' }).checked).toBe(true);

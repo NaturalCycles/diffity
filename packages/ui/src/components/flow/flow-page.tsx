@@ -7,8 +7,7 @@ import type { GitHubDetails, Tour } from '../../lib/api';
 import type { CommentActions } from '../../hooks/use-comment-actions';
 import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
-import { useReviewSubmission } from '../../hooks/use-review-submission';
-import { wasSubmitted } from '../../lib/review-submission';
+import type { FlowReview } from '../../hooks/use-flow-review';
 import { buildFindings, countBySeverity } from '../../lib/findings';
 import { asidesAt, buildFlowItems, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr, type FlowItem } from '../../lib/flow-items';
 import { onPrReadKey } from '../../lib/flow-progress';
@@ -37,8 +36,8 @@ interface FlowPageProps {
   /** What bringing in the pull request's GitHub threads did on this page load, in words. */
   pullNote: string | null;
   onOpenInDiff: (target: DiffTarget) => void;
-  /** Called after the post screen sent a review to the pull request. */
-  onPosted: () => void;
+  /** The review the post screen puts together, held by the page. */
+  flowReview: FlowReview;
 }
 
 const KIND_LABELS: Record<FlowItem['kind'], string> = {
@@ -57,7 +56,7 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onPosted,
+    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, flowReview,
   } = props;
   const severities = info.severities;
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
@@ -81,18 +80,14 @@ export function FlowPage(props: FlowPageProps) {
   );
   const flow = useFlow(sessionId, items, onPrThreads);
   const { current, decided } = flow;
-  // Held here rather than on the post screen, so the review survives a look elsewhere in the flow.
-  // It is offered only what is not on the pull request yet, which is what the post screen lists.
-  const unposted = useMemo(() => threads.filter(thread => !wasSubmitted(thread)), [threads]);
-  const review = useReviewSubmission({ details: githubDetails, threads: unposted, sessionId, reviewInProgress, onSubmitted: onPosted });
+  const { review, showDraft, onDraftShown } = flowReview;
   // A draft brought along from an older session's post screen is picked up where it was left.
-  const showDraft = useRef(review.restored);
   useEffect(() => {
-    if (showDraft.current) {
-      showDraft.current = false;
+    if (showDraft) {
+      onDraftShown();
       flow.setScreen({ kind: 'post' });
     }
-  }, [flow]);
+  }, [showDraft, onDraftShown, flow]);
   /** The form open on an item: the question to the author, or, on a finding or a step, asking the agent. */
   const [formFor, setFormFor] = useState<{ key: string; form: 'question' | 'ask' } | null>(null);
   /** The reader's unsaved wording of the shown finding's comment. */

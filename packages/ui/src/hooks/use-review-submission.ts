@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ReviewResult } from '@diffity/api';
 import { createReviewOnGitHub, MovedOnError, type GitHubDetails, type ReviewEvent } from '../lib/api';
-import { advanceAndGo, saveReviewDraft, takeReviewDraft } from '../lib/session-head';
+import { advanceAndGo, saveReviewDraft, takeReviewDraft, type ReviewDraft } from '../lib/session-head';
 import type { CommentThread } from '../components/comments/types';
 import {
   canSubmitReview,
@@ -21,6 +21,11 @@ interface ReviewSubmissionInput {
   sessionId: string | null;
   /** An agent is still writing findings, so the review is not ready to post. */
   reviewInProgress?: boolean;
+  /**
+   * Whether this review takes up a saved draft, decided once: at mount, or at the first render
+   * after that where it is not null and the session is known. True by default.
+   */
+  restore?: boolean | null;
   /** Called after the forge took the review. */
   onSubmitted: (result: ReviewResult) => void;
 }
@@ -32,8 +37,10 @@ export type ReviewSubmission = ReturnType<typeof useReviewSubmission>;
  * summary, and the submission. A draft saved by an update to a newer head is taken up on mount.
  */
 export function useReviewSubmission(input: ReviewSubmissionInput) {
-  const { details, threads, sessionId, reviewInProgress, onSubmitted } = input;
-  const [draft] = useState(() => (sessionId ? takeReviewDraft(sessionId) : null));
+  const { details, threads, sessionId, reviewInProgress, restore = true, onSubmitted } = input;
+  const [draft] = useState(() => (restore && sessionId ? takeReviewDraft(sessionId) : null));
+  const restoreDecided = useRef(restore !== null && sessionId !== null);
+  const [restored, setRestored] = useState(draft !== null);
   const [event, setEvent] = useState<ReviewEvent>(draft?.event ?? 'COMMENT');
   const submittable = useMemo(() => threads.filter(isSubmittable), [threads]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(draft?.deselected.map(id => `-${id}`)));
@@ -48,16 +55,45 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   // Everything open is selected by default, including threads arriving from the agent while
   // the review is being put together; deselecting is the deliberate act.
   useEffect(() => {
+    // The same set back when nothing is added, so a new but equal list of threads settles.
     setSelected(prev => {
-      const next = new Set(prev);
+      let next = prev;
       for (const thread of submittable) {
-        if (!prev.has(`-${thread.id}`) && !wasSubmitted(thread)) {
+        if (!prev.has(thread.id) && !prev.has(`-${thread.id}`) && !wasSubmitted(thread)) {
+          next = next === prev ? new Set(prev) : next;
           next.add(thread.id);
         }
       }
       return next;
     });
   }, [submittable]);
+
+  useEffect(() => {
+    if (restoreDecided.current || restore === null || sessionId === null) {
+      return;
+    }
+    restoreDecided.current = true;
+    const late = restore ? takeReviewDraft(sessionId) : null;
+    if (late) {
+      applyDraft(late);
+    }
+  }, [restore, sessionId]);
+
+  /** Takes up a draft found after mount, keeping the default selection of the rest. */
+  const applyDraft = (late: ReviewDraft) => {
+    setEvent(late.event);
+    setSummary(late.summary ?? '');
+    setSummaryOpen(late.summary != null);
+    setSelected(prev => {
+      const next = new Set(prev);
+      for (const id of late.deselected) {
+        next.delete(id);
+        next.add(`-${id}`);
+      }
+      return next;
+    });
+    setRestored(true);
+  };
 
   const chosen = submittable.filter(thread => selected.has(thread.id));
   const canSubmit = !!details && canSubmitReview({
@@ -173,8 +209,10 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   };
 
   return {
-    /** Whether a saved draft was taken up on mount. */
-    restored: draft !== null,
+    /** Whether a saved draft was taken up. */
+    restored,
+    /** The reader changed the review from its defaults: the type, a summary, or an unchecked comment. */
+    dirty: event !== 'COMMENT' || summary.trim() !== '' || submittable.some(thread => selected.has(`-${thread.id}`)),
     submittable,
     chosen,
     /** Whether a thread goes with the review. */
