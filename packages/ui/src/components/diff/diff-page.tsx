@@ -533,7 +533,7 @@ export function DiffPage() {
           diff={diff || undefined}
           threads={threads}
           onDeleteAllComments={commentActions.deleteAllThreads}
-          onScrollToThread={handleScrollToThread}
+          onScrollToThread={review.mode === 'flow' ? (threadId, filePath) => review.openInDiff({ filePath, threadId }) : handleScrollToThread}
           repoName={info?.name || null}
           branch={info?.branch || null}
           description={whitespaceNotice ?? info?.description ?? null}

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, waitFor } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { parseDiff } from '@diffity/parser';
@@ -111,7 +111,7 @@ afterEach(() => {
   queryClient?.clear();
 });
 
-function mountDiffPage() {
+function mountDiffPage(url = '/diff?mode=diff') {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter(
     [{
@@ -119,7 +119,7 @@ function mountDiffPage() {
       loader: () => ({ ref: 'work', theme: 'light', view: 'unified' }),
       Component: DiffPage,
     }],
-    { initialEntries: ['/diff?mode=diff'] },
+    { initialEntries: [url] },
   );
   render(
     <QueryClientProvider client={queryClient}>
@@ -167,6 +167,27 @@ describe('the diff page, mounted whole', () => {
       await screen.findByText(/no changes|nothing to/i, undefined, { timeout: 4000 });
     } finally {
       vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
+describe('the toolbar comment navigation in the flow', () => {
+  it('opens the diff at the comment it moves to', async () => {
+    // jsdom has no scrolling, and the diff scrolls the thread into view once it is there.
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = () => {};
+    try {
+      mountDiffPage('/diff?mode=flow');
+      await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
+
+      fireEvent.click(screen.getByTitle('Next comment'));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('review-flow')).toBeNull();
+        expect(document.querySelector(`[data-thread-id="${threads[0].id}"]`)?.classList.contains('flash-thread')).toBe(true);
+      }, { timeout: 4000 });
+    } finally {
+      Element.prototype.scrollIntoView = scrollIntoView;
     }
   });
 });
