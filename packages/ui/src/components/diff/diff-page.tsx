@@ -13,8 +13,11 @@ import { useHideWhitespace } from '../../hooks/use-hide-whitespace';
 import { useAnswerAlerts } from '../../hooks/use-answer-alerts';
 import { useTabBadge } from '../../hooks/use-tab-badge';
 import { useFollowHead } from '../../hooks/use-follow-head';
+import { useReviewMode, type DiffTarget } from '../../hooks/use-flow';
+import { useAutoPull } from '../../hooks/use-auto-pull';
+import { FlowPage } from '../flow/flow-page';
 import { isThreadOnScreen, type AnswerAlert } from '../../lib/answer-alerts';
-import { pickActiveTour, orderPathsByTour, stopsByPath } from '../../lib/tour-order';
+import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from '../../lib/tour-order';
 import { TOUR_NOT_STARTED, clampTourStep } from '../../lib/tour-navigation';
 import { readReadingPosition, writeReadingPosition } from '../../lib/reading-position';
 import { tourMarks, marksByPath, focusRangesFromMarks, type TourFocusRange } from '../../lib/tour-marks';
@@ -97,10 +100,10 @@ export function DiffPage() {
   const commentCountsByFile = useMemo(() => buildThreadCountsByFile(threads), [threads]);
 
   const arrival = useReviewArrival(info?.review?.state ?? 'none');
-  const { data: liveTours } = useTours(reviewsEnabled ? sessionId : null);
+  const { data: liveTours, isFetched: toursFetched } = useTours(reviewsEnabled ? sessionId : null);
   // A review's reading order arrives while it is written; it is applied when the reader reloads.
   const tours = useHeld(liveTours, arrival.watching);
-  const activeTour = useMemo(() => pickActiveTour(tours), [tours]);
+  const activeTour = useMemo(() => pickActiveTour(readingOrderTours(tours)), [tours]);
   const [reviewOrderEnabled, setReviewOrderEnabled] = useState(true);
   const [tourStepIndex, setTourStepIndex] = useState(TOUR_NOT_STARTED);
 
@@ -162,8 +165,9 @@ export function DiffPage() {
   }, [diff, threads]);
 
   const handleAddThread = useCallback((...args: Parameters<typeof commentActions.addThread>) => {
-    commentActions.addThread(...args);
+    const saved = commentActions.addThread(...args);
     setPendingSelection(null);
+    return saved;
   }, [commentActions]);
 
   const repoRoot = info?.root ?? null;
@@ -368,6 +372,52 @@ export function DiffPage() {
     scrollToElement(target);
   }, []);
 
+  const queryClient = useQueryClient();
+
+  const handleSidebarFileClick = useCallback((path: string) => {
+    setActiveFile(path);
+    diffViewRef.current?.scrollToFile(path);
+  }, []);
+
+  const showFile = useCallback((filePath: string) => {
+    setActiveFile(filePath);
+    setCollapsedFiles((prev) => {
+      if (!prev.has(filePath)) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.delete(filePath);
+      return next;
+    });
+  }, []);
+
+  const handleScrollToThread = useCallback((threadId: string, filePath: string) => {
+    showFile(filePath);
+    diffViewRef.current?.scrollToThread(threadId, filePath);
+  }, [showFile]);
+
+  const revealInDiff = useCallback((target: DiffTarget) => {
+    const view = diffViewRef.current;
+    if (!view) {
+      return false;
+    }
+    showFile(target.filePath);
+    if (target.threadId) {
+      view.scrollToThread(target.threadId, target.filePath);
+    } else if (target.line) {
+      view.scrollToLine(target.filePath, target.line);
+    } else {
+      view.scrollToFile(target.filePath);
+    }
+    return true;
+  }, [showFile]);
+
+  const review = useReviewMode({
+    sessionId, threads, tours, reveal: revealInDiff, ready: !reviewsEnabled || (threadsFetched && toursFetched),
+  });
+  const refreshThreads = useCallback(() => queryClient.invalidateQueries({ queryKey: ['threads'] }), [queryClient]);
+  const pullNote = useAutoPull(sessionId, !!info?.github && !!githubDetails, refreshThreads);
+
   useKeyboard({
     onNextFile: () => navigateFile(1),
     onPrevFile: () => navigateFile(-1),
@@ -415,27 +465,7 @@ export function DiffPage() {
       }
     },
     onEscape: () => setShowHelp(false),
-  });
-
-  const queryClient = useQueryClient();
-
-  const handleSidebarFileClick = useCallback((path: string) => {
-    setActiveFile(path);
-    diffViewRef.current?.scrollToFile(path);
-  }, []);
-
-  const handleScrollToThread = useCallback((threadId: string, filePath: string) => {
-    setActiveFile(filePath);
-    setCollapsedFiles((prev) => {
-      if (!prev.has(filePath)) {
-        return prev;
-      }
-      const next = new Set(prev);
-      next.delete(filePath);
-      return next;
-    });
-    diffViewRef.current?.scrollToThread(threadId, filePath);
-  }, []);
+  }, review.mode !== 'flow');
 
   const { clear: clearAnswerAlert } = answerAlerts;
   const handleGoToAnswer = useCallback((alert: AnswerAlert) => {
@@ -471,7 +501,7 @@ export function DiffPage() {
   }
 
   const threadsLoading = reviewsEnabled && !threadsFetched;
-  if (threadsLoading) {
+  if (threadsLoading || review.mode === null) {
     return <PageLoader />;
   }
 
@@ -512,9 +542,13 @@ export function DiffPage() {
           agentListening={agentListening}
           agentWorking={liveStatus?.working ?? 0}
           sessionId={sessionId}
-          onGitHubPulled={() => queryClient.invalidateQueries({ queryKey: ['threads'] })}
+          onGitHubPulled={refreshThreads}
+          mode={review.mode}
+          onModeChange={review.setMode}
         />
-        <PullRequestPanel details={githubDetails} hasPullRequest={!!info?.github} repoRoot={repoRoot} />
+        {review.mode !== 'flow' && (
+          <PullRequestPanel details={githubDetails} hasPullRequest={!!info?.github} repoRoot={repoRoot} />
+        )}
         {head.movedOn && <MovedOnBanner headSha={head.movedOn.headSha} updating={head.updating} onUpdate={head.update} />}
         {info?.review && (
           <ReviewBanner
@@ -528,6 +562,13 @@ export function DiffPage() {
             onRequestReview={() => requestReview.mutate()}
           />
         )}
+        {review.mode === 'flow' && sessionId && info ? (
+          <FlowPage
+            diff={diff} info={info} sessionId={sessionId} threads={threads} tours={tours} githubDetails={githubDetails}
+            theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
+            pullNote={pullNote} onOpenInDiff={review.openInDiff} onGitHubPulled={refreshThreads}
+          />
+        ) : <>
         {activeTour && (
           <TourStepper
             tour={activeTour}
@@ -580,6 +621,7 @@ export function DiffPage() {
           <AnswerBubble alerts={answerAlerts.alerts} onGo={handleGoToAnswer} onDismiss={answerAlerts.dismiss} />
           </div>
         </div>
+        </>}
         {showHelp && <ShortcutModal onClose={() => setShowHelp(false)} />}
       </div>
     </AgentReachableContext.Provider></AgentCalledContext.Provider></AgentListeningContext.Provider>

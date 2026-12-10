@@ -9,6 +9,18 @@ export interface TourFileStop {
   body: string;
 }
 
+/**
+ * The walkthroughs as the diff reads them: only their reading stops. Decisions and interface
+ * changes belong to the review flow. A walkthrough left with no stops is dropped, unless it had
+ * no steps of any kind yet.
+ */
+export function readingOrderTours(tours: Tour[] | undefined | null): Tour[] {
+  return (tours ?? [])
+    .map(tour => ({ tour, stops: tour.steps.filter(step => step.kind !== 'decision' && step.kind !== 'interface') }))
+    .filter(({ tour, stops }) => stops.length > 0 || tour.steps.length === 0)
+    .map(({ tour, stops }) => (stops.length === tour.steps.length ? tour : { ...tour, steps: stops }));
+}
+
 export function pickActiveTour(tours: Tour[] | undefined | null): Tour | null {
   if (!tours || tours.length === 0) {
     return null;

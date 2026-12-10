@@ -1,0 +1,84 @@
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { GENERAL_THREAD_FILE_PATH } from '@diffity/api';
+import { GitHubDialog } from '../src/components/layout/github-dialog';
+import { saveReviewDraft } from '../src/lib/session-head';
+import type { GitHubDetails } from '../src/lib/api';
+import { makeComment, makeThread } from './helpers/wire';
+
+const details: GitHubDetails = {
+  prNumber: 671,
+  prTitle: 'fix: keep experiment date range in sync',
+  prUrl: 'https://github.com/o/r/pull/671',
+  prCreatedAt: '2026-08-21T10:00:00.000Z',
+  headSha: 'abc123',
+  commentCount: 0,
+  viewerDidAuthor: false,
+  prAuthor: 'octocat',
+  prBody: '',
+  reviews: [],
+};
+
+const threads = [
+  makeThread({ id: 'line', comments: [makeComment({ id: 'c-line', body: 'P2: The range resets.' })] }),
+  makeThread({
+    id: 'general',
+    filePath: GENERAL_THREAD_FILE_PATH,
+    startLine: 0,
+    endLine: 0,
+    comments: [makeComment({ id: 'c-general', body: 'The migration has no rollback.' })],
+  }),
+];
+
+function renderDialog() {
+  return render(
+    <GitHubDialog
+      details={details}
+      threads={threads}
+      sessionId="s1"
+      reviewInProgress={false}
+      onPulled={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+});
+
+describe('the review summary', () => {
+  it('is hidden and empty until the reviewer asks for one', () => {
+    renderDialog();
+
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull();
+    expect(screen.getByText('No summary. Each comment stands on its line.')).toBeTruthy();
+  });
+
+  it('starts from the general comments when the reviewer writes one', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+
+    const box = screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement;
+    expect(box.value).toBe('The migration has no rollback.');
+  });
+
+  it('comes back open with the edited text from a draft', () => {
+    saveReviewDraft('s1', { summary: 'Edited before the update.', event: 'COMMENT', deselected: [] });
+    renderDialog();
+
+    const box = screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement;
+    expect(box.value).toBe('Edited before the update.');
+  });
+
+  it('stays hidden when the draft had none', () => {
+    saveReviewDraft('s1', { summary: null, event: 'COMMENT', deselected: [] });
+    renderDialog();
+
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull();
+  });
+});

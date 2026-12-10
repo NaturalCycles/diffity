@@ -38,6 +38,7 @@ const info: RepoInfoResponse = {
   sessionId: 's1',
   review: null,
   github: null,
+  severities: ['P1', 'P2', 'P3'],
 };
 
 const diff: DiffResponse = { ...parseDiff(RAW_DIFF), suppressed: null };
@@ -118,7 +119,7 @@ function mountDiffPage() {
       loader: () => ({ ref: 'work', theme: 'light', view: 'unified' }),
       Component: DiffPage,
     }],
-    { initialEntries: ['/diff'] },
+    { initialEntries: ['/diff?mode=diff'] },
   );
   render(
     <QueryClientProvider client={queryClient}>

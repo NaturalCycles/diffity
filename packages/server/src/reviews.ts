@@ -5,18 +5,21 @@ import {
   isCommentSide,
   isThreadStatus,
   isTourStatus,
+  isTourStepKind,
   type Comment,
   type AskState,
   type CommentAuthor,
   type CommentKind,
   type CommentSide,
   type CommentThread,
+  type FileGroup,
   type ReviewRun,
   type ReviewState,
   type ThreadStatus,
   type Tour,
   type TourStatus,
   type TourStep,
+  type TourStepKind,
 } from '@diffity/api';
 import type { Db, Queryable } from './db.js';
 import { REVIEW_STALE_MS } from './live.js';
@@ -45,6 +48,8 @@ export interface ReviewSessionRecord {
   baseSha: string;
   headSha: string;
   review: ReviewRun;
+  /** The agent's grouping of the changed files by purpose; it may name files a newer head no longer changes. */
+  fileGroups: FileGroup[] | null;
   createdAt: string;
 }
 
@@ -67,6 +72,7 @@ interface SessionRow {
   created_at: string;
   review_queued_at: string | null;
   review_claim_expires_at: number | null;
+  file_groups: unknown;
 }
 
 interface ThreadRow {
@@ -116,6 +122,7 @@ interface TourStepRow {
   end_line: number;
   body: string;
   annotation: string;
+  kind: string;
   created_at: string;
 }
 
@@ -173,8 +180,22 @@ function rowToSession(row: SessionRow): ReviewSessionRecord {
     baseSha: row.base_sha,
     headSha: row.head_sha,
     review: reviewRun(row),
+    fileGroups: fileGroupsOf(row.file_groups),
     createdAt: row.created_at,
   };
+}
+
+/** The stored JSON as it was written by `setFileGroups`; anything else reads as no groups. */
+function fileGroupsOf(value: unknown): FileGroup[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const groups = value.filter((group): group is FileGroup =>
+    typeof group === 'object' && group !== null
+    && typeof (group as FileGroup).title === 'string'
+    && Array.isArray((group as FileGroup).files)
+    && (group as FileGroup).files.every(file => typeof file === 'string'));
+  return groups.length > 0 ? groups.map(group => ({ title: group.title, files: [...group.files] })) : null;
 }
 
 function rowToComment(row: CommentRow): Comment {
@@ -219,6 +240,7 @@ function rowToStep(row: TourStepRow): TourStep {
     endLine: row.end_line,
     body: row.body,
     annotation: row.annotation,
+    kind: isTourStepKind(row.kind) ? row.kind : 'stop',
     createdAt: row.created_at,
   };
 }
@@ -396,8 +418,25 @@ export class Reviews {
         userId,
         fromSessionIds,
       ]);
+      // The newest source's groups, unless the destination has its own already.
+      await tx.query(
+        `UPDATE sessions SET file_groups = (
+           SELECT file_groups FROM sessions WHERE user_id = $2 AND id = ANY($3) AND file_groups IS NOT NULL
+            ORDER BY created_at DESC, seq DESC LIMIT 1)
+          WHERE id = $1 AND user_id = $2 AND file_groups IS NULL`,
+        [toSessionId, userId, fromSessionIds],
+      );
       return moved.map(row => row.id);
     });
+  }
+
+  /** Replaces the session's groups; null clears them. */
+  async setFileGroups(userId: string, sessionId: string, groups: FileGroup[] | null): Promise<void> {
+    await this.db.query('UPDATE sessions SET file_groups = $1::jsonb WHERE id = $2 AND user_id = $3', [
+      groups === null ? null : JSON.stringify(groups),
+      sessionId,
+      userId,
+    ]);
   }
 
   async startReview(userId: string, sessionId: string, note: string): Promise<void> {
@@ -663,13 +702,24 @@ export class Reviews {
   async addTourStep(
     userId: string,
     tourId: string,
-    step: { filePath: string; startLine: number; endLine: number; body: string; annotation: string },
+    step: { filePath: string; startLine: number; endLine: number; body: string; annotation: string; kind?: TourStepKind },
   ): Promise<TourStep> {
     const row = await this.db.one<TourStepRow>(
-      `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, body, annotation, created_at)
-       VALUES ($1, $2, $3, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tour_steps WHERE tour_id = $3), $4, $5, $6, $7, $8, $9)
+      `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, body, annotation, kind, created_at)
+       VALUES ($1, $2, $3, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tour_steps WHERE tour_id = $3), $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
-      [randomUUID(), userId, tourId, step.filePath, step.startLine, step.endLine, step.body, step.annotation, new Date().toISOString()],
+      [
+        randomUUID(),
+        userId,
+        tourId,
+        step.filePath,
+        step.startLine,
+        step.endLine,
+        step.body,
+        step.annotation,
+        step.kind ?? 'stop',
+        new Date().toISOString(),
+      ],
     );
     return rowToStep(row!);
   }

@@ -12,11 +12,12 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     queryClient.invalidateQueries({ queryKey: ['threads', sessionId] });
   }, [queryClient, sessionId]);
 
-  const addThread = useCallback((filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, anchorContent?: string, ask?: boolean) => {
+  /** Settles once the thread is saved, for a caller that acts only after that. */
+  const addThread = useCallback((filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, anchorContent?: string, ask?: boolean): Promise<void> => {
     if (!enabled || !sessionId) {
-      return;
+      return Promise.resolve();
     }
-    api.createThread({
+    return api.createThread({
       sessionId, filePath, side, startLine, endLine, body, author, anchorContent, ...(ask ? { ask } : {}),
     }).then(() => {
       invalidateThreads();

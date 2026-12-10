@@ -98,12 +98,14 @@ describe('isolation', () => {
     await reviews.deleteTour(bob, tour.id);
     await reviews.startReview(bob, session.id, 'not mine');
     await reviews.moveOpenWork(bob, [session.id], session.id);
+    await reviews.setFileGroups(bob, session.id, [{ title: 'Not mine', files: ['a.ts'] }]);
 
     const after = (await reviews.getThread(alice, t.id))!;
     expect(after.status).toBe('open');
     expect(after.comments[0].body).toBe('Finding');
     expect((await reviews.getTour(alice, tour.id))?.status).toBe('building');
     expect((await reviews.getSession(alice, session.id))?.review.state).toBe('none');
+    expect((await reviews.getSession(alice, session.id))?.fileGroups).toBeNull();
   });
 });
 
@@ -203,5 +205,47 @@ describe('tours', () => {
     expect(listed.steps.map(s => [s.sortOrder, s.filePath])).toEqual([[1, 'b.ts'], [2, 'a.ts']]);
     await reviews.deleteTour(alice, tour.id);
     expect(await reviews.toursForSession(alice, session.id)).toEqual([]);
+  });
+
+  it('keeps each step\'s kind, a stop when none is given', async () => {
+    const tour = await reviews.createTour(alice, session.id, 'Walkthrough', '');
+    const decision = await reviews.addTourStep(alice, tour.id, {
+      filePath: 'a.ts', startLine: 1, endLine: 2, body: 'What it means', annotation: 'Retries stop at three', kind: 'decision',
+    });
+    await reviews.addTourStep(alice, tour.id, { filePath: 'a.ts', startLine: 4, endLine: 4, body: 'x', annotation: 'y', kind: 'interface' });
+    await reviews.addTourStep(alice, tour.id, { filePath: 'b.ts', startLine: 1, endLine: 1, body: 'read', annotation: '' });
+    expect(decision.kind).toBe('decision');
+    const [listed] = await reviews.toursForSession(alice, session.id);
+    expect(listed.steps.map(step => step.kind)).toEqual(['decision', 'interface', 'stop']);
+  });
+});
+
+describe('file groups', () => {
+  it('are none until set, and are replaced and cleared as a whole', async () => {
+    expect(session.fileGroups).toBeNull();
+    await reviews.setFileGroups(alice, session.id, [{ title: 'Core', files: ['a.ts', 'b.ts'] }]);
+    expect((await reviews.getSession(alice, session.id))?.fileGroups).toEqual([{ title: 'Core', files: ['a.ts', 'b.ts'] }]);
+    await reviews.setFileGroups(alice, session.id, [{ title: 'Tests', files: ['a.test.ts'] }]);
+    expect((await reviews.getSession(alice, session.id))?.fileGroups).toEqual([{ title: 'Tests', files: ['a.test.ts'] }]);
+    await reviews.setFileGroups(alice, session.id, null);
+    expect((await reviews.getSession(alice, session.id))?.fileGroups).toBeNull();
+  });
+
+  it('come along with moved work unless the destination has its own', async () => {
+    const newer = (await reviews.findOrCreateSession({
+      userId: alice, owner: 'acme', repo: 'widgets', kind: 'shas', prNumber: null, prMeta: null,
+      baseSha: 'a'.repeat(40), headSha: 'c'.repeat(40),
+    })).session;
+    const newest = (await reviews.findOrCreateSession({
+      userId: alice, owner: 'acme', repo: 'widgets', kind: 'shas', prNumber: null, prMeta: null,
+      baseSha: 'a'.repeat(40), headSha: 'd'.repeat(40),
+    })).session;
+    await reviews.setFileGroups(alice, session.id, [{ title: 'Old', files: ['a.ts'] }]);
+    await reviews.moveOpenWork(alice, [session.id], newer.id);
+    expect((await reviews.getSession(alice, newer.id))?.fileGroups).toEqual([{ title: 'Old', files: ['a.ts'] }]);
+
+    await reviews.setFileGroups(alice, newest.id, [{ title: 'Own', files: ['b.ts'] }]);
+    await reviews.moveOpenWork(alice, [newer.id], newest.id);
+    expect((await reviews.getSession(alice, newest.id))?.fileGroups).toEqual([{ title: 'Own', files: ['b.ts'] }]);
   });
 });

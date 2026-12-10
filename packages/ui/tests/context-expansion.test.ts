@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { DiffHunk } from '@diffity/parser';
-import { computeGaps, createContextLines, getExpandRange, type ExpandableGap, gapForLine, canAutoExpand, AUTO_EXPAND_GAP_LIMIT } from '../src/lib/context-expansion';
+import type { DiffHunk, DiffLine } from '@diffity/parser';
+import { computeGaps, createContextLines, getExpandRange, type ExpandableGap, gapForLine, canAutoExpand, AUTO_EXPAND_GAP_LIMIT, excerptLines } from '../src/lib/context-expansion';
 
 function makeHunk(oldStart: number, oldCount: number, newStart: number, newCount: number): DiffHunk {
   return {
@@ -311,5 +311,73 @@ describe('canAutoExpand', () => {
 
   it('leaves a large gap alone', () => {
     expect(canAutoExpand(gap(AUTO_EXPAND_GAP_LIMIT + 1))).toBe(false);
+  });
+});
+
+describe('excerptLines', () => {
+  const line = (type: DiffLine['type'], content: string, oldLineNumber: number | null, newLineNumber: number | null): DiffLine =>
+    ({ type, content, oldLineNumber, newLineNumber });
+
+  // Base has 30 lines; the hunk replaces line 10 and inserts one line after it.
+  const hunk: DiffHunk = {
+    header: '@@ -8,5 +8,6 @@',
+    oldStart: 8,
+    oldCount: 5,
+    newStart: 8,
+    newCount: 6,
+    lines: [
+      line('context', 'l8', 8, 8),
+      line('context', 'l9', 9, 9),
+      line('delete', 'l10', 10, null),
+      line('add', 'l10 changed', null, 10),
+      line('add', 'inserted', null, 11),
+      line('context', 'l11', 11, 12),
+      line('context', 'l12', 12, 13),
+    ],
+  };
+  const base = Array.from({ length: 30 }, (_, i) => `l${i + 1}`);
+  const show = (lines: DiffLine[]) => lines.map(entry => `${entry.type[0]}${entry.oldLineNumber ?? '-'}/${entry.newLineNumber ?? '-'}`);
+
+  it('takes the range and its context from the hunk, keeping the deletion where it falls', () => {
+    const { lines, needsFile } = excerptLines([hunk], 'new', 10, 11, 1, 1, null, 30);
+    expect(needsFile).toBe(false);
+    expect(show(lines)).toEqual(['c9/9', 'd10/-', 'a-/10', 'a-/11', 'c11/12']);
+  });
+
+  it('asks for the file when the context reaches past the hunk, and fills it from the base once given', () => {
+    expect(excerptLines([hunk], 'new', 10, 10, 3, 4, null, 30).needsFile).toBe(true);
+
+    const { lines, needsFile } = excerptLines([hunk], 'new', 10, 10, 3, 4, base, 30);
+    expect(needsFile).toBe(false);
+    expect(show(lines)).toEqual(['c7/7', 'c8/8', 'c9/9', 'd10/-', 'a-/10', 'a-/11', 'c11/12', 'c12/13', 'c13/14']);
+    expect(lines.at(-1)?.content).toBe('l13');
+  });
+
+  it('shows unchanged lines away from any hunk from the base, at their new numbers', () => {
+    const { lines } = excerptLines([hunk], 'new', 20, 20, 1, 1, base, 30);
+    expect(show(lines)).toEqual(['c18/19', 'c19/20', 'c20/21']);
+    expect(lines.map(entry => entry.content)).toEqual(['l18', 'l19', 'l20']);
+  });
+
+  it('stops at the file’s ends', () => {
+    expect(show(excerptLines([hunk], 'new', 1, 1, 3, 1, base, 30).lines)).toEqual(['c1/1', 'c2/2']);
+    expect(show(excerptLines([hunk], 'new', 31, 31, 0, 5, base, 30).lines)).toEqual(['c30/31']);
+  });
+
+  it('reads the old side by old numbers, keeping the additions where they fall', () => {
+    expect(show(excerptLines([hunk], 'old', 10, 10, 0, 1, null, 30).lines)).toEqual(['d10/-', 'a-/10', 'a-/11', 'c11/12']);
+  });
+
+  it('needs the file for a file the diff does not change, and then reads it as it is', () => {
+    expect(excerptLines([], 'new', 5, 5, 1, 1, null, null)).toEqual({ lines: [], needsFile: true });
+    expect(show(excerptLines([], 'new', 5, 5, 1, 1, base, null).lines)).toEqual(['c4/4', 'c5/5', 'c6/6']);
+  });
+
+  it('needs nothing more for an added file', () => {
+    const added: DiffHunk = {
+      header: '@@ -0,0 +1,2 @@', oldStart: 0, oldCount: 0, newStart: 1, newCount: 2,
+      lines: [line('add', 'a', null, 1), line('add', 'b', null, 2)],
+    };
+    expect(excerptLines([added], 'new', 1, 1, 3, 10, null, null)).toEqual({ lines: added.lines, needsFile: false });
   });
 });

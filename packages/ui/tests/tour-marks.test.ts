@@ -13,6 +13,7 @@ function step(filePath: string, sortOrder: number, startLine: number, endLine: n
     endLine,
     body: `read ${filePath}`,
     annotation,
+    kind: 'stop',
     createdAt: '2026-08-21T10:00:00.000Z',
   };
 }
