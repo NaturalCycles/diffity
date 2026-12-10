@@ -115,12 +115,20 @@ export function FlowPage(props: FlowPageProps) {
     });
   }, [current, formOpen, edit, saveDraft, flow]);
 
-  const notAProblem = useCallback(() => {
-    if (current?.finding?.origin !== 'local' || formOpen) {
+  const notAProblem = useCallback(async () => {
+    if (current?.finding?.origin !== 'local' || formOpen || saving.current) {
       return;
     }
+    saving.current = true;
+    try {
+      await commentActions.dismissThread(current.finding.thread.id);
+    } catch (err) {
+      toast.error('Could not dismiss the finding', { description: err instanceof Error ? err.message : 'Unknown error' });
+      return;
+    } finally {
+      saving.current = false;
+    }
     setDraft(null);
-    commentActions.dismissThread(current.finding.thread.id);
     flow.decide();
   }, [current, formOpen, commentActions, flow]);
 

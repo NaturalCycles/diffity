@@ -208,7 +208,20 @@ describe('the findings', () => {
     expect(requests.find(request => request.method === 'PATCH')).toEqual({
       method: 'PATCH', path: '/api/threads/major/status', body: { status: 'dismissed' },
     });
-    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    expect(await screen.findByText('Finding 2 of 2')).toBeTruthy();
+  });
+
+  it('stays on a finding whose dismissal failed', async () => {
+    const user = userEvent.setup({ delay: null });
+    answer = (method, path) => (method === 'PATCH' && path === '/api/threads/major/status' ? failure() : undefined);
+    mount({ threads });
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }));
+
+    expect(await screen.findByText('Could not dismiss the finding')).toBeTruthy();
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    expect(rail().queryByText(/decided/)).toBeNull();
   });
 
   it('answers the keys: j moves on without deciding, k keeps, p goes back', async () => {

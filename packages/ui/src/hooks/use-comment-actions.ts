@@ -58,9 +58,10 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     });
   }, [enabled, invalidateThreads]);
 
-  const dismissThread = useCallback((threadId: string) => {
+  /** Settles once the thread is dismissed and the threads show it. */
+  const dismissThread = useCallback((threadId: string): Promise<void> => {
     if (!enabled) {
-      return;
+      return Promise.resolve();
     }
     const threads = queryClient.getQueryData<CommentThread[]>(['threads', sessionId]);
     const notice = localResolveNotice(
@@ -68,11 +69,12 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
       'dismissed',
     );
 
-    api.updateThreadStatus(threadId, 'dismissed').then(() => {
-      invalidateThreads();
+    return api.updateThreadStatus(threadId, 'dismissed').then(() => {
+      const refetched = invalidateThreads();
       if (notice) {
         toast.info(notice);
       }
+      return refetched;
     });
   }, [enabled, invalidateThreads, queryClient, sessionId]);
 
