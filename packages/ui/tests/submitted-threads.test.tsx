@@ -42,7 +42,7 @@ function renderDialog(threads: CommentThread[]) {
 function submitButton(): HTMLButtonElement {
   return screen
     .getAllByRole('button')
-    .find(b => /^submit/i.test((b.textContent ?? '').trim())) as HTMLButtonElement;
+    .find(b => b.getAttribute('aria-pressed') === null && /^(post|approve|request changes)/i.test((b.textContent ?? '').trim())) as HTMLButtonElement;
 }
 
 afterEach(cleanup);

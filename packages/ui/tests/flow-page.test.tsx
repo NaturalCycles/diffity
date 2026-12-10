@@ -16,8 +16,11 @@ vi.mock('../src/hooks/use-highlighter', () => ({
 
 import { FlowPage } from '../src/components/flow/flow-page';
 import { useCommentActions } from '../src/hooks/use-comment-actions';
+import { useFlowReview } from '../src/hooks/use-flow-review';
+import type { ReviewMode } from '../src/lib/review-mode';
 import { AgentReachableContext } from '../src/lib/agent-listening';
 import { saveDecided } from '../src/lib/flow-progress';
+import { hasReviewDraft, saveReviewDraft } from '../src/lib/session-head';
 
 const RAW_DIFF = `diff --git a/src/core.ts b/src/core.ts
 index 1111111..2222222 100644
@@ -137,11 +140,26 @@ interface HarnessProps {
   detailsLoading?: boolean;
   /** Whether an agent can be asked; by default one can. */
   agentReachable?: boolean;
+  /** The page's mode at mount, null while it is not known yet; the flow by default. */
+  mode?: ReviewMode | null;
+  /** The page is moving to the pull request's current head. */
+  leaving?: boolean;
 }
 
+let setPageMode: (mode: ReviewMode | null) => void = () => {};
+
+/** The flow as the page shows it: the review held above it, and the flow shown only in its mode. */
 function Harness(props: HarnessProps) {
   const commentActions = useCommentActions('s1', true);
   const github = props.github ?? !!props.details;
+  const [mode, setMode] = useState<ReviewMode | null>(props.mode === undefined ? 'flow' : props.mode);
+  setPageMode = setMode;
+  const flowReview = useFlowReview({
+    details: props.details ?? null, threads: props.threads, sessionId: 's1', reviewInProgress: false, mode, onPosted: vi.fn(),
+  });
+  if (mode !== 'flow') {
+    return null;
+  }
   return (
     <AgentReachableContext.Provider value={props.agentReachable ?? true}>
     <FlowPage
@@ -155,9 +173,10 @@ function Harness(props: HarnessProps) {
       theme="light"
       commentActions={commentActions}
       reviewInProgress={false}
+      leaving={props.leaving ?? false}
       pullNote={null}
       onOpenInDiff={vi.fn()}
-      onGitHubPulled={vi.fn()}
+      flowReview={flowReview}
     />
     </AgentReachableContext.Provider>
   );
@@ -763,17 +782,20 @@ describe('threads already on the pull request', () => {
     ]);
     expect(screen.queryByText(/on GitHub|already posted|Copilot says/)).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
-    expect(screen.getByText(/You choose Comment, Approve or Request changes in the next step\./)).toBeTruthy();
+    expect(screen.queryByText(/in the next step/)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '3 comments already on the pull request' }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Already on the pull request');
   });
 
-  it('keeps posting open with nothing new to post, as for an approval', () => {
+  it('keeps posting open with nothing new to post, as for an approval', async () => {
+    const user = userEvent.setup({ delay: null });
     mount({ threads: [copilot], details }, '/diff?mode=flow&at=post');
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No new comments for the PR');
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post to GitHub' }).disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post summary' }).disabled).toBe(true);
+    await user.click(within(screen.getByRole('group', { name: 'Review type' })).getByRole('button', { name: 'Approve' }));
+    expect(screen.getAllByRole<HTMLButtonElement>('button', { name: 'Approve' })[1].disabled).toBe(false);
     expect(screen.queryByRole('list', { name: 'Findings' })).toBeNull();
     expect(screen.getByRole('button', { name: '1 comment already on the pull request' })).toBeTruthy();
   });
@@ -840,5 +862,236 @@ describe('threads already on the pull request', () => {
     expect(listed.getByText('by Copilot')).toBeTruthy();
     expect(listed.getByText('by reviewer')).toBeTruthy();
     expect(groups.queryByText('Fixed in the next commit.')).toBeNull();
+  });
+});
+
+describe('posting from the last screen', () => {
+  const details: GitHubDetails = {
+    prNumber: 7, prTitle: 'Make run return more', prUrl: 'https://github.com/acme/widgets/pull/7', prCreatedAt: '2026-12-01T00:00:00Z',
+    headSha: 'abc1234567', commentCount: 0, prAuthor: 'octo-author', viewerDidAuthor: false, prBody: '', reviews: [],
+  };
+  const MOVED = 'def7654321';
+
+  function posted(): Promise<Response> {
+    return Promise.resolve(Response.json({
+      submitted: 2, submittedThreadIds: [], commentIds: [], skipped: 0, failed: 0, errors: [], commitSha: details.headSha,
+    }));
+  }
+
+  function movedOn(): Promise<Response> {
+    return Promise.resolve(Response.json(
+      { error: 'The pull request has moved on', code: 'moved_on', headSha: MOVED, sessionHeadSha: details.headSha },
+      { status: 409 },
+    ));
+  }
+
+  /** The reviews sent to the pull request, in order. */
+  function sent(): { event: string; body: string; comments: { threadId: string }[]; allowOutdated?: boolean }[] {
+    return requests
+      .filter(request => request.method === 'POST' && request.path === '/api/github/create-review')
+      .map(request => request.body as ReturnType<typeof sent>[number]);
+  }
+
+  function reviewType() {
+    return within(screen.getByRole('group', { name: 'Review type' }));
+  }
+
+  beforeEach(() => {
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? posted() : undefined);
+  });
+
+  afterEach(() => sessionStorage.clear());
+
+  it('approves with the chosen comments in place, and stays on the screen', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    expect(reviewType().getByRole('button', { name: 'Comment' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(reviewType().getByRole('button', { name: 'Approve' }));
+    expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Approve with 2 comments' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({ event: 'APPROVE', body: '' });
+    expect(sent()[0].comments.map(comment => comment.threadId).sort()).toEqual(['major', 'minor']);
+    expect(await screen.findByText('Submitted 2 comments as one review')).toBeTruthy();
+    expect(current()).toBe('Post');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('leaves out a comment the reader unchecks', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+    await user.click(screen.getByRole('button', { name: 'Post 1 comment' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].comments.map(comment => comment.threadId)).toEqual(['major']);
+  });
+
+  it('sends a summary only once asked for, and the flow keys stay out of it', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' });
+    await user.type(box, 'Fine. kjxp');
+    expect(box.value).toBe('Fine. kjxp');
+    expect(current()).toBe('Post');
+
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({ event: 'COMMENT', body: 'Fine. kjxp' });
+  });
+
+  it('asks first when the pull request moved on, and posts to the reviewed commit when told to', async () => {
+    let refuse = true;
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? (refuse ? movedOn() : posted()) : undefined);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+    const confirm = await screen.findByTestId('moved-on-confirm');
+    expect(within(confirm).getByRole('button', { name: `Update to ${MOVED.slice(0, 7)}` })).toBeTruthy();
+    expect(sent()[0].allowOutdated).toBeUndefined();
+
+    refuse = false;
+    await user.click(within(confirm).getByRole('button', { name: `Post to ${details.headSha.slice(0, 7)} anyway` }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ event: 'COMMENT', allowOutdated: true });
+    await waitFor(() => expect(screen.queryByTestId('moved-on-confirm')).toBeNull());
+  });
+
+  it('reads as nothing new once the posted findings are on the pull request', async () => {
+    const user = userEvent.setup({ delay: null });
+    mountChanging(threads, '/diff?mode=flow&at=post', { details });
+
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    act(() => setShownThreads(threads.map(thread => ({ ...thread, submittedAt: '2026-12-10T00:00:00Z' }))));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No new comments for the PR');
+    expect(current()).toBe('Post');
+  });
+
+  it('neither counts nor sends a chosen comment that reached the pull request meanwhile', async () => {
+    const user = userEvent.setup({ delay: null });
+    mountChanging(threads, '/diff?mode=flow&at=post', { details });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
+
+    act(() => setShownThreads(threads.map(thread => (thread.id === 'minor' ? { ...thread, submittedAt: '2026-12-10T00:00:00Z' } : thread))));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+    await user.click(screen.getByRole('button', { name: 'Post 1 comment' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].comments.map(comment => comment.threadId)).toEqual(['major']);
+  });
+
+  it('keeps the review type, the unchecked comments and the summary while the reader looks elsewhere', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(reviewType().getByRole('button', { name: 'Request changes' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }));
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Needs a second look.');
+
+    const expectKept = () => {
+      expect(current()).toBe('Post');
+      expect(reviewType().getByRole('button', { name: 'Request changes' }).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Needs a second look.');
+      expect(screen.getByRole('button', { name: 'Request changes with 1 comment' })).toBeTruthy();
+    };
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(current()).not.toBe('Post');
+    await user.click(rail().getByRole('button', { name: 'Post' }));
+    expectKept();
+
+    await user.click(rail().getByRole('button', { name: 'Brief' }));
+    await user.click(rail().getByRole('button', { name: 'Post' }));
+    expectKept();
+  });
+
+  it('sends nothing while the page is moving to a newer head', () => {
+    mount({ threads, details, leaving: true }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post 2 comments' }).disabled).toBe(true);
+  });
+
+  it('takes up a draft from an update to a newer head on its post screen', () => {
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    mount({ threads, details }, '/diff?mode=flow');
+
+    expect(current()).toBe('Post');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(hasReviewDraft('s1')).toBe(false);
+    expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Carried over.');
+  });
+
+  it('keeps the review across a switch to the diff and back, without going to Post by itself', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(reviewType().getByRole('button', { name: 'Approve' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }));
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Good to go.');
+    await user.click(rail().getByRole('button', { name: 'Brief' }));
+
+    act(() => setPageMode('diff'));
+    expect(screen.queryByTestId('review-flow')).toBeNull();
+    act(() => setPageMode('flow'));
+    expect(current()).toBe('Brief');
+
+    await user.click(rail().getByRole('button', { name: 'Post' }));
+    expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Good to go.');
+  });
+
+  it('shows a taken-up draft on Post once, not again after a switch to the diff and back', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveReviewDraft('s1', { summary: null, event: 'REQUEST_CHANGES', deselected: [] });
+    mount({ threads, details }, '/diff?mode=flow');
+    expect(current()).toBe('Post');
+
+    await user.click(rail().getByRole('button', { name: 'Brief' }));
+    act(() => setPageMode('diff'));
+    act(() => setPageMode('flow'));
+    expect(current()).toBe('Brief');
+  });
+
+  it('takes up a draft once the page settles on the flow, and leaves it to the dialog in the diff', () => {
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    mount({ threads, details, mode: 'diff' }, '/diff?mode=flow');
+    act(() => setPageMode('flow'));
+    expect(current()).not.toBe('Post');
+    expect(hasReviewDraft('s1')).toBe(true);
+    cleanup();
+
+    mount({ threads, details, mode: null }, '/diff?mode=flow');
+    expect(hasReviewDraft('s1')).toBe(true);
+    act(() => setPageMode('flow'));
+    expect(hasReviewDraft('s1')).toBe(false);
+    expect(current()).toBe('Post');
+    expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Carried over.');
+  });
+
+  it('says why it cannot post without a pull request', () => {
+    mount({ threads }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post 2 comments' }).disabled).toBe(true);
+    expect(screen.getByText('Posting needs a pull request session.')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Review type' })).toBeNull();
   });
 });

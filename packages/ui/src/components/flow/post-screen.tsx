@@ -1,12 +1,19 @@
+import { useMemo } from 'react';
+import type { CommentThread } from '../comments/types';
+import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
+import type { GitHubDetails } from '../../lib/api';
 import type { Finding } from '../../lib/findings';
 import type { FlowCounts } from '../../lib/flow-items';
 import { cn } from '../../lib/cn';
+import { findingOf } from '../../lib/review-submission';
+import type { ReviewSubmission } from '../../hooks/use-review-submission';
+import { ReviewEventButtons } from '../layout/review-event-buttons';
 import { OnPrLink } from './brief';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
 
 interface PostScreenProps {
-  /** The findings this post sends: the ones not on the pull request yet. */
+  /** The flow's findings not on the pull request yet, which give the rows their severity, title and order. */
   toPost: Finding[];
   dismissed: Finding[];
   /** How many threads are already on the pull request, read on their own screen. */
@@ -15,13 +22,32 @@ interface PostScreenProps {
   /** What the reader decided on in each part of the flow. */
   decided: Pick<FlowCounts, 'findings' | 'decisions' | 'interfaces'>;
   /** Null when the session has no pull request to post to. */
-  onPost: (() => void) | null;
+  details: GitHubDetails | null;
+  reviewInProgress: boolean;
+  /** The page is moving to the pull request's current head, so nothing is sent from here meanwhile. */
+  leaving: boolean;
+  /** The review being put together, offered only the threads not on the pull request yet. */
+  review: ReviewSubmission;
   onBack: () => void;
 }
 
+/** A comment the review can send: a flow finding, or another open thread with a review comment. */
+interface PostRow {
+  thread: CommentThread;
+  finding: Finding | null;
+}
+
+/** The flow's last screen, where the review is put together and posted to the pull request. */
 export function PostScreen(props: PostScreenProps) {
-  const { toPost, dismissed, onPr, onOpenOnPr, decided, onPost, onBack } = props;
-  const ready = toPost.length;
+  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, onBack } = props;
+  const { submittable, chosen, movedTo, submitting, updating } = review;
+  const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
+  const ready = chosen.length;
+  const reason = !details
+    ? 'Posting needs a pull request session.'
+    : reviewInProgress
+      ? 'A review is still in progress. Post once it finishes.'
+      : null;
 
   return (
     <div className="flex flex-col gap-7">
@@ -32,49 +58,170 @@ export function PostScreen(props: PostScreenProps) {
         </h1>
         <p className="text-text-secondary">
           You went through {plural(decided.findings, 'finding')}, {plural(decided.decisions, 'decision')} and{' '}
-          {plural(decided.interfaces, 'interface change')}. You choose Comment, Approve or Request changes in the next step.
+          {plural(decided.interfaces, 'interface change')}.
         </p>
       </section>
 
-      {(toPost.length + dismissed.length > 0 || onPr > 0) && (
+      {(rows.length + dismissed.length > 0 || onPr > 0) && (
         <div className="flex flex-col gap-3">
-          {toPost.length + dismissed.length > 0 && (
+          {rows.length + dismissed.length > 0 && (
             <ul className="border border-border rounded-lg bg-bg-secondary overflow-hidden divide-y divide-border" aria-label="Findings">
-              {[...toPost, ...dismissed].map(finding => (
-                <FindingRow key={finding.thread.id} finding={finding} muted={finding.thread.status === 'dismissed'} />
+              {rows.map(row => (
+                <PostRowItem
+                  key={row.thread.id}
+                  row={row}
+                  checked={review.isChosen(row.thread.id)}
+                  onToggle={() => review.toggle(row.thread.id)}
+                />
               ))}
+              {dismissed.map(finding => <DismissedRow key={finding.thread.id} finding={finding} />)}
             </ul>
           )}
           {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
         </div>
       )}
 
+      {details && (
+        <div className="flex flex-col gap-3">
+          <ReviewEventButtons
+            value={review.event}
+            onChange={review.setEvent}
+            ownPullRequest={details.viewerDidAuthor}
+            buttonClassName="min-h-9 px-3 text-sm"
+          />
+          {review.summaryOpen ? (
+            <textarea
+              aria-label="Summary"
+              className="w-full h-24 px-3 py-2 border border-border rounded-lg bg-bg text-sm text-text outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 resize-y placeholder:text-text-muted"
+              placeholder="What the reviewer should take away, beyond the comments on the lines. Markdown."
+              value={review.summary}
+              onChange={e => review.setSummary(e.target.value)}
+              autoFocus
+            />
+          ) : (
+            <button
+              type="button"
+              className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer"
+              onClick={review.openSummary}
+            >
+              Write a summary
+            </button>
+          )}
+        </div>
+      )}
+
+      {details && movedTo && (
+        <div
+          role="alertdialog"
+          aria-label="The pull request has moved on"
+          data-testid="moved-on-confirm"
+          className="flex flex-col gap-3 px-4 py-3 rounded-lg border border-accent/40 bg-accent/10 text-sm text-text"
+        >
+          <p>
+            The pull request has moved on to <code>{movedTo.slice(0, 7)}</code> since{' '}
+            <code>{details.headSha.slice(0, 7)}</code>, the commit you reviewed. Update to see the new code; open
+            findings and this draft come along. Or post to the reviewed commit, where GitHub marks lines changed
+            since as outdated.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <FlowButton onClick={() => void review.submit(true)} disabled={submitting || updating || leaving || !review.canSubmit}>
+              Post to {details.headSha.slice(0, 7)} anyway
+            </FlowButton>
+            <FlowButton onClick={() => void review.update()} disabled={submitting || updating || leaving}>
+              Update to {movedTo.slice(0, 7)}
+            </FlowButton>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
-        <FlowButton variant="primary" onClick={onPost ?? undefined} disabled={!onPost}>
-          {ready === 0 ? 'Post to GitHub' : `Post ${plural(ready, 'comment')} to GitHub`}
+        <FlowButton
+          variant="primary"
+          onClick={() => void review.submit()}
+          disabled={submitting || leaving || !!movedTo || !review.canSubmit}
+        >
+          {review.submitLabel}
         </FlowButton>
         <FlowButton onClick={onBack}>Back</FlowButton>
-        {!onPost && <span className="text-xs text-text-secondary">Posting needs a pull request session.</span>}
+        {reason && <span className="text-xs text-text-secondary">{reason}</span>}
       </div>
     </div>
   );
 }
 
-function FindingRow(props: { finding: Finding; muted: boolean }) {
-  const { finding, muted } = props;
-  const { thread } = finding;
-  const lines = thread.startLine === thread.endLine ? `${thread.startLine}` : `${thread.startLine}-${thread.endLine}`;
+/** The threads the review can send: the flow's findings in the flow's order, then any other such thread. */
+function postRows(submittable: CommentThread[], toPost: Finding[]): PostRow[] {
+  const offered = new Map(submittable.map(thread => [thread.id, thread]));
+  const rows: PostRow[] = [];
+  for (const finding of toPost) {
+    const thread = offered.get(finding.thread.id);
+    if (thread) {
+      rows.push({ thread, finding });
+      offered.delete(thread.id);
+    }
+  }
+  for (const thread of offered.values()) {
+    rows.push({ thread, finding: null });
+  }
+  return rows;
+}
+
+function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => void }) {
+  const { row, checked, onToggle } = props;
+  const { thread, finding } = row;
+  const place = placeOf(thread);
 
   return (
-    <li className={cn('flex flex-col gap-1.5 px-5 py-4 min-w-0', muted && 'text-text-muted')}>
-      <span className="flex flex-wrap items-center gap-2">
-        <SeverityChip severity={finding.severity} rank={finding.rank} className={muted ? 'opacity-60' : undefined} />
-        <span className="font-mono text-xs text-text-secondary break-all">{thread.filePath}:{lines}</span>
-        {muted && <span className="text-xs">marked not a problem</span>}
-      </span>
-      <span className={cn('text-sm break-words', !muted && 'text-text')}>{finding.title}</span>
+    <li className={cn('px-5 py-4 min-w-0', !checked && 'text-text-muted')}>
+      <label className="flex items-start gap-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onToggle}
+          className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0"
+          aria-label={`Include ${place}`}
+        />
+        <span className="flex flex-col gap-1.5 min-w-0">
+          <span className="flex flex-wrap items-center gap-2">
+            {finding && (
+              <SeverityChip severity={finding.severity} rank={finding.rank} className={checked ? undefined : 'opacity-60'} />
+            )}
+            <span className="font-mono text-xs text-text-secondary break-all">{place}</span>
+          </span>
+          <span className={cn('text-sm break-words', checked && 'text-text')}>
+            {finding ? finding.title : firstLine(findingOf(thread) ?? '')}
+          </span>
+        </span>
+      </label>
     </li>
   );
+}
+
+function DismissedRow(props: { finding: Finding }) {
+  const { finding } = props;
+
+  return (
+    <li className="flex flex-col gap-1.5 px-5 py-4 min-w-0 text-text-muted">
+      <span className="flex flex-wrap items-center gap-2">
+        <SeverityChip severity={finding.severity} rank={finding.rank} className="opacity-60" />
+        <span className="font-mono text-xs text-text-secondary break-all">{placeOf(finding.thread)}</span>
+        <span className="text-xs">marked not a problem</span>
+      </span>
+      <span className="text-sm break-words">{finding.title}</span>
+    </li>
+  );
+}
+
+function placeOf(thread: CommentThread): string {
+  if (thread.filePath === GENERAL_THREAD_FILE_PATH) {
+    return 'General';
+  }
+  const lines = thread.startLine === thread.endLine ? `${thread.startLine}` : `${thread.startLine}-${thread.endLine}`;
+  return `${thread.filePath}:${lines}`;
+}
+
+function firstLine(text: string): string {
+  return text.trim().split('\n')[0] ?? '';
 }
 
 function plural(count: number, noun: string): string {

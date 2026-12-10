@@ -42,7 +42,7 @@ function renderDialog(reviewInProgress: boolean, threads = [thread('t1')]) {
 function submitButton(): HTMLButtonElement {
   const found = screen
     .getAllByRole('button')
-    .find(button => /^submit/i.test((button.textContent ?? '').trim()));
+    .find(button => button.getAttribute('aria-pressed') === null && /^(post|approve|request changes)/i.test((button.textContent ?? '').trim()));
   if (!found) {
     throw new Error('submit button not found');
   }

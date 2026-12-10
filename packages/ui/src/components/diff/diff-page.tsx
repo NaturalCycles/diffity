@@ -13,6 +13,7 @@ import { useHideWhitespace } from '../../hooks/use-hide-whitespace';
 import { useAnswerAlerts } from '../../hooks/use-answer-alerts';
 import { useTabBadge } from '../../hooks/use-tab-badge';
 import { useFollowHead } from '../../hooks/use-follow-head';
+import { useFlowReview } from '../../hooks/use-flow-review';
 import { useReviewMode, useReviewWaiting, type DiffTarget } from '../../hooks/use-flow';
 import { useAutoPull } from '../../hooks/use-auto-pull';
 import { FlowPage } from '../flow/flow-page';
@@ -122,7 +123,6 @@ export function DiffPage() {
   useEffect(() => () => {
     document.title = PLAIN_TITLE;
   }, []);
-  const head = useFollowHead(sessionId, info?.movedOn, isReviewPending(info?.review?.state));
 
   const commentCountsByFile = useMemo(() => buildThreadCountsByFile(threads), [threads]);
 
@@ -445,6 +445,15 @@ export function DiffPage() {
   const waitingFor = useReviewWaiting({ mode: review.mode, review: info?.review, arrival });
   const refreshThreads = useCallback(() => queryClient.invalidateQueries({ queryKey: ['threads'] }), [queryClient]);
   const pullNote = useAutoPull(sessionId, !!info?.github && !!githubDetails, refreshThreads);
+  const flowReview = useFlowReview({
+    details: githubDetails,
+    threads,
+    sessionId,
+    reviewInProgress: info?.review?.state === 'reviewing',
+    mode: review.mode,
+    onPosted: refreshThreads,
+  });
+  const head = useFollowHead(sessionId, info?.movedOn, isReviewPending(info?.review?.state), flowReview.review);
 
   useKeyboard({
     onNextFile: () => navigateFile(1),
@@ -606,7 +615,7 @@ export function DiffPage() {
               diff={diff} info={info} sessionId={sessionId} threads={threads} tours={tours} githubDetails={githubDetails}
               githubDetailsLoading={githubDetailsLoading}
               theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
-              pullNote={pullNote} onOpenInDiff={review.openInDiff} onGitHubPulled={refreshThreads}
+              pullNote={pullNote} onOpenInDiff={review.openInDiff} flowReview={flowReview} leaving={head.updating}
             />
           )}
         </> : <>

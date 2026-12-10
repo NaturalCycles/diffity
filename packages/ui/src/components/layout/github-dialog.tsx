@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { toast } from 'sonner';
@@ -6,24 +6,12 @@ import { GitHubIcon } from '../icons/github-icon';
 import { UploadIcon } from '../icons/upload-icon';
 import { DownloadIcon } from '../icons/download-icon';
 import { XIcon } from '../icons/x-icon';
-import {
-  createReviewOnGitHub,
-  MovedOnError,
-  pullCommentsFromGitHub,
-  type GitHubDetails,
-  type ReviewEvent,
-} from '../../lib/api';
-import { advanceAndGo, saveReviewDraft, takeReviewDraft } from '../../lib/session-head';
+import { pullCommentsFromGitHub, type GitHubDetails } from '../../lib/api';
 import type { CommentThread } from '../comments/types';
-import {
-  canSubmitReview,
-  isSubmittable,
-  movedOnNote,
-  wasSubmitted,
-  summaryFromGeneralThreads,
-  threadToPayload,
-} from '../../lib/review-submission';
+import { wasSubmitted } from '../../lib/review-submission';
 import { pullOutcome } from '../../lib/pull-outcome';
+import { useReviewSubmission } from '../../hooks/use-review-submission';
+import { ReviewEventButtons } from './review-event-buttons';
 
 dayjs.extend(relativeTime);
 
@@ -37,48 +25,21 @@ interface GitHubDialogProps {
   onClose: () => void;
 }
 
-const EVENT_LABELS: Record<ReviewEvent, string> = {
-  COMMENT: 'Comment',
-  APPROVE: 'Approve',
-  REQUEST_CHANGES: 'Request changes',
-};
-
-function lineLabel(thread: CommentThread): string {
-  return thread.startLine === thread.endLine
-    ? `${thread.startLine}`
-    : `${thread.startLine}-${thread.endLine}`;
-}
-
 export function GitHubDialog(props: GitHubDialogProps) {
   const { details, threads, sessionId, reviewInProgress, onPulled, onClose } = props;
   const [commentCount, setCommentCount] = useState(details.commentCount);
-  const [submitting, setSubmitting] = useState(false);
   const [pulling, setPulling] = useState(false);
-  const [draft] = useState(() => (sessionId ? takeReviewDraft(sessionId) : null));
-  const [event, setEvent] = useState<ReviewEvent>(draft?.event ?? 'COMMENT');
-
-  const submittable = useMemo(() => threads.filter(isSubmittable), [threads]);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(draft?.deselected.map(id => `-${id}`)));
-  const [summary, setSummary] = useState(draft?.summary ?? '');
-  // A review needs no summary: each finding stands on its line. One is written only on request.
-  const [summaryOpen, setSummaryOpen] = useState(draft?.summary != null);
-  /** The pull request's head, when posting found it had moved on since this session's. */
-  const [movedTo, setMovedTo] = useState<string | null>(null);
-  const [updating, setUpdating] = useState(false);
-
-  // Everything open is selected by default, including threads arriving from the agent while
-  // the dialog is open; deselecting is the deliberate act.
-  useEffect(() => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      for (const thread of submittable) {
-        if (!prev.has(`-${thread.id}`) && !wasSubmitted(thread)) {
-          next.add(thread.id);
-        }
-      }
-      return next;
-    });
-  }, [submittable]);
+  const review = useReviewSubmission({
+    details,
+    threads,
+    sessionId,
+    reviewInProgress,
+    onSubmitted: result => {
+      setCommentCount(prev => prev + result.submitted);
+      onClose();
+    },
+  });
+  const { submittable, chosen, canSubmit, movedTo, submitting, updating } = review;
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -89,100 +50,6 @@ export function GitHubDialog(props: GitHubDialogProps) {
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
-
-  const chosen = submittable.filter(thread => selected.has(thread.id));
-  const canSubmit = canSubmitReview({
-    event,
-    comments: chosen.length,
-    summary,
-    reviewInProgress,
-  });
-
-  const toggle = (id: string) => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-        // Remembered so the default-select effect does not re-add it.
-        next.add(`-${id}`);
-      } else {
-        next.delete(`-${id}`);
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const toggleAll = () => {
-    if (chosen.length === submittable.length) {
-      setSelected(new Set(submittable.map(thread => `-${thread.id}`)));
-      return;
-    }
-    setSelected(new Set(submittable.map(thread => thread.id)));
-  };
-
-  const handleSubmit = async (allowOutdated = false) => {
-    if (!canSubmit) {
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const result = await createReviewOnGitHub({
-        event,
-        body: summary,
-        comments: chosen.map(threadToPayload),
-        ...(allowOutdated ? { allowOutdated } : {}),
-      });
-
-      if (result.failed > 0) {
-        toast.error(`Review not submitted — ${result.failed} comment${result.failed !== 1 ? 's' : ''} rejected`, {
-          description: result.errors.join('\n'),
-        });
-      } else {
-        const skipped = result.skipped > 0 ? ` (${result.skipped} already on the PR)` : '';
-        const moved = movedOnNote({ commitSha: result.commitSha, headSha: movedTo ?? details.headSha });
-        toast.success(
-          `Submitted ${result.submitted} comment${result.submitted !== 1 ? 's' : ''} as one review${skipped}`,
-          moved ? { description: moved } : undefined,
-        );
-        setCommentCount(prev => prev + result.submitted);
-        onClose();
-      }
-    } catch (err) {
-      if (err instanceof MovedOnError) {
-        setMovedTo(err.headSha);
-        return;
-      }
-      toast.error('Failed to submit review', {
-        description: err instanceof Error ? err.message : 'Unknown error',
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleUpdate = async () => {
-    if (!sessionId) {
-      return;
-    }
-    setUpdating(true);
-    try {
-      const left = await advanceAndGo(sessionId, next => saveReviewDraft(next, {
-        summary: summaryOpen ? summary : null,
-        event,
-        deselected: submittable.filter(thread => !selected.has(thread.id)).map(thread => thread.id),
-      }));
-      if (!left) {
-        setUpdating(false);
-        setMovedTo(null);
-      }
-    } catch (err) {
-      setUpdating(false);
-      toast.error('Could not update to the pull request’s current head', {
-        description: err instanceof Error ? err.message : 'Unknown error',
-      });
-    }
-  };
 
   const handlePull = async () => {
     if (!sessionId || commentCount === 0) {
@@ -242,13 +109,13 @@ export function GitHubDialog(props: GitHubDialogProps) {
               </span>
               <span className="text-[11px] text-text-muted">Markdown</span>
             </div>
-            {summaryOpen ? (
+            {review.summaryOpen ? (
               <textarea
                 aria-label="Summary"
                 className="w-full h-20 px-2.5 py-2 border border-border rounded-md bg-bg text-xs outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 resize-y placeholder:text-text-muted"
                 placeholder="What the reviewer should take away, beyond the comments on the lines."
-                value={summary}
-                onChange={e => setSummary(e.target.value)}
+                value={review.summary}
+                onChange={e => review.setSummary(e.target.value)}
                 autoFocus
               />
             ) : (
@@ -257,10 +124,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 <button
                   type="button"
                   className="px-2 py-1 rounded-md border border-border bg-bg text-text-secondary hover:bg-hover cursor-pointer"
-                  onClick={() => {
-                    setSummary(summaryFromGeneralThreads(threads));
-                    setSummaryOpen(true);
-                  }}
+                  onClick={review.openSummary}
                 >
                   Write a summary
                 </button>
@@ -276,7 +140,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
               {submittable.length > 0 && (
                 <button
                   className="text-[11px] text-accent hover:underline cursor-pointer"
-                  onClick={toggleAll}
+                  onClick={review.toggleAll}
                 >
                   {chosen.length === submittable.length ? 'Deselect all' : 'Select all'}
                 </button>
@@ -292,14 +156,14 @@ export function GitHubDialog(props: GitHubDialogProps) {
                   <li key={thread.id} className="flex gap-2 px-2.5 py-2">
                     <input
                       type="checkbox"
-                      checked={selected.has(thread.id)}
-                      onChange={() => toggle(thread.id)}
+                      checked={review.isChosen(thread.id)}
+                      onChange={() => review.toggle(thread.id)}
                       className="accent-accent cursor-pointer w-3 h-3 mt-0.5 shrink-0"
                       aria-label={`Include ${thread.filePath}:${lineLabel(thread)}`}
                     />
                     <button
                       className="min-w-0 flex-1 text-left cursor-pointer"
-                      onClick={() => toggle(thread.id)}
+                      onClick={() => review.toggle(thread.id)}
                     >
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-[11px] font-medium text-text truncate">
@@ -352,7 +216,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
               <div className="flex items-center gap-2 justify-end">
                 <button
                   type="button"
-                  onClick={() => void handleSubmit(true)}
+                  onClick={() => void review.submit(true)}
                   disabled={submitting || updating || !canSubmit}
                   className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-bg hover:bg-hover text-text-secondary cursor-pointer disabled:opacity-50"
                 >
@@ -360,7 +224,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleUpdate()}
+                  onClick={() => void review.update()}
                   disabled={submitting || updating || !sessionId}
                   className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover cursor-pointer disabled:opacity-50"
                 >
@@ -370,29 +234,14 @@ export function GitHubDialog(props: GitHubDialogProps) {
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1 flex-1">
-                {(Object.keys(EVENT_LABELS) as ReviewEvent[]).map(value => {
-                  const blocked = value !== 'COMMENT' && details.viewerDidAuthor;
-                  return (
-                    <button
-                      key={value}
-                      className={`px-2 py-1 text-[11px] rounded-md border cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
-                        event === value
-                          ? 'border-accent bg-accent/10 text-accent'
-                          : 'border-border bg-bg hover:bg-hover text-text-secondary'
-                      }`}
-                      onClick={() => setEvent(value)}
-                      disabled={blocked}
-                      title={blocked ? 'GitHub does not allow this on your own pull request' : undefined}
-                      aria-pressed={event === value}
-                    >
-                      {EVENT_LABELS[value]}
-                    </button>
-                  );
-                })}
-              </div>
+              <ReviewEventButtons
+                value={review.event}
+                onChange={review.setEvent}
+                ownPullRequest={details.viewerDidAuthor}
+                className="flex-1"
+              />
               <button
-                onClick={() => void handleSubmit()}
+                onClick={() => void review.submit()}
                 disabled={submitting || !canSubmit}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
@@ -401,11 +250,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 ) : (
                   <UploadIcon className="w-3 h-3" />
                 )}
-                {chosen.length > 0
-                  ? `Submit ${chosen.length} as one review`
-                  : event === 'COMMENT'
-                    ? 'Submit as one review'
-                    : `Submit ${EVENT_LABELS[event].toLowerCase()}`}
+                {review.submitLabel}
               </button>
             </div>
           )}
@@ -449,4 +294,10 @@ export function GitHubDialog(props: GitHubDialogProps) {
       </div>
     </div>
   );
+}
+
+function lineLabel(thread: CommentThread): string {
+  return thread.startLine === thread.endLine
+    ? `${thread.startLine}`
+    : `${thread.startLine}-${thread.endLine}`;
 }

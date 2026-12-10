@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { DiffResponse, RepoInfoResponse } from '@diffity/api';
 import type { CommentThread } from '../comments/types';
@@ -7,13 +7,13 @@ import type { GitHubDetails, Tour } from '../../lib/api';
 import type { CommentActions } from '../../hooks/use-comment-actions';
 import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
+import type { FlowReview } from '../../hooks/use-flow-review';
 import { buildFindings, countBySeverity } from '../../lib/findings';
 import { asidesAt, buildFlowItems, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr, type FlowItem } from '../../lib/flow-items';
 import { onPrReadKey } from '../../lib/flow-progress';
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
 import { pickActiveTour } from '../../lib/tour-order';
-import { GitHubDialog } from '../layout/github-dialog';
 import { Brief } from './brief';
 import { FindingCard } from './finding-card';
 import { FlowRail } from './flow-rail';
@@ -33,10 +33,13 @@ interface FlowPageProps {
   theme: 'light' | 'dark';
   commentActions: CommentActions;
   reviewInProgress: boolean;
+  /** The page is moving to the pull request's current head. */
+  leaving: boolean;
   /** What bringing in the pull request's GitHub threads did on this page load, in words. */
   pullNote: string | null;
   onOpenInDiff: (target: DiffTarget) => void;
-  onGitHubPulled: () => void;
+  /** The review the post screen puts together, held by the page. */
+  flowReview: FlowReview;
 }
 
 const KIND_LABELS: Record<FlowItem['kind'], string> = {
@@ -55,7 +58,7 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, onGitHubPulled,
+    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff, flowReview,
   } = props;
   const severities = info.severities;
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
@@ -79,9 +82,16 @@ export function FlowPage(props: FlowPageProps) {
   );
   const flow = useFlow(sessionId, items, onPrThreads);
   const { current, decided } = flow;
+  const { review, showDraft, onDraftShown } = flowReview;
+  // A draft brought along from an older session's post screen is picked up where it was left.
+  useEffect(() => {
+    if (showDraft) {
+      onDraftShown();
+      flow.setScreen({ kind: 'post' });
+    }
+  }, [showDraft, onDraftShown, flow]);
   /** The form open on an item: the question to the author, or, on a finding or a step, asking the agent. */
   const [formFor, setFormFor] = useState<{ key: string; form: 'question' | 'ask' } | null>(null);
-  const [posting, setPosting] = useState(false);
   /** The reader's unsaved wording of the shown finding's comment. */
   const [draft, setDraft] = useState<{ key: string; body: string } | null>(null);
   const formOpen = !!current && formFor?.key === current.key;
@@ -200,7 +210,7 @@ export function FlowPage(props: FlowPageProps) {
     },
     onNext: flow.next,
     onPrevious: flow.previous,
-  }, !posting);
+  });
 
   const decidedCounts = useMemo(() => ({
     findings: [...findings, ...dismissed].filter(finding => decided.has(findingKey(finding))).length,
@@ -301,22 +311,15 @@ export function FlowPage(props: FlowPageProps) {
               onPr={onPr.length}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               decided={decidedCounts}
-              onPost={githubDetails ? () => setPosting(true) : null}
+              details={githubDetails}
+              reviewInProgress={reviewInProgress}
+              leaving={leaving}
+              review={review}
               onBack={flow.previous}
             />
           )}
         </main>
       </div>
-      {posting && githubDetails && (
-        <GitHubDialog
-          details={githubDetails}
-          threads={threads}
-          sessionId={sessionId}
-          reviewInProgress={reviewInProgress}
-          onPulled={onGitHubPulled}
-          onClose={() => setPosting(false)}
-        />
-      )}
     </div>
   );
 }
