@@ -2,6 +2,11 @@ name: deploy
 
 on:
   workflow_dispatch:
+  # Every push to develop that passes `test` is deployed.
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+    branches: [develop]
 
 concurrency:
   group: deploy
@@ -14,6 +19,10 @@ env:
 
 jobs:
   build:
+    # `test` also runs on pull requests, whose branch can be named develop in a fork.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
