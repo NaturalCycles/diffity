@@ -17,6 +17,7 @@ import { GitHubConnectError, type GitHubAppAccess } from './github-app.js';
 import { createMcpServer } from './mcp.js';
 import { MAX_WAIT_SECONDS, type Live } from './live.js';
 import { routinePrompt, type Routine } from './routine.js';
+import { requestReview, requestUpdateIfDue } from './review-request.js';
 import { uiApiRouter } from './ui-api.js';
 import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, escapeHtml, page, sessionsStatus } from './html.js';
 import { randomToken } from './crypto.js';
@@ -325,6 +326,7 @@ export function createApp(deps: AppDeps): express.Express {
     if (request?.kind === 'review') {
       const session = await reviews.getSession(userId, request.sessionId);
       if (session) {
+        const update = await service.agentUpdate(session);
         res.json({
           request: request.id,
           session: session.id,
@@ -332,7 +334,10 @@ export function createApp(deps: AppDeps): express.Express {
           repo: `${session.owner}/${session.repo}`,
           pr: session.prNumber,
           url: service.sessionUrl(session.id),
-          hint: 'Review this session with the method in the review prompt (review_start … review_done), then run the command again.',
+          ...(update ? { update } : {}),
+          hint: update
+            ? "Update this review with the method in 'Updating a review' (review_start returns the steps), then run the command again."
+            : 'Review this session with the method in the review prompt (review_start … review_done), then run the command again.',
         });
         return;
       }
@@ -776,8 +781,9 @@ export function createApp(deps: AppDeps): express.Express {
     try {
       const { session } = await service.createSession(user.id, { repo, pr: Number(req.body?.pr) });
       if (req.body?.review === '1') {
-        await live.queueReview(user.id, session.id);
-        await routine.fire(user.id, session, 'review');
+        await requestReview(live, routine, user.id, session);
+      } else {
+        await requestUpdateIfDue({ live, routine, reviews }, user.id, session.id);
       }
       res.redirect(303, `/s/${session.id}/`);
     } catch (err) {
@@ -801,8 +807,7 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const current = await service.sessionToReview(session);
-    await live.queueReview(user.id, current.id);
-    await routine.fire(user.id, current, 'review');
+    await requestReview(live, routine, user.id, current);
     res.redirect(303, '/');
   });
 

@@ -3,10 +3,19 @@ import type { Finding } from './findings';
 
 export type FlowItemKind = 'finding' | 'decision' | 'interface';
 
+/** How an item differs after the agent updated a review carried from an older head. */
+export type FlowItemChange = 'new' | 'changed';
+
 export interface FlowItem {
   /** Stable across refetches: the thread's or the step's id, by kind. */
   key: string;
+  /**
+   * What the reader's decision is kept under: the key, with the head appended once the item
+   * changed at that head, so a changed item is to be decided again.
+   */
+  decidedKey: string;
   kind: FlowItemKind;
+  change: FlowItemChange | null;
   filePath: string;
   side: CommentSide;
   startLine: number;
@@ -23,16 +32,24 @@ export interface FlowCounts {
   decided: number;
 }
 
+/** The session the flow is of: its head, and whether it holds a review the agent updated from an older head. */
+export interface FlowSession {
+  headSha: string | null;
+  updated: boolean;
+}
+
+const PLAIN_SESSION: FlowSession = { headSha: null, updated: false };
+
 /**
  * The flow's queue: the findings to decide on in their order, then the walkthrough's decisions,
  * then its interface changes. Threads already on the pull request are read on a screen of their own.
  */
-export function buildFlowItems(findings: Finding[], tour: Tour | null): FlowItem[] {
+export function buildFlowItems(findings: Finding[], tour: Tour | null, session: FlowSession = PLAIN_SESSION): FlowItem[] {
   const steps = tour ? [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder) : [];
   return [
-    ...findings.filter(isToDecide).map(findingItem),
-    ...steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision')),
-    ...steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface')),
+    ...findings.filter(isToDecide).map(finding => findingItem(finding, session)),
+    ...steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision', session)),
+    ...steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface', session)),
   ];
 }
 
@@ -72,11 +89,19 @@ export function findingKey(finding: Finding): string {
   return `finding:${finding.thread.id}`;
 }
 
-function findingItem(finding: Finding): FlowItem {
+/** The finding's decided key in the flow of this session; see `FlowItem.decidedKey`. */
+export function findingDecidedKey(finding: Finding, session: FlowSession = PLAIN_SESSION): string {
+  return decidedKeyOf(findingKey(finding), findingChange(finding, session), session.headSha);
+}
+
+function findingItem(finding: Finding, session: FlowSession): FlowItem {
   const { thread } = finding;
+  const change = findingChange(finding, session);
   return {
     key: findingKey(finding),
+    decidedKey: decidedKeyOf(findingKey(finding), change, session.headSha),
     kind: 'finding',
+    change,
     filePath: thread.filePath,
     side: thread.side,
     startLine: thread.startLine,
@@ -86,10 +111,14 @@ function findingItem(finding: Finding): FlowItem {
   };
 }
 
-function stepItem(step: TourStep, kind: 'decision' | 'interface'): FlowItem {
+function stepItem(step: TourStep, kind: 'decision' | 'interface', session: FlowSession): FlowItem {
+  const key = `step:${step.id}`;
+  const change = step.change ?? null;
   return {
-    key: `step:${step.id}`,
+    key,
+    decidedKey: decidedKeyOf(key, change, session.headSha),
     kind,
+    change,
     filePath: step.filePath,
     side: 'new',
     startLine: step.startLine,
@@ -97,6 +126,22 @@ function stepItem(step: TourStep, kind: 'decision' | 'interface'): FlowItem {
     title: step.annotation || step.filePath,
     step,
   };
+}
+
+/**
+ * A finding the agent reworded or moved at this head has changed. In a session whose review was
+ * updated, a finding not carried from the older head is new.
+ */
+export function findingChange(finding: Finding, session: FlowSession = PLAIN_SESSION): FlowItemChange | null {
+  if (finding.thread.recheck?.verdict === 'changed') {
+    return 'changed';
+  }
+  return session.updated && !finding.thread.carried ? 'new' : null;
+}
+
+/** The one place the revision goes on a decided key. */
+export function decidedKeyOf(key: string, change: FlowItemChange | null, headSha: string | null): string {
+  return change === 'changed' && headSha ? `${key}@${headSha.slice(0, 7)}` : key;
 }
 
 /** The key after `key`, or null past the last item. An unknown key starts at the first item. */
@@ -130,6 +175,6 @@ export function countFlowItems(items: FlowItem[], decided: Set<string>): FlowCou
     findings: items.filter(item => item.kind === 'finding').length,
     decisions: items.filter(item => item.kind === 'decision').length,
     interfaces: items.filter(item => item.kind === 'interface').length,
-    decided: items.filter(item => decided.has(item.key)).length,
+    decided: items.filter(item => decided.has(item.decidedKey)).length,
   };
 }

@@ -38,6 +38,27 @@ function hashString(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
+/**
+ * Kept among the decided keys once the reader has seen the "What changed" screen of a review
+ * updated for `headSha`. It names the head, so a key carried over from an older session's screen
+ * does not count for this one.
+ */
+export function changesSeenKey(headSha: string): string {
+  return `changes:${headSha.slice(0, 7)}`;
+}
+
+/**
+ * Brings the decisions made on a session to the newer session its findings moved to, so the reader
+ * does not decide them again. The newer session's own decisions are kept.
+ */
+export function carryDecided(fromSessionId: string, toSessionId: string): void {
+  const carried = loadDecided(fromSessionId);
+  if (carried.size === 0 || fromSessionId === toSessionId) {
+    return;
+  }
+  saveDecided(toSessionId, new Set([...loadDecided(toSessionId), ...carried]));
+}
+
 /** Which items of a session's review flow the reader has decided on, kept in this browser only. */
 export function loadDecided(sessionId: string): Set<string> {
   const decided = readStore().entries[sessionId]?.decided;

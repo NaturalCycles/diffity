@@ -6,6 +6,8 @@ import { DEFAULT_AUTHOR } from '../comments/types';
 import { CommentBubble } from '../comments/comment-bubble';
 import { CommentForm } from '../comments/comment-form';
 import { MarkdownContent } from '../layout/markdown-content';
+import { ChangeBadge } from './change-badge';
+import { EarlierWording } from './changes-screen';
 import { CodeExcerpt } from './code-excerpt';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
@@ -49,6 +51,7 @@ export function FindingCard(props: FindingCardProps) {
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <SeverityChip severity={finding.severity} rank={finding.rank} />
+          {item.change && <ChangeBadge change={item.change} />}
           <span className="font-mono text-xs text-text-secondary break-all">{thread.filePath}</span>
         </div>
         <h1 className="text-2xl font-bold leading-tight text-text">{finding.title || thread.filePath}</h1>
@@ -57,6 +60,7 @@ export function FindingCard(props: FindingCardProps) {
             <MarkdownContent content={finding.detail} />
           </div>
         )}
+        {item.change === 'changed' && <EarlierWording body={thread.recheck?.previousBody ?? null} />}
       </header>
 
       <CodeExcerpt

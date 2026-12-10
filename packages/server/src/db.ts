@@ -259,6 +259,21 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN posted_review_at TEXT;
     `,
   },
+  {
+    version: 9,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN update_from_sha TEXT;
+      ALTER TABLE threads ADD COLUMN carried_head_sha TEXT;
+      ALTER TABLE threads ADD COLUMN recheck_verdict TEXT
+        CONSTRAINT threads_recheck_verdict_check CHECK (recheck_verdict IN ('kept', 'changed', 'fixed'));
+      ALTER TABLE threads ADD COLUMN recheck_note TEXT;
+      ALTER TABLE threads ADD COLUMN recheck_previous_body TEXT;
+      ALTER TABLE threads ADD COLUMN recheck_head_sha TEXT;
+      ALTER TABLE tour_steps ADD COLUMN changed_head_sha TEXT;
+      ALTER TABLE tour_steps ADD COLUMN change TEXT
+        CONSTRAINT tour_steps_change_check CHECK (change IN ('new', 'changed'));
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

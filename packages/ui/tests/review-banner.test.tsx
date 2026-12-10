@@ -76,6 +76,26 @@ describe('the review banner', () => {
     expect(onRequestReview).toHaveBeenCalledTimes(3);
   });
 
+  it('offers an update of a review carried from an older head', () => {
+    const onRequestReview = vi.fn();
+    render(
+      <ReviewBanner
+        review={run('none', { update: { previousHead: 'a'.repeat(40) } })}
+        findings={0}
+        ready={false}
+        onOpenReview={() => {}}
+        agentListening
+        onRequestReview={onRequestReview}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Ask your agent to update the review' }));
+    expect(onRequestReview).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    banner(run('reviewing', { update: { previousHead: 'a'.repeat(40) } }), false, 1);
+    expect(screen.getByTestId('review-banner').textContent).toContain('Updating the review for the new commits');
+  });
+
   it('offers a review with nobody listening when diffity has a routine to call', () => {
     const onRequestReview = vi.fn();
     render(<ReviewBanner review={run('none')} findings={0} ready={false} onOpenReview={() => {}} agentReachable onRequestReview={onRequestReview} />);

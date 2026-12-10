@@ -90,6 +90,7 @@ export function useReviewMode(input: {
 const AT_PARAM = 'at';
 const POST_SCREEN = 'post';
 const ON_PR_SCREEN = 'on-pr';
+const CHANGES_SCREEN = 'changes';
 
 function withParam(params: URLSearchParams, name: string, value: string): URLSearchParams {
   const updated = new URLSearchParams(params);
@@ -110,6 +111,9 @@ function screenAt(at: string | null): FlowScreen {
   if (at === POST_SCREEN) {
     return { kind: 'post' };
   }
+  if (at === CHANGES_SCREEN) {
+    return { kind: 'changes' };
+  }
   return at === ON_PR_SCREEN ? { kind: 'onPr' } : { kind: 'item', key: at };
 }
 
@@ -121,6 +125,8 @@ function atOf(screen: FlowScreen): string | null {
       return POST_SCREEN;
     case 'onPr':
       return ON_PR_SCREEN;
+    case 'changes':
+      return CHANGES_SCREEN;
     default:
       return screen.key;
   }
@@ -153,7 +159,7 @@ export function useReviewWaiting(input: {
   return mode === 'flow' && review && (isReviewOutstanding(review.state) || takeIn) ? review : null;
 }
 
-export type FlowScreen = { kind: 'brief' } | { kind: 'item'; key: string } | { kind: 'onPr' } | { kind: 'post' };
+export type FlowScreen = { kind: 'changes' } | { kind: 'brief' } | { kind: 'item'; key: string } | { kind: 'onPr' } | { kind: 'post' };
 
 /** The threads already on the pull request, as the flow tracks them. */
 export interface OnPrThreads {
@@ -163,6 +169,9 @@ export interface OnPrThreads {
 
 const NO_ON_PR_THREADS: OnPrThreads = { keys: [], readKey: onPrReadKey([]) };
 
+/** The "What changed" screen of an updated review: null when the session has none, else the key kept once it was seen. */
+export type ChangesScreen = { seenKey: string } | null;
+
 /**
  * The reader's place in the review flow, held in the URL's `at` (absent on the brief) so Back
  * steps through the screens, and what they have decided, which is kept in this browser per
@@ -171,14 +180,22 @@ const NO_ON_PR_THREADS: OnPrThreads = { keys: [], readKey: onPrReadKey([]) };
  * shows the brief, or the threads already on the pull request when it names one of those.
  * `onPr.keys` are the item keys those threads would have, and `onPr.readKey` is kept among the
  * decided keys once their screen is shown (see `onPrReadKey`). From their screen, `next` goes to
- * posting and `previous` to the last item, or to the brief when the queue is empty.
+ * posting and `previous` to the last item, or to the brief when the queue is empty. With `changes`,
+ * the "What changed" screen comes before the brief, opens by itself on the brief until it has been
+ * seen once, and `next` goes from it to the brief.
  */
-export function useFlow(sessionId: string, items: FlowItem[], onPr: OnPrThreads = NO_ON_PR_THREADS) {
+export function useFlow(sessionId: string, items: FlowItem[], onPr: OnPrThreads = NO_ON_PR_THREADS, changes: ChangesScreen = null) {
   const { keys: onPrKeys, readKey } = onPr;
   const [searchParams, setSearchParams] = useSearchParams();
   const at = searchParams.get(AT_PARAM);
   const screen = useMemo(() => screenAt(at), [at]);
   const [decided, setDecided] = useState<Set<string>>(() => loadDecided(sessionId));
+  const changesUnseen = changes !== null && !decided.has(changes.seenKey);
+  useEffect(() => {
+    if (changesUnseen && at === null) {
+      setSearchParams(prev => withParam(prev, AT_PARAM, CHANGES_SCREEN), { replace: true });
+    }
+  }, [changesUnseen, at, setSearchParams]);
   const lastShown = useRef<{ key: string; index: number } | null>(null);
 
   const current = useMemo((): FlowItem | null => {
@@ -206,7 +223,7 @@ export function useFlow(sessionId: string, items: FlowItem[], onPr: OnPrThreads 
     } else {
       shown = onPrKeys.includes(screen.key) ? { kind: 'onPr' } : { kind: 'brief' };
     }
-  } else if (screen.kind === 'onPr' && onPrKeys.length === 0) {
+  } else if ((screen.kind === 'onPr' && onPrKeys.length === 0) || (screen.kind === 'changes' && changes === null)) {
     shown = { kind: 'brief' };
   }
 
@@ -240,7 +257,9 @@ export function useFlow(sessionId: string, items: FlowItem[], onPr: OnPrThreads 
   }, [setScreen]);
 
   const next = useCallback(() => {
-    if (shown.kind === 'brief') {
+    if (shown.kind === 'changes') {
+      setScreen({ kind: 'brief' });
+    } else if (shown.kind === 'brief') {
       goToItem(nextItemKey(items, null));
     } else if (shown.kind === 'onPr') {
       setScreen({ kind: 'post' });
@@ -277,10 +296,17 @@ export function useFlow(sessionId: string, items: FlowItem[], onPr: OnPrThreads 
     }
   }, [onPrShown, readKey, markDecided]);
 
+  const changesSeenKey = shown.kind === 'changes' ? changes?.seenKey ?? null : null;
+  useEffect(() => {
+    if (changesSeenKey !== null) {
+      markDecided(changesSeenKey);
+    }
+  }, [changesSeenKey, markDecided]);
+
   /** Marks the shown item as decided and moves on. */
   const decide = useCallback(() => {
     if (current) {
-      markDecided(current.key);
+      markDecided(current.decidedKey);
       next();
     }
   }, [current, markDecided, next]);

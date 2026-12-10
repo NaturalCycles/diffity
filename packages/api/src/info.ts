@@ -13,6 +13,8 @@ export interface ReviewRun {
   startedAt: string | null;
   doneAt: string | null;
   note: string;
+  /** Set when the session holds a review carried from an older head, which the agent is to update. */
+  update?: { previousHead: string } | null;
 }
 
 /** What `/api/info` answers. */
@@ -32,7 +34,24 @@ export interface RepoInfoResponse {
   fileGroups?: FileGroup[] | null;
   /** The last review posted from this session to its pull request, or null when none was. */
   postedReview?: PostedReview | null;
+  /** The commit the session shows. */
+  headSha?: string;
+  /** What is new since the head the carried review was made at, or null when the review was not carried. */
+  update?: ReviewUpdate | null;
 }
+
+/** The commits between the head a carried review was made at and the session's head. */
+export interface ReviewUpdate {
+  previousHead: string;
+  /** Newest first, at most `UPDATE_COMMIT_LIMIT`. */
+  commits: { sha: string; subject: string }[];
+  /** How many more commits there are than `commits` lists. */
+  moreCommits: number;
+  /** The previous head is not an ancestor of the head: the branch was rebased or force-pushed. */
+  rewritten: boolean;
+}
+
+export const UPDATE_COMMIT_LIMIT = 30;
 
 /** A review GitHub accepted, with or without comments. */
 export interface PostedReview {

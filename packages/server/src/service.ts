@@ -9,7 +9,9 @@ import {
   type PullCommentsResult,
   type ReviewResult,
   type ReviewSubmission,
+  type ReviewUpdate,
   type Suppressed,
+  UPDATE_COMMIT_LIMIT,
 } from '@diffity/api';
 import { isSha, isSafeRepoPath, isRepoName, keyedSerializer, MissingObjectError, type Mirrors, type NameStatus } from './git.js';
 import { GitHubApiError, type GitHubAccess, type GitHubApi, type ReviewCommentPayload, type ReviewRequest } from './github.js';
@@ -50,6 +52,14 @@ export interface CreatedSession {
   created: boolean;
   carried: number;
   files: NameStatus[];
+}
+
+/** What an agent is told about a review it is to update rather than write from the start. */
+export interface AgentUpdate {
+  previousHead: string;
+  head: string;
+  /** Open findings carried into the session from older heads, each to get one verdict. */
+  carriedFindings: number;
 }
 
 export interface Standards {
@@ -184,6 +194,7 @@ export class ReviewService {
   private readonly diffCache = new Cache<string>();
   private readonly filesCache = new Cache<NameStatus[]>();
   private readonly severitiesCache = new Cache<string[]>();
+  private readonly updateCache = new Cache<Omit<ReviewUpdate, 'previousHead'>>();
   /** One GitHub mutation per user at a time, so a second submit sees the first one's comments. */
   private readonly githubLock = keyedSerializer();
   private readonly reviewRequestCache = new Map<string, { token: string; at: number; requests: Promise<ReviewRequest[]> }>();
@@ -373,6 +384,7 @@ export class ReviewService {
     if (existing) {
       if (carry) {
         await this.carryForward(existing);
+        return (await this.reviews.getSession(existing.userId, existing.id)) ?? existing;
       }
       return existing;
     }
@@ -485,8 +497,13 @@ export class ReviewService {
       baseSha,
       headSha,
     });
-    const carried = carry && prNumber !== null ? await this.carryForward(session) : 0;
-    return { session, created, carried, files: await this.changedFiles(session) };
+    if (!carry || prNumber === null) {
+      return { session, created, carried: 0, files: await this.changedFiles(session) };
+    }
+    const carried = await this.carryForward(session);
+    // Carrying may have recorded which review the session's agent is to update.
+    const current = (await this.reviews.getSession(userId, session.id)) ?? session;
+    return { session: current, created, carried, files: await this.changedFiles(current) };
   }
 
   /**
@@ -576,6 +593,67 @@ export class ReviewService {
       this.cacheKey(session, options.ignoreWhitespace ? 'w' : '', options.path ?? ''),
       () => this.fromMirror(session, () => this.mirrors.diff(session.owner, session.repo, token, session.baseSha, session.headSha, options)),
     );
+  }
+
+  /**
+   * The change from `since` to the session's head: what is new since the review being updated.
+   * Only the head of one of the user's sessions of the same pull request is accepted, so no other
+   * commit of the mirror can be read through this.
+   */
+  async diffSince(session: ReviewSessionRecord, since: string, options: { path?: string } = {}): Promise<string> {
+    if (session.prNumber === null) {
+      throw new ServiceError('since works on a pull request session only');
+    }
+    if (!isSha(since) || !(await this.reviews.isPrSessionHead(session.userId, session.repoId, session.prNumber, since))) {
+      throw new ServiceError(`since must be the full head sha of one of your sessions of this pull request, such as the update's previousHead`);
+    }
+    if (options.path !== undefined && !isSafeRepoPath(options.path)) {
+      throw new ServiceError(`Not a repository path: ${options.path}`);
+    }
+    const token = await this.access.tokenFor(session.userId);
+    return this.diffCache.get(
+      [session.owner, session.repo, since, session.headSha, '', options.path ?? ''].join('\0'),
+      () => this.mirrors.diff(session.owner, session.repo, token, since, session.headSha, options),
+    );
+  }
+
+  /** Null for a session whose review was not carried from a finished one. */
+  async agentUpdate(session: ReviewSessionRecord): Promise<AgentUpdate | null> {
+    if (session.updateFromSha === null) {
+      return null;
+    }
+    const open = await this.reviews.threadsForSession(session.userId, session.id, 'open');
+    return {
+      previousHead: session.updateFromSha,
+      head: session.headSha,
+      carriedFindings: open.filter(thread => thread.carried && findingOf(thread) !== undefined).length,
+    };
+  }
+
+  /**
+   * The commits since the carried review's head, for the page. A head's commits never change, so
+   * the answer is kept; where the mirror cannot say, the update is shown without its commits.
+   */
+  async reviewUpdate(session: ReviewSessionRecord): Promise<ReviewUpdate | null> {
+    const previousHead = session.updateFromSha;
+    if (previousHead === null) {
+      return null;
+    }
+    const { owner, repo, headSha } = session;
+    try {
+      const found = await this.updateCache.get([owner, repo, previousHead, headSha].join('\0'), async () => {
+        const token = await this.access.tokenFor(session.userId);
+        const [log, ancestor] = await Promise.all([
+          this.mirrors.commits(owner, repo, token, previousHead, headSha, UPDATE_COMMIT_LIMIT),
+          this.mirrors.isAncestor(owner, repo, token, previousHead, headSha),
+        ]);
+        return { commits: log.commits, moreCommits: Math.max(0, log.total - log.commits.length), rewritten: !ancestor };
+      });
+      return { previousHead, ...found };
+    } catch (err) {
+      console.warn(`Listing the commits of session ${session.id} since ${previousHead.slice(0, 7)} failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { previousHead, commits: [], moreCommits: 0, rewritten: false };
+    }
   }
 
   async changedFiles(session: ReviewSessionRecord): Promise<NameStatus[]> {

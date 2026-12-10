@@ -1,5 +1,6 @@
 import { advanceSession, type ReviewEvent } from './api';
 import { appBase } from './base';
+import { carryDecided } from './flow-progress';
 
 /** The same view of another session: the page is served under `/s/<session>`, and the rest of the URL carries over. */
 export function sessionHref(
@@ -24,7 +25,8 @@ export function goToSession(sessionId: string): void {
  * Moves the page to the session at the pull request's current head. False when this session is
  * already it, so the page stays. With `mayLeave` the destination is made first and asked again
  * once it is ready, and the findings move only when the page is still free to go; making a new
- * session can take long enough for the reader to have started something here.
+ * session can take long enough for the reader to have started something here. What the reader
+ * decided here goes along to the newer session.
  */
 export async function advanceAndGo(
   currentSessionId: string,
@@ -41,6 +43,7 @@ export async function advanceAndGo(
   if (sessionId === currentSessionId) {
     return false;
   }
+  carryDecided(currentSessionId, sessionId);
   beforeLeaving?.(sessionId);
   goToSession(sessionId);
   return true;

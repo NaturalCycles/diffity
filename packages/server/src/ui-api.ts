@@ -23,6 +23,7 @@ import { splitLines } from './anchor.js';
 import type { User } from './users.js';
 import type { Live } from './live.js';
 import type { Routine } from './routine.js';
+import { requestReview, requestUpdateIfDue } from './review-request.js';
 
 export interface UiApiDeps {
   service: ReviewService;
@@ -137,11 +138,17 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       severities: await service.severities(session),
       fileGroups: session.fileGroups,
       postedReview: session.postedReview,
+      headSha: session.headSha,
+      update: await service.reviewUpdate(session),
     } satisfies RepoInfoResponse);
   }));
 
-  router.post('/advance', handle(async ({ session }, req, res) => {
-    const advanced = await service.advanceSession(session, { carry: req.body?.prepare !== true });
+  router.post('/advance', handle(async ({ user, session }, req, res) => {
+    const carry = req.body?.prepare !== true;
+    const advanced = await service.advanceSession(session, { carry });
+    if (carry && advanced.id !== session.id) {
+      await requestUpdateIfDue({ live, routine, reviews }, user.id, advanced.id);
+    }
     res.json({ sessionId: advanced.id, headSha: advanced.headSha } satisfies AdvanceResponse);
   }));
 
@@ -276,8 +283,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.post('/review-request', handle(async ({ user, session }, _req, res) => {
     const current = await service.sessionToReview(session);
-    await live.queueReview(user.id, current.id);
-    await routine.fire(user.id, current, 'review');
+    await requestReview(live, routine, user.id, current);
     res.json({ ...(await reviews.getSession(user.id, current.id))!.review, sessionId: current.id } satisfies ReviewRequestResponse);
   }));
 

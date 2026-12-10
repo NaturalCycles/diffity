@@ -374,6 +374,45 @@ export class Mirrors {
     });
   }
 
+  /** The commits in `to` that are not in `from`, newest first: at most `limit` of them, and how many there are in all. */
+  commits(
+    owner: string,
+    repo: string,
+    token: string | null,
+    from: string,
+    to: string,
+    limit: number,
+  ): Promise<{ commits: { sha: string; subject: string }[]; total: number }> {
+    return this.withRepo(owner, repo, async gitDir => {
+      await this.ready(owner, repo, gitDir, token, [from, to]);
+      const env = authEnv(token);
+      const range = `${from}..${to}`;
+      const total = Number((await runGit(['rev-list', '--count', range], { gitDir, env })).trim());
+      const raw = await runGit(['log', `--max-count=${limit}`, '--format=%H%x00%s', range], { gitDir, env });
+      const commits = raw.split('\n').filter(Boolean).map(line => {
+        const [sha, subject = ''] = line.split('\0');
+        return { sha, subject };
+      });
+      return { commits, total };
+    });
+  }
+
+  /** Whether `ancestor` is reachable from `descendant`; a commit is its own ancestor. */
+  isAncestor(owner: string, repo: string, token: string | null, ancestor: string, descendant: string): Promise<boolean> {
+    return this.withRepo(owner, repo, async gitDir => {
+      await this.ready(owner, repo, gitDir, token, [ancestor, descendant]);
+      try {
+        await runGit(['merge-base', '--is-ancestor', ancestor, descendant], { gitDir, env: authEnv(token) });
+        return true;
+      } catch (err) {
+        if (err instanceof GitError && err.exitCode === 1) {
+          return false;
+        }
+        throw err;
+      }
+    });
+  }
+
   renames(owner: string, repo: string, token: string | null, from: string, to: string): Promise<NameStatus[]> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [from, to]);

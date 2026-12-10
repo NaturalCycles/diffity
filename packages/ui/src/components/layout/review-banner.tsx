@@ -98,7 +98,7 @@ export function ReviewBanner(props: ReviewBannerProps) {
     return (
       <div data-testid="review-banner" data-state={review.state} className={`${BAR} border-border bg-bg-secondary`}>
         <span className="text-text-secondary">An agent is listening.</span>
-        {requestButton('Ask your agent to review')}
+        {requestButton(review.state === 'none' && review.update ? 'Ask your agent to update the review' : 'Ask your agent to review')}
       </div>
     );
   }
