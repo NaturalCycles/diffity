@@ -175,6 +175,15 @@ export function useFlow(sessionId: string, items: FlowItem[]) {
     shown = lastShown.current?.key === screen.key ? { kind: 'post' } : { kind: 'brief' };
   }
 
+  const tookPlace = screen.kind === 'item' && current?.key !== screen.key && lastShown.current?.key === screen.key
+    ? current?.key ?? POST_SCREEN
+    : null;
+  useEffect(() => {
+    if (tookPlace !== null) {
+      setSearchParams(prev => withParam(prev, AT_PARAM, tookPlace), { replace: true });
+    }
+  }, [tookPlace, setSearchParams]);
+
   const setScreen = useCallback((next: FlowScreen) => {
     const value = next.kind === 'brief' ? null : next.kind === 'post' ? POST_SCREEN : next.key;
     if (value === at) {

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -141,6 +142,26 @@ function Harness(props: { threads: CommentThread[]; tours?: Tour[]; groups?: Rep
       onGitHubPulled={vi.fn()}
     />
   );
+}
+
+let setShownThreads: (threads: CommentThread[]) => void = () => {};
+
+/** The harness with threads a test changes while the page is open. */
+function Changing(props: { threads: CommentThread[] }) {
+  const [shown, setShown] = useState(props.threads);
+  setShownThreads = setShown;
+  return <Harness threads={shown} />;
+}
+
+function mountChanging(threadsAtStart: CommentThread[], url: string) {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter([{ path: '/diff', element: <Changing threads={threadsAtStart} /> }], { initialEntries: [url] });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
 }
 
 function mount(props: Parameters<typeof Harness>[0], url = '/diff?mode=flow') {
@@ -481,6 +502,28 @@ describe('the place in the flow', () => {
 
     mount({ threads }, '/diff?mode=flow&at=finding%3Agone');
     expect(current()).toBe('Brief');
+  });
+
+  it('names the item that took the place of one that left the queue, so coming back finds it', async () => {
+    const router = mountChanging(threads, '/diff?mode=flow&at=finding%3Amajor');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The flag is always true.');
+
+    act(() => setShownThreads([threads[0]]));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The name is vague.');
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('finding:minor'));
+    expect(router.state.historyAction).toBe('REPLACE');
+
+    const left = `${router.state.location.pathname}${router.state.location.search}`;
+    cleanup();
+    mount({ threads: [threads[0]] }, left);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The name is vague.');
+  });
+
+  it('names the post screen when the last item left the queue while shown', async () => {
+    const router = mountChanging([threads[1]], '/diff?mode=flow&at=finding%3Amajor');
+    act(() => setShownThreads([]));
+    expect(current()).toBe('Post');
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('post'));
   });
 
   it('opens the post screen from the URL', () => {
