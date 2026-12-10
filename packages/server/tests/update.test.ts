@@ -74,6 +74,7 @@ describe('a pull request that moves on after its review', () => {
         commits: [{ sha: fixture.head2, subject: 'feature 2' }],
         moreCommits: 0,
         rewritten: false,
+        stepsRemoved: 0,
       });
       expect((await threads(alice, prepared)).map(thread => [thread.carried, thread.recheck])).toEqual([[true, null]]);
 
@@ -225,6 +226,10 @@ describe('the tools that update a review', () => {
       expect(carried.steps[1].body).toBe('three inserted lines');
       const listed = await tool<{ id: string; steps: { id: string; change: string | null }[] }[]>(gil.agent, 'list_tours', { session: current });
       expect(listed.map(entry => [entry.id, entry.steps.map(step => [step.id, step.change])])).toEqual([[tour, [[one, 'changed'], [added, 'new']]]]);
+      const shown = await info(gil, current);
+      expect(shown.update?.stepsRemoved).toBe(1);
+      expect(shown.earlierSessions).toEqual([first]);
+      expect(carried.steps[0].revision).toBe(fixture.head2);
     });
   });
 });

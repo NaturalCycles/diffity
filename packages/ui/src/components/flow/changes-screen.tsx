@@ -23,7 +23,7 @@ const headingClass = 'text-sm font-semibold text-text-secondary';
 /** What the agent's update of the review did since the head the reader saw it at. Read first. */
 export function ChangesScreen(props: ChangesScreenProps) {
   const { update, headSha, changes, onOpenItem, onOpenStop, onContinue } = props;
-  const { fixed, changed, added, steps, kept, notRechecked } = changes;
+  const { fixed, changed, added, steps, stepsRemoved, kept, notRechecked } = changes;
 
   return (
     <div className="flex flex-col gap-8" data-testid="changes-screen">
@@ -123,8 +123,9 @@ export function ChangesScreen(props: ChangesScreenProps) {
         </section>
       )}
 
-      {(kept > 0 || notRechecked > 0) && (
+      {(kept > 0 || notRechecked > 0 || stepsRemoved > 0) && (
         <section className="flex flex-col gap-1 text-sm text-text-secondary">
+          {stepsRemoved > 0 && <p>{plural(stepsRemoved, 'walkthrough step')} removed</p>}
           {kept > 0 && <p>Still valid: {kept}</p>}
           {notRechecked > 0 && <p>Not rechecked: {notRechecked}</p>}
         </section>

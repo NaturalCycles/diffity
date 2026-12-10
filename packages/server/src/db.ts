@@ -263,12 +263,14 @@ export const MIGRATIONS: Migration[] = [
     version: 9,
     sql: `
       ALTER TABLE sessions ADD COLUMN update_from_sha TEXT;
+      ALTER TABLE sessions ADD COLUMN steps_removed INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE threads ADD COLUMN carried_head_sha TEXT;
       ALTER TABLE threads ADD COLUMN recheck_verdict TEXT
         CONSTRAINT threads_recheck_verdict_check CHECK (recheck_verdict IN ('kept', 'changed', 'fixed'));
       ALTER TABLE threads ADD COLUMN recheck_note TEXT;
       ALTER TABLE threads ADD COLUMN recheck_previous_body TEXT;
       ALTER TABLE threads ADD COLUMN recheck_head_sha TEXT;
+      ALTER TABLE threads ADD COLUMN revised_head_sha TEXT;
       ALTER TABLE tour_steps ADD COLUMN changed_head_sha TEXT;
       ALTER TABLE tour_steps ADD COLUMN change TEXT
         CONSTRAINT tour_steps_change_check CHECK (change IN ('new', 'changed'));

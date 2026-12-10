@@ -94,10 +94,10 @@ export function FlowPage(props: FlowPageProps) {
   const activeTour = useMemo(() => pickActiveTour(tours), [tours]);
   // The agent's update of a carried review counts once it is done; until then the carried findings are as they were.
   const update = info.review?.state === 'done' ? info.update ?? null : null;
-  const session = useMemo<FlowSession>(() => ({ headSha: info.headSha ?? null, updated: update !== null }), [info.headSha, update]);
+  const session = useMemo<FlowSession>(() => ({ updated: update !== null }), [update]);
   const items = useMemo(() => buildFlowItems(findings, activeTour, sectionOrder, session), [findings, activeTour, sectionOrder, session]);
   const changes = useMemo(
-    () => (update ? buildChanges(findings, buildFindings(threads, severities, diffPaths, 'resolved'), activeTour, session) : null),
+    () => (update ? buildChanges(findings, buildFindings(threads, severities, diffPaths, 'resolved'), activeTour, session, update.stepsRemoved) : null),
     [update, findings, threads, severities, diffPaths, activeTour, session],
   );
   const changesScreen = useMemo(
@@ -109,7 +109,7 @@ export function FlowPage(props: FlowPageProps) {
     () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
   );
-  const flow = useFlow(sessionId, items, onPrThreads, changesScreen);
+  const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions);
   const { current, decided } = flow;
   const { review, showDraft, onDraftShown } = flowReview;
   // A draft brought along from an older session's post screen is picked up where it was left.
@@ -242,10 +242,10 @@ export function FlowPage(props: FlowPageProps) {
   });
 
   const decidedCounts = useMemo(() => ({
-    findings: [...findings, ...dismissed].filter(finding => decided.has(findingDecidedKey(finding, session))).length,
+    findings: [...findings, ...dismissed].filter(finding => decided.has(findingDecidedKey(finding))).length,
     decisions: items.filter(item => item.kind === 'decision' && decided.has(item.decidedKey)).length,
     interfaces: items.filter(item => item.kind === 'interface' && decided.has(item.decidedKey)).length,
-  }), [findings, items, dismissed, decided, session]);
+  }), [findings, items, dismissed, decided]);
 
   const position = current ? positionOf(items, current.key) : null;
   const where = current && position ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}` : SCREEN_LABELS[flow.screen.kind];

@@ -752,7 +752,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     },
     guarded(async args => {
       const { step, tour: found } = await tourStep(args.step);
-      await reviews.deleteTourStep(userId, step.id);
+      await reviews.deleteTourStep(userId, step.id, changeHead(await session(found.sessionId)));
       return text(`Removed step ${step.id.slice(0, 8)} from walkthrough ${found.id.slice(0, 8)}`);
     }),
   );

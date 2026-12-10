@@ -320,4 +320,64 @@ describe('carrying a review to a newer head', () => {
     await reviews.moveOpenWork(alice, [second.id], third.id);
     expect(await reviews.getThread(alice, finding.id)).toMatchObject({ carried: true, recheck: null });
   });
+
+  it('keeps the head of the last rewording as the revision across later verdicts and carries', async () => {
+    const first = await reviewed('1');
+    const finding = await thread(alice, first.id);
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBeNull();
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    await reviews.recordRecheck(alice, finding.id, { verdict: 'changed', note: null, previousBody: 'Finding', headSha: '2'.repeat(40) });
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBe('2'.repeat(40));
+
+    const third = await at('3');
+    await reviews.moveOpenWork(alice, [second.id], third.id);
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBe('2'.repeat(40));
+    await reviews.recordRecheck(alice, finding.id, { verdict: 'kept', note: null, previousBody: null, headSha: '3'.repeat(40) });
+    expect((await reviews.getThread(alice, finding.id))?.revision).toBe('2'.repeat(40));
+  });
+
+  it('keeps the head of the last amendment as a step\'s revision, and not the head it was added at', async () => {
+    const first = await reviewed('1');
+    const tour = await reviews.createTour(alice, first.id, 'Walkthrough', '');
+    const step = { filePath: 'a.ts', startLine: 1, endLine: 1, body: 'b', annotation: 'a', kind: 'decision' as const };
+    const old = await reviews.addTourStep(alice, tour.id, step);
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    const added = await reviews.addTourStep(alice, tour.id, step, { changedAt: '2'.repeat(40) });
+    await reviews.amendTourStep(alice, old.id, { ...step, body: 'amended' }, '2'.repeat(40));
+    expect(await reviews.getTourStep(alice, added.id)).toMatchObject({ change: 'new', revision: null });
+    expect(await reviews.getTourStep(alice, old.id)).toMatchObject({ change: 'changed', revision: '2'.repeat(40) });
+
+    const third = await at('3');
+    await reviews.moveOpenWork(alice, [second.id], third.id);
+    expect(await reviews.getTourStep(alice, old.id)).toMatchObject({ change: null, revision: '2'.repeat(40) });
+  });
+
+  it('counts the steps removed during the update at its head, but not one added at that head', async () => {
+    const first = await reviewed('1');
+    const tour = await reviews.createTour(alice, first.id, 'Walkthrough', '');
+    const step = { filePath: 'a.ts', startLine: 1, endLine: 1, body: 'b', annotation: 'a' };
+    const one = await reviews.addTourStep(alice, tour.id, step);
+    const two = await reviews.addTourStep(alice, tour.id, step);
+    const outside = await reviews.addTourStep(alice, tour.id, step);
+    const second = await at('2');
+    await reviews.moveOpenWork(alice, [first.id], second.id);
+    const added = await reviews.addTourStep(alice, tour.id, step, { changedAt: '2'.repeat(40) });
+
+    await reviews.deleteTourStep(alice, one.id, '2'.repeat(40));
+    await reviews.deleteTourStep(alice, two.id, '2'.repeat(40));
+    await reviews.deleteTourStep(alice, added.id, '2'.repeat(40));
+    await reviews.deleteTourStep(alice, outside.id);
+    expect((await reviews.getSession(alice, second.id))?.stepsRemoved).toBe(2);
+    expect((await reviews.getSession(alice, first.id))?.stepsRemoved).toBe(0);
+  });
+
+  it('lists the earlier sessions of the same pull request, newest first', async () => {
+    const first = await at('1');
+    const second = await at('2');
+    const third = await at('3');
+    expect(await reviews.earlierPrSessionIds(alice, third.id)).toEqual([second.id, first.id]);
+    expect(await reviews.earlierPrSessionIds(alice, first.id)).toEqual([]);
+  });
 });

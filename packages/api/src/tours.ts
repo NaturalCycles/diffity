@@ -29,6 +29,11 @@ export interface TourStep {
   createdAt: string;
   /** Set when the step was added or amended at the session's head while the review was updated. */
   change?: TourStepChange | null;
+  /**
+   * The head at which the step was last amended, at this head or an older one; null when it never
+   * was. A decision made on an earlier version does not count for this one.
+   */
+  revision?: string | null;
 }
 
 export interface Tour {

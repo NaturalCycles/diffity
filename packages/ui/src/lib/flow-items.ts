@@ -11,8 +11,9 @@ export interface FlowItem {
   /** Stable across refetches: the thread's or the step's id, by kind. */
   key: string;
   /**
-   * What the reader's decision is kept under: the key, with the head appended once the item
-   * changed at that head, so a changed item is to be decided again.
+   * What the reader's decision is kept under: the key, with the head of the item's latest revision
+   * appended once the agent reworded or amended it, so a revised item is to be decided again and
+   * the decision on that revision holds at later heads.
    */
   decidedKey: string;
   kind: FlowItemKind;
@@ -33,13 +34,12 @@ export interface FlowCounts {
   decided: number;
 }
 
-/** The session the flow is of: its head, and whether it holds a review the agent updated from an older head. */
+/** The session the flow is of: whether it holds a review the agent updated from an older head. */
 export interface FlowSession {
-  headSha: string | null;
   updated: boolean;
 }
 
-const PLAIN_SESSION: FlowSession = { headSha: null, updated: false };
+const PLAIN_SESSION: FlowSession = { updated: false };
 
 /**
  * The flow's queue: the findings to decide on in their order, the walkthrough's decisions and its
@@ -55,8 +55,8 @@ export function buildFlowItems(
   const steps = tour ? [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder) : [];
   const sections: Record<FlowItemKind, FlowItem[]> = {
     finding: findings.filter(isToDecide).map(finding => findingItem(finding, session)),
-    decision: steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision', session)),
-    interface: steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface', session)),
+    decision: steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision')),
+    interface: steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface')),
   };
   return order.flatMap(kind => sections[kind]);
 }
@@ -97,17 +97,12 @@ export function findingKey(finding: Finding): string {
   return `finding:${finding.thread.id}`;
 }
 
-/** The finding's decided key in the flow of this session; see `FlowItem.decidedKey`. */
-export function findingDecidedKey(finding: Finding, session: FlowSession = PLAIN_SESSION): string {
-  return decidedKeyOf(findingKey(finding), findingChange(finding, session), session.headSha);
-}
-
 function findingItem(finding: Finding, session: FlowSession): FlowItem {
   const { thread } = finding;
   const change = findingChange(finding, session);
   return {
     key: findingKey(finding),
-    decidedKey: decidedKeyOf(findingKey(finding), change, session.headSha),
+    decidedKey: findingDecidedKey(finding),
     kind: 'finding',
     change,
     filePath: thread.filePath,
@@ -119,12 +114,12 @@ function findingItem(finding: Finding, session: FlowSession): FlowItem {
   };
 }
 
-function stepItem(step: TourStep, kind: 'decision' | 'interface', session: FlowSession): FlowItem {
+function stepItem(step: TourStep, kind: 'decision' | 'interface'): FlowItem {
   const key = `step:${step.id}`;
   const change = step.change ?? null;
   return {
     key,
-    decidedKey: decidedKeyOf(key, change, session.headSha),
+    decidedKey: decidedKeyOf(key, step.revision ?? null),
     kind,
     change,
     filePath: step.filePath,
@@ -147,9 +142,14 @@ export function findingChange(finding: Finding, session: FlowSession = PLAIN_SES
   return session.updated && !finding.thread.carried ? 'new' : null;
 }
 
+/** The finding's decided key; see `FlowItem.decidedKey`. */
+export function findingDecidedKey(finding: Finding): string {
+  return decidedKeyOf(findingKey(finding), finding.thread.revision ?? null);
+}
+
 /** The one place the revision goes on a decided key. */
-export function decidedKeyOf(key: string, change: FlowItemChange | null, headSha: string | null): string {
-  return change === 'changed' && headSha ? `${key}@${headSha.slice(0, 7)}` : key;
+function decidedKeyOf(key: string, revision: string | null): string {
+  return revision ? `${key}@${revision.slice(0, 7)}` : key;
 }
 
 /** The key after `key`, or null past the last item. An unknown key starts at the first item. */

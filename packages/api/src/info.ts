@@ -38,6 +38,11 @@ export interface RepoInfoResponse {
   headSha?: string;
   /** What is new since the head the carried review was made at, or null when the review was not carried. */
   update?: ReviewUpdate | null;
+  /**
+   * The ids of the user's sessions of the same pull request created before this one, newest first.
+   * The flow takes the reader's decisions from the newest of them on a first visit.
+   */
+  earlierSessions?: string[];
 }
 
 /** The commits between the head a carried review was made at and the session's head. */
@@ -49,6 +54,8 @@ export interface ReviewUpdate {
   moreCommits: number;
   /** The previous head is not an ancestor of the head: the branch was rebased or force-pushed. */
   rewritten: boolean;
+  /** How many walkthrough steps the agent removed while it updated the review at this head. */
+  stepsRemoved: number;
 }
 
 export const UPDATE_COMMIT_LIMIT = 30;

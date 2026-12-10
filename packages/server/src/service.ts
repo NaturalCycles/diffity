@@ -194,7 +194,8 @@ export class ReviewService {
   private readonly diffCache = new Cache<string>();
   private readonly filesCache = new Cache<NameStatus[]>();
   private readonly severitiesCache = new Cache<string[]>();
-  private readonly updateCache = new Cache<Omit<ReviewUpdate, 'previousHead'>>();
+  private readonly updateCache = new Cache<Omit<ReviewUpdate, 'previousHead' | 'stepsRemoved'>>();
+  private readonly earlierCache = new Cache<string[]>();
   /** One GitHub mutation per user at a time, so a second submit sees the first one's comments. */
   private readonly githubLock = keyedSerializer();
   private readonly reviewRequestCache = new Map<string, { token: string; at: number; requests: Promise<ReviewRequest[]> }>();
@@ -649,11 +650,22 @@ export class ReviewService {
         ]);
         return { commits: log.commits, moreCommits: Math.max(0, log.total - log.commits.length), rewritten: !ancestor };
       });
-      return { previousHead, ...found };
+      return { previousHead, ...found, stepsRemoved: session.stepsRemoved };
     } catch (err) {
       console.warn(`Listing the commits of session ${session.id} since ${previousHead.slice(0, 7)} failed: ${err instanceof Error ? err.message : String(err)}`);
-      return { previousHead, commits: [], moreCommits: 0, rewritten: false };
+      return { previousHead, commits: [], moreCommits: 0, rewritten: false, stepsRemoved: session.stepsRemoved };
     }
+  }
+
+  /**
+   * The user's sessions of the same pull request created before this one, newest first. Sessions
+   * are only ever added after it, so the answer is kept per session.
+   */
+  async earlierSessions(session: ReviewSessionRecord): Promise<string[]> {
+    if (session.prNumber === null) {
+      return [];
+    }
+    return this.earlierCache.get(session.id, () => this.reviews.earlierPrSessionIds(session.userId, session.id));
   }
 
   async changedFiles(session: ReviewSessionRecord): Promise<NameStatus[]> {

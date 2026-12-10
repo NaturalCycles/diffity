@@ -113,8 +113,10 @@ commits yet. The agent reviews only the new commits (`get_diff` with
 wording or place, or `fixed` with a note, which resolves it), and edits the walkthrough with
 `tour_step` `after`, `tour_step_amend` and `tour_step_delete`. Once the update is done the flow opens
 once on **What changed**: the new commits, the fixed, changed and new findings, the new and amended
-steps, and how many findings were kept or not rechecked. The rail marks new and changed items.
-Decisions made at the older head carry over, except on a finding or step that changed.
+steps, how many steps were removed, and how many findings were kept or not rechecked. The rail marks new and changed items.
+On the first visit to the newer session, however it is opened, the flow takes the reader's
+decisions from their newest earlier session of the pull request. A finding or step the agent
+reworded or amended is decided again, once per revision.
 
 ### Live questions and the attendant
 

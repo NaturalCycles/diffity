@@ -171,6 +171,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       postedReview: session.postedReview,
       headSha: session.headSha,
       update: await service.reviewUpdate(session),
+      earlierSessions: await service.earlierSessions(session),
     } satisfies RepoInfoResponse);
   }));
 

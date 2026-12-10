@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { CommentThread, ReviewRun, ReviewState, Tour } from '@diffity/api';
 import { firstItemKey, nextItemKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
-import { loadDecided, onPrReadKey, saveDecided } from '../lib/flow-progress';
+import { loadDecidedOrEarlier, onPrReadKey, saveDecided } from '../lib/flow-progress';
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
 import { isReviewOutstanding } from '../lib/review-status';
 
@@ -182,14 +182,21 @@ export type ChangesScreen = { seenKey: string } | null;
  * decided keys once their screen is shown (see `onPrReadKey`). From their screen, `next` goes to
  * posting and `previous` to the last item, or to the brief when the queue is empty. With `changes`,
  * the "What changed" screen comes before the brief, opens by itself on the brief until it has been
- * seen once, and `next` goes from it to the brief.
+ * seen once, and `next` goes from it to the brief. On a first visit the decisions start as those
+ * kept for the newest of `earlierSessions`, the reader's older sessions of the same pull request.
  */
-export function useFlow(sessionId: string, items: FlowItem[], onPr: OnPrThreads = NO_ON_PR_THREADS, changes: ChangesScreen = null) {
+export function useFlow(
+  sessionId: string,
+  items: FlowItem[],
+  onPr: OnPrThreads = NO_ON_PR_THREADS,
+  changes: ChangesScreen = null,
+  earlierSessions: readonly string[] = [],
+) {
   const { keys: onPrKeys, readKey } = onPr;
   const [searchParams, setSearchParams] = useSearchParams();
   const at = searchParams.get(AT_PARAM);
   const screen = useMemo(() => screenAt(at), [at]);
-  const [decided, setDecided] = useState<Set<string>>(() => loadDecided(sessionId));
+  const [decided, setDecided] = useState<Set<string>>(() => loadDecidedOrEarlier(sessionId, earlierSessions));
   const changesUnseen = changes !== null && !decided.has(changes.seenKey);
   useEffect(() => {
     if (changesUnseen && at === null) {

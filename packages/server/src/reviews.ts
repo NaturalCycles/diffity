@@ -62,6 +62,8 @@ export interface ReviewSessionRecord {
   postedReview: PostedReview | null;
   /** The head the review carried into this session was made at; null when no finished review was carried. */
   updateFromSha: string | null;
+  /** How many walkthrough steps the agent removed while it updated the carried review at this head. */
+  stepsRemoved: number;
   createdAt: string;
 }
 
@@ -89,6 +91,7 @@ interface SessionRow {
   posted_review_event: string | null;
   posted_review_at: string | null;
   update_from_sha: string | null;
+  steps_removed: number;
 }
 
 interface ThreadRow {
@@ -110,6 +113,7 @@ interface ThreadRow {
   recheck_note: string | null;
   recheck_previous_body: string | null;
   recheck_head_sha: string | null;
+  revised_head_sha: string | null;
   created_at: string;
   updated_at: string;
   /** The head of the session the thread is in, joined in for `carried` and `recheck`. */
@@ -150,6 +154,9 @@ interface TourStepRow {
   change: string | null;
   created_at: string;
 }
+
+/** As many as the browser keeps the reader's progress for. */
+const EARLIER_SESSIONS_LIMIT = 20;
 
 const THREAD_SELECT = 'SELECT t.*, s.head_sha AS session_head_sha FROM threads t JOIN sessions s ON s.id = t.session_id';
 
@@ -215,6 +222,7 @@ function rowToSession(row: SessionRow): ReviewSessionRecord {
     fileGroups: fileGroupsOf(row.file_groups),
     postedReview: postedReviewOf(row),
     updateFromSha: row.update_from_sha,
+    stepsRemoved: row.steps_removed,
     createdAt: row.created_at,
   };
 }
@@ -285,6 +293,7 @@ function rowToThread(row: ThreadRow, comments: Comment[]): CommentThread {
     githubCommentId: row.github_comment_id,
     carried: row.carried_head_sha !== null && row.carried_head_sha === row.session_head_sha,
     recheck: recheckOf(row),
+    revision: row.revised_head_sha,
     comments,
   };
 }
@@ -314,6 +323,7 @@ function rowToStep(row: TourStepRow, headSha: string): TourStep {
     kind: isTourStepKind(row.kind) ? row.kind : 'stop',
     createdAt: row.created_at,
     change: row.changed_head_sha === headSha && isStepChange(row.change) ? row.change : null,
+    revision: row.change === 'changed' ? row.changed_head_sha : null,
   };
 }
 
@@ -469,6 +479,18 @@ export class Reviews {
       [userId, repoId, prNumber, excludeId],
     );
     return rows.map(rowToSession);
+  }
+
+  /** The ids of the user's sessions of this pull request created before `sessionId`, newest first. */
+  async earlierPrSessionIds(userId: string, sessionId: string): Promise<string[]> {
+    const rows = await this.db.query<{ id: string }>(
+      `SELECT p.id FROM sessions p JOIN sessions s ON s.id = $2 AND s.user_id = $1
+        WHERE p.user_id = $1 AND p.repo_id = s.repo_id AND p.pr_number = s.pr_number
+          AND (p.created_at, p.seq) < (s.created_at, s.seq)
+        ORDER BY p.created_at DESC, p.seq DESC LIMIT ${EARLIER_SESSIONS_LIMIT}`,
+      [userId, sessionId],
+    );
+    return rows.map(row => row.id);
   }
 
   /**
@@ -693,7 +715,8 @@ export class Reviews {
   /**
    * Records the agent's verdict on a finding at `headSha`. `previousBody` is the finding's wording
    * before a `changed` verdict rewords it; the first one given at a head is kept, so the reader sees
-   * the wording they read before the update.
+   * the wording they read before the update. A `changed` verdict also makes `headSha` the finding's
+   * revision, which later verdicts and carries keep.
    */
   async recordRecheck(
     userId: string,
@@ -703,7 +726,8 @@ export class Reviews {
     await this.db.query(
       `UPDATE threads SET recheck_verdict = $1, recheck_note = $2,
          recheck_previous_body = COALESCE(CASE WHEN recheck_head_sha = $4 THEN recheck_previous_body END, $3),
-         recheck_head_sha = $4
+         recheck_head_sha = $4,
+         revised_head_sha = CASE WHEN $1 = 'changed' THEN $4 ELSE revised_head_sha END
        WHERE id = $5 AND user_id = $6`,
       [recheck.verdict, recheck.note, recheck.previousBody, recheck.headSha, threadId, userId],
     );
@@ -933,18 +957,31 @@ export class Reviews {
     );
   }
 
-  /** The steps after it move up, so the order stays without gaps. */
-  async deleteTourStep(userId: string, stepId: string): Promise<void> {
+  /**
+   * The steps after it move up, so the order stays without gaps. `removedAt`, the session's head
+   * while its carried review is updated, counts the removal on that session, unless the step was
+   * added at that head.
+   */
+  async deleteTourStep(userId: string, stepId: string, removedAt: string | null = null): Promise<void> {
     await this.db.transaction(async tx => {
-      const deleted = await tx.one<{ tour_id: string; sort_order: number }>(
-        'DELETE FROM tour_steps WHERE id = $1 AND user_id = $2 RETURNING tour_id, sort_order',
+      const deleted = await tx.one<{ tour_id: string; sort_order: number; changed_head_sha: string | null; change: string | null }>(
+        'DELETE FROM tour_steps WHERE id = $1 AND user_id = $2 RETURNING tour_id, sort_order, changed_head_sha, change',
         [stepId, userId],
       );
-      if (deleted) {
-        await tx.query('UPDATE tour_steps SET sort_order = sort_order - 1 WHERE tour_id = $1 AND sort_order > $2', [
-          deleted.tour_id,
-          deleted.sort_order,
-        ]);
+      if (!deleted) {
+        return;
+      }
+      await tx.query('UPDATE tour_steps SET sort_order = sort_order - 1 WHERE tour_id = $1 AND sort_order > $2', [
+        deleted.tour_id,
+        deleted.sort_order,
+      ]);
+      const addedThen = deleted.change === 'new' && deleted.changed_head_sha === removedAt;
+      if (removedAt !== null && !addedThen) {
+        await tx.query(
+          `UPDATE sessions SET steps_removed = steps_removed + 1
+            WHERE user_id = $1 AND head_sha = $2 AND id = (SELECT session_id FROM tours WHERE id = $3)`,
+          [userId, removedAt, deleted.tour_id],
+        );
       }
     });
   }

@@ -84,5 +84,10 @@ export interface CommentThread {
   carried?: boolean;
   /** The agent's check of the finding at this session's head, or null when there was none. */
   recheck?: Recheck | null;
+  /**
+   * The head at which the agent last reworded or moved the finding, at this head or an older one;
+   * null when it never did. A decision made on an earlier wording does not count for this one.
+   */
+  revision?: string | null;
   comments: Comment[];
 }

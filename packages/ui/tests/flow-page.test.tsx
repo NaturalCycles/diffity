@@ -1325,12 +1325,12 @@ describe('posting from the last screen', () => {
 describe('a review updated for a newer head', () => {
   const HEAD = 'b'.repeat(40);
   const PREVIOUS = 'a'.repeat(40);
-  const update = { previousHead: PREVIOUS, commits: [{ sha: 'c'.repeat(40), subject: 'Fix the flag' }], moreCommits: 2, rewritten: false };
+  const update = { previousHead: PREVIOUS, commits: [{ sha: 'c'.repeat(40), subject: 'Fix the flag' }], moreCommits: 2, rewritten: false, stepsRemoved: 0 };
 
-  function updated(done = true): Partial<RepoInfoResponse> {
+  function updated(done = true, fields: Partial<typeof update> = {}): Partial<RepoInfoResponse> {
     return {
       headSha: HEAD,
-      update,
+      update: { ...update, ...fields },
       review: { state: done ? 'done' : 'none', queuedAt: null, startedAt: null, doneAt: null, note: '', update: { previousHead: PREVIOUS } },
     };
   }
@@ -1341,7 +1341,7 @@ describe('a review updated for a newer head', () => {
       recheck: { verdict: 'kept', note: null, previousBody: null }, comments: [makeComment({ id: 'c-kept', body: 'P3: The name is vague.' })],
     }),
     makeThread({
-      id: 'reworded', sessionId: 's1', filePath: 'src/view.ts', startLine: 2, endLine: 2, carried: true,
+      id: 'reworded', sessionId: 's1', filePath: 'src/view.ts', startLine: 2, endLine: 2, carried: true, revision: HEAD,
       recheck: { verdict: 'changed', note: null, previousBody: 'P1: The flag is set twice.' },
       comments: [makeComment({ id: 'c-reworded', body: 'P1: The flag is always true.' })],
     }),
@@ -1354,7 +1354,7 @@ describe('a review updated for a newer head', () => {
 
   const updatedTours: Tour[] = [{
     ...tours[0],
-    steps: [{ ...step('d1', 1, 'decision', 'run returns one more'), change: 'changed' }, step('stop', 2, 'stop', 'the change')],
+    steps: [{ ...step('d1', 1, 'decision', 'run returns one more'), change: 'changed', revision: HEAD }, step('stop', 2, 'stop', 'the change')],
   }];
 
   it('opens on the "What changed" screen once, with fixed, changed and new apart', async () => {
@@ -1401,6 +1401,25 @@ describe('a review updated for a newer head', () => {
   it('says there was nothing to change when the update kept every finding', () => {
     mount({ threads: [carriedThreads[0]], infoExtra: updated() });
     expect(screen.getByText('The new commits did not change any finding or walkthrough step.')).toBeTruthy();
+  });
+
+  it('counts the removed walkthrough steps, and then does not say that nothing changed', () => {
+    mount({ threads: [carriedThreads[0]], infoExtra: updated(true, { stepsRemoved: 2 }) });
+    expect(screen.getByText('2 walkthrough steps removed')).toBeTruthy();
+    expect(screen.queryByText('The new commits did not change any finding or walkthrough step.')).toBeNull();
+  });
+
+  it('does not say that nothing changed while a carried finding has no verdict', () => {
+    mount({ threads: [{ ...carriedThreads[0], recheck: null }], infoExtra: updated() });
+    expect(screen.getByText('Not rechecked: 1')).toBeTruthy();
+    expect(screen.queryByText('The new commits did not change any finding or walkthrough step.')).toBeNull();
+  });
+
+  it('takes the decisions of the newest earlier session on a first visit', () => {
+    saveDecided('older', ['finding:kept']);
+    mount({ threads: carriedThreads, infoExtra: { ...updated(), earlierSessions: ['older'] } }, '/diff?mode=flow&at=brief');
+    const kept = rail().getByText('The name is vague.').closest('button');
+    expect(kept?.textContent).toContain('decided');
   });
 
   it('says on the brief that carried findings are not checked yet before the update', () => {

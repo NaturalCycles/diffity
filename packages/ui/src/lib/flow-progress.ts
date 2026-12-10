@@ -48,15 +48,23 @@ export function changesSeenKey(headSha: string): string {
 }
 
 /**
- * Brings the decisions made on a session to the newer session its findings moved to, so the reader
- * does not decide them again. The newer session's own decisions are kept.
+ * The decisions kept for the session. On a first visit, with nothing kept for it yet, they are the
+ * ones kept for the newest of `earlierSessionIds` that has any, so decisions made at an older head
+ * of the pull request carry to the newer one however the reader got there. They are then kept for
+ * this session too.
  */
-export function carryDecided(fromSessionId: string, toSessionId: string): void {
-  const carried = loadDecided(fromSessionId);
-  if (carried.size === 0 || fromSessionId === toSessionId) {
-    return;
+export function loadDecidedOrEarlier(sessionId: string, earlierSessionIds: readonly string[]): Set<string> {
+  const { entries } = readStore();
+  if (entries[sessionId]) {
+    return loadDecided(sessionId);
   }
-  saveDecided(toSessionId, new Set([...loadDecided(toSessionId), ...carried]));
+  const earlier = earlierSessionIds.find(id => entries[id]);
+  if (earlier === undefined) {
+    return new Set();
+  }
+  const decided = loadDecided(earlier);
+  saveDecided(sessionId, decided);
+  return decided;
 }
 
 /** Which items of a session's review flow the reader has decided on, kept in this browser only. */
