@@ -91,7 +91,7 @@ export function DiffPage() {
       .finally(() => setGithubDetailsLoading(false));
   }, [info?.github]);
 
-  const { data: serverThreads, isFetched: threadsFetched } = useReviewThreads(reviewsEnabled ? sessionId : null);
+  const { data: serverThreads, isFetched: threadsFetched, isSuccess: threadsLoaded } = useReviewThreads(reviewsEnabled ? sessionId : null);
   const threads = reviewsEnabled && serverThreads ? serverThreads : [];
   const commentActions = useCommentActions(sessionId, reviewsEnabled);
   const answerAlerts = useAnswerAlerts(reviewsEnabled ? serverThreads : undefined, isThreadOnScreen);
@@ -103,7 +103,7 @@ export function DiffPage() {
   const requestReview = useRequestReview();
 
   const openFindings = useMemo(() => countOwnAgentFindings(threads), [threads]);
-  const title = pageTitle(reviewsEnabled && !threadsFetched ? null : {
+  const title = pageTitle(reviewsEnabled && !threadsLoaded ? null : {
     reviewState: info?.review?.state,
     agentWorking: (liveStatus?.working ?? 0) > 0,
     openFindings,
@@ -443,13 +443,6 @@ export function DiffPage() {
   });
   const waitingFor = useReviewWaiting({ mode: review.mode, review: info?.review, arrival });
   const refreshThreads = useCallback(() => queryClient.invalidateQueries({ queryKey: ['threads'] }), [queryClient]);
-  // Threads and the live status are not polled while the tab is hidden, where the title is read:
-  // a change of the review's state fetches both, so the symbol goes with what the review left.
-  const reviewState = info?.review?.state;
-  useEffect(() => {
-    void queryClient.invalidateQueries({ queryKey: ['threads'] });
-    void queryClient.invalidateQueries({ queryKey: ['live-status'] });
-  }, [reviewState, queryClient]);
   const pullNote = useAutoPull(sessionId, !!info?.github && !!githubDetails, refreshThreads);
 
   useKeyboard({

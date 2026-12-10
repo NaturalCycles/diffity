@@ -75,11 +75,7 @@ export function fetchRepoInfo(): Promise<RepoInfoResponse> {
 }
 
 export async function fetchThreads(sessionId: string, status?: ThreadStatus): Promise<CommentThread[]> {
-  const res = await apiRequest(apiPath(buildUrl('/api/threads', { session: sessionId, status })));
-  if (!res.ok) {
-    return [];
-  }
-  return res.json();
+  return apiFetch(buildUrl('/api/threads', { session: sessionId, status }));
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
