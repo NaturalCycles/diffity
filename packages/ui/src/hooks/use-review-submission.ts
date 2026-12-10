@@ -148,8 +148,9 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
 
       const rejected = `${result.failed} comment${result.failed !== 1 ? 's' : ''} rejected`;
       // GitHub can take a review while the server held back comments it could not place.
-      if (result.failed > 0 && !result.accepted) {
-        toast.error(`Review not submitted — ${rejected}`, { description: result.errors.join('\n') });
+      if (!result.accepted && (result.failed > 0 || result.errors.length > 0)) {
+        // A refused approval or summary has no comment to count, only GitHub's reason.
+        toast.error(result.failed > 0 ? `Review not submitted — ${rejected}` : 'Review not submitted', { description: result.errors.join('\n') });
         return;
       }
       const skipped = result.skipped > 0 ? ` (${result.skipped} already on the PR)` : '';

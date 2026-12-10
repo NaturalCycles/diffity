@@ -64,4 +64,17 @@ describe('a review GitHub took while some comments were held back', () => {
     expect(onSubmitted).not.toHaveBeenCalled();
     expect(result.current.isChosen('placed')).toBe(true);
   });
+
+  it('is not posted when GitHub refused a review without comments', async () => {
+    answer({ accepted: false, submitted: 0, submittedThreadIds: [], failed: 0, errors: ['Can not approve your own pull request'] });
+    const onSubmitted = vi.fn();
+    const { result } = renderHook(() => useReviewSubmission({ details, threads, sessionId: 's1', onSubmitted }));
+    await waitFor(() => expect(result.current.chosen).toHaveLength(2));
+    act(() => result.current.setEvent('APPROVE'));
+
+    await act(() => result.current.submit());
+
+    expect(onSubmitted).not.toHaveBeenCalled();
+    expect(result.current.event).toBe('APPROVE');
+  });
 });
