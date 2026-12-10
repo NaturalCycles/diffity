@@ -1,9 +1,6 @@
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
 import type { ReviewRun } from '../../lib/api';
+import { canAskForReview, reviewStatus } from '../../lib/review-status';
 import { Spinner } from '../icons/spinner';
-
-dayjs.extend(relativeTime);
 
 interface ReviewBannerProps {
   review: ReviewRun;
@@ -28,7 +25,8 @@ const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
  */
 export function ReviewBanner(props: ReviewBannerProps) {
   const { review, findings, ready, onReload, agentListening = false, agentCalled = false, agentReachable = false, onRequestReview } = props;
-  const canRequest = (agentListening || agentReachable) && !!onRequestReview;
+  const canRequest = canAskForReview(agentListening, agentReachable) && !!onRequestReview;
+  const status = reviewStatus(review, { findings, agentCalled, ready });
   const requestButton = (label: string) => (
     <button
       type="button"
@@ -39,59 +37,51 @@ export function ReviewBanner(props: ReviewBannerProps) {
     </button>
   );
 
-  if (review.state === 'queued') {
+  if (review.state === 'queued' && status) {
     return (
       <div role="status" data-testid="review-banner" data-state="queued" className={`${BAR} border-accent/40 bg-accent/10`}>
         <Spinner className="w-3.5 h-3.5 text-accent shrink-0" />
-        <span className="font-medium">Queued for your agent</span>
-        {review.queuedAt && <span className="text-text-secondary">since {dayjs(review.queuedAt).fromNow()}</span>}
+        <span className="font-medium">{status.label}</span>
+        {status.detail && <span className="text-text-secondary">{status.detail}</span>}
       </div>
     );
   }
 
-  if (review.state === 'claimed') {
+  if (review.state === 'claimed' && status) {
     return (
       <div role="status" data-testid="review-banner" data-state="claimed" className={`${BAR} border-accent/40 bg-accent/10`}>
         <Spinner className="w-3.5 h-3.5 text-accent shrink-0" />
-        <span className="font-medium">Your agent picked this up…</span>
-        {review.queuedAt && <span className="text-text-secondary">queued {dayjs(review.queuedAt).fromNow()}</span>}
+        <span className="font-medium">{status.label}</span>
+        {status.detail && <span className="text-text-secondary">{status.detail}</span>}
       </div>
     );
   }
 
-  if (review.state === 'reviewing') {
+  if (review.state === 'reviewing' && status) {
     return (
       <div role="status" data-testid="review-banner" data-state="reviewing" className={`${BAR} border-accent/40 bg-accent/10`}>
         <Spinner className="w-3.5 h-3.5 text-accent shrink-0" />
-        <span className="font-medium">Reviewing…</span>
-        <span className="text-text-secondary">
-          {findings === 0
-            ? 'no findings yet'
-            : `${findings} finding${findings === 1 ? '' : 's'} so far`}
-          {review.startedAt ? ` · started ${dayjs(review.startedAt).fromNow()}` : ''}
-          {review.note ? ` · ${review.note}` : ''}
-        </span>
+        <span className="font-medium">{status.label}</span>
+        <span className="text-text-secondary">{status.detail}</span>
         <span className="ml-auto text-text-muted">Wait for it to finish before approving.</span>
       </div>
     );
   }
 
-  if (review.state === 'stale') {
+  if (review.state === 'stale' && status) {
     return (
       <div role="status" data-testid="review-banner" data-state="stale" className={`${BAR} border-border bg-bg-secondary`}>
-        <span className="font-medium">{agentCalled ? 'Agent called, starting…' : 'No agent picked this up'}</span>
-        <span className="text-text-secondary">
-          Ask an agent to review it with the diffity <code>review</code> prompt, or to attend your queue.
-        </span>
+        <span className="font-medium">{status.label}</span>
+        <span className="text-text-secondary"><StaleReviewHint /></span>
         {canRequest && <span className="ml-auto">{requestButton('Ask again')}</span>}
       </div>
     );
   }
 
-  if (review.state === 'done' && ready) {
+  if (review.state === 'done' && status) {
     return (
       <div role="status" data-testid="review-banner" data-state="ready" className={`${BAR} border-accent/40 bg-accent/10`}>
-        <span className="font-medium">Review ready</span>
+        <span className="font-medium">{status.label}</span>
         <button
           type="button"
           onClick={onReload}
@@ -113,4 +103,9 @@ export function ReviewBanner(props: ReviewBannerProps) {
   }
 
   return null;
+}
+
+/** What to do about a review nobody picked up. */
+export function StaleReviewHint() {
+  return <>Ask an agent to review it with the diffity <code>review</code> prompt, or to attend your queue.</>;
 }

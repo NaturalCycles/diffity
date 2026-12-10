@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { CommentThread, Tour } from '@diffity/api';
+import type { CommentThread, ReviewRun, ReviewState, Tour } from '@diffity/api';
 import { firstItemKey, nextItemKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
 import { loadDecided, saveDecided } from '../lib/flow-progress';
 import { readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
+import { isReviewOutstanding } from '../lib/review-status';
 
 /** Where the diff should open when the flow hands the reader over to it. */
 export interface DiffTarget {
@@ -24,13 +25,14 @@ export function useReviewMode(input: {
   ready: boolean;
   threads: CommentThread[];
   tours: Tour[] | undefined;
+  reviewState?: ReviewState;
   reveal: (target: DiffTarget) => boolean;
 }) {
-  const { sessionId, ready, threads, tours, reveal } = input;
+  const { sessionId, ready, threads, tours, reviewState, reveal } = input;
   const [searchParams] = useSearchParams();
   const [mode, setModeState] = useState<ReviewMode | null>(null);
   if (mode === null && ready) {
-    setModeState(resolveMode(searchParams.get('mode'), sessionId ? readStoredMode(sessionId) : null, threads, tours));
+    setModeState(resolveMode(searchParams.get('mode'), sessionId ? readStoredMode(sessionId) : null, threads, tours, reviewState));
   }
 
   const setMode = useCallback((next: ReviewMode) => {
@@ -64,6 +66,26 @@ export function useReviewMode(input: {
   }, [mode, reveal]);
 
   return { mode, setMode, openInDiff };
+}
+
+/**
+ * The review the flow waits for in place of its content, or null when the flow can show. A review
+ * that finishes while the flow waits is taken in at once, so the reader goes straight on to its
+ * brief.
+ */
+export function useReviewWaiting(input: {
+  mode: ReviewMode | null;
+  review: ReviewRun | null | undefined;
+  arrival: { ready: boolean; reload: () => void };
+}): ReviewRun | null {
+  const { mode, review, arrival: { ready, reload } } = input;
+  const takeIn = mode === 'flow' && ready;
+  useEffect(() => {
+    if (takeIn) {
+      reload();
+    }
+  }, [takeIn, reload]);
+  return mode === 'flow' && review && (isReviewOutstanding(review.state) || takeIn) ? review : null;
 }
 
 export type FlowScreen = { kind: 'brief' } | { kind: 'item'; key: string } | { kind: 'post' };
