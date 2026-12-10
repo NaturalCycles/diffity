@@ -680,7 +680,10 @@ export class ReviewService {
     if (repeated.size > 0) {
       throw new ServiceError(`A file goes in one group only; ${[...repeated].map(file => `"${file}"`).join(', ')} ${repeated.size === 1 ? 'is' : 'are'} in more than one`);
     }
-    await this.reviews.setFileGroups(session.userId, session.id, groups.map(group => ({ title: group.title, files: [...group.files] })));
+    for (const group of groups) {
+      assertGroupExtras(group);
+    }
+    await this.reviews.setFileGroups(session.userId, session.id, groups.map(storedGroup));
   }
 
   /**
@@ -1034,4 +1037,41 @@ function sessionMode(input: CreateSessionInput): 'pr' | 'shas' | 'patch' {
     return 'patch';
   }
   throw new ServiceError('Give exactly one of: pr; base and head; base and patch');
+}
+
+export const GROUP_NOTE_LIMIT = 200;
+export const GROUP_EXAMPLE_LINE_LIMIT = 6;
+
+function assertGroupExtras(group: FileGroup): void {
+  const note = group.note?.trim() ?? '';
+  if (note.length > GROUP_NOTE_LIMIT) {
+    throw new ServiceError(`The note of "${group.title}" is ${note.length} characters; keep it to one sentence of at most ${GROUP_NOTE_LIMIT}`);
+  }
+  const { example } = group;
+  if (!example) {
+    return;
+  }
+  if (!group.files.includes(example.file)) {
+    throw new ServiceError(`The example of "${group.title}" is in "${example.file}", which is not one of the group's files`);
+  }
+  const endLine = example.endLine ?? example.line;
+  if (endLine < example.line) {
+    throw new ServiceError(`The example of "${group.title}" has endLine before line`);
+  }
+  const lines = endLine - example.line + 1;
+  if (lines > GROUP_EXAMPLE_LINE_LIMIT) {
+    throw new ServiceError(`The example of "${group.title}" is ${lines} lines; show at most ${GROUP_EXAMPLE_LINE_LIMIT}`);
+  }
+}
+
+/** The group as it is kept: an empty note is no note. */
+function storedGroup(group: FileGroup): FileGroup {
+  const note = group.note?.trim();
+  const { example } = group;
+  return {
+    title: group.title,
+    files: [...group.files],
+    ...(note ? { note } : {}),
+    ...(example ? { example: { file: example.file, line: example.line, endLine: example.endLine ?? example.line } } : {}),
+  };
 }

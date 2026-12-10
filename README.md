@@ -57,15 +57,22 @@ author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items ar
 the browser.
 
 The page opens in the mode named by `?mode=flow` or `?mode=diff`, else in the reader's last choice
-on that session, else in the flow when the session has an open finding by an agent or a finished
-walkthrough, else in the diff.
+on that session, else in the flow when an agent's review is under way or the session has an open
+finding by an agent or a finished walkthrough, else in the diff. The mode and the flow's screen
+(`?at=` an item, or `post`) are in the URL, so the browser's Back returns to the screen the reader
+left. While the agent's review is queued or under way the flow shows a waiting screen, and the
+brief once the review is done.
 
 The agent shapes the flow with two tools. `tour_step` takes an optional `kind`: `stop` (the
 default) is a stop in the reading order, `decision` is a choice the author made that the reader
 should agree with or question, and `interface` is a change that other code or users depend on.
 `set_groups` groups the diff's files by purpose for the brief; each file goes in one group, a new
-call replaces the groups, and files left out appear under "Other". Without groups the brief groups
-files by their top two directories, then tests, then docs. On a pull request session with GitHub
+call replaces the groups, and files left out appear under "Other". A group can carry a `note`, one
+sentence on what the reader needs to get past it, and an `example`, up to six new-side lines of one
+of its files that show a change all its files share; the brief shows both without opening the
+group. An opened group lists its files with their findings, and a file of up to 40 changed lines
+shows its change in place. Without groups the brief groups files by their top two directories, then
+tests, then docs. On a pull request session with GitHub
 connected, the page brings in the pull request's GitHub threads once per page load.
 
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
@@ -98,14 +105,24 @@ session: questions from any review page, and sessions handed over for review. Wh
 the queue, the **Sessions** page says **Agent listening** and each waiting pull request's button
 becomes **Create and review**: it creates the session, queues it for the agent, and opens the page,
 whose banner follows the review from *Queued for your agent* and *Your agent picked this up…*
-through *Reviewing… n findings so far* to **Review ready · Reload**, which takes in the findings and
-the reading order. An existing session goes to the agent from its banner's **Ask your agent to
+through *Reviewing… n findings so far* to **Review ready · Open the review**, which takes in the
+findings and the reading order and opens the flow on its brief. An existing session goes to the agent from its banner's **Ask your agent to
 review**, or from the **review** button beside it on the Sessions page; an agent hands a session
 over with `create_session { …, review: true }`. While the agent works on requests, the Sessions
 page says **Agent working on n requests**. One review waits per session;
 `review_done` settles it, a review an agent has started is not handed to another, and one nobody
 holds 15 minutes after it was queued shows as not picked up. The `review` prompt's **Attend**
 section is the agent's side of it.
+
+Without an agent listening, diffity can call one: on **Settings** the user sets a Claude routine
+(an API trigger) for diffity to fire when they ask for a review or ask a question. The fire's
+payload is one data line with the session and a token for that session only. The routine's prompt,
+shown on Settings to copy, is a bootstrap: it holds the user's limits (never change code, never
+`post_review`, the repository's rules as the only standard), writes a small helper that calls the
+MCP endpoint with the token, and calls `get_method { session }`. That tool returns the method the
+run follows: listening on `/live/await`, the review steps, which are the same as the `review`
+prompt's, and how to answer questions. A change to the method reaches every routine without
+pasting the prompt again.
 
 `/live/await` bypasses IAP on the load balancer and takes only the live token as a bearer: no
 cookie, no MCP token. A live token is stored hashed, expires after 12 hours, and allows waiting and

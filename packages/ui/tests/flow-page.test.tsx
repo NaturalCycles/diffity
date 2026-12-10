@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { parseDiff } from '@diffity/parser';
 import type { CommentThread, DiffResponse, RepoInfoResponse, Tour, TourStep } from '@diffity/api';
 import { makeComment, makeThread } from './helpers/wire';
@@ -142,14 +144,36 @@ function Harness(props: { threads: CommentThread[]; tours?: Tour[]; groups?: Rep
   );
 }
 
-function mount(props: Parameters<typeof Harness>[0]) {
+let setShownThreads: (threads: CommentThread[]) => void = () => {};
+
+/** The harness with threads a test changes while the page is open. */
+function Changing(props: { threads: CommentThread[] }) {
+  const [shown, setShown] = useState(props.threads);
+  setShownThreads = setShown;
+  return <Harness threads={shown} />;
+}
+
+function mountChanging(threadsAtStart: CommentThread[], url: string) {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter([{ path: '/diff', element: <Changing threads={threadsAtStart} /> }], { initialEntries: [url] });
   render(
     <QueryClientProvider client={queryClient}>
-      <Harness {...props} />
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+function mount(props: Parameters<typeof Harness>[0], url = '/diff?mode=flow') {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter([{ path: '/diff', element: <Harness {...props} /> }], { initialEntries: [url] });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
       <Toaster />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 function rail() {
@@ -447,5 +471,135 @@ describe('the brief', () => {
 
     const groups = within(screen.getByRole('list', { name: 'Groups' }));
     expect(groups.getAllByRole('button').map(button => button.textContent?.replace(/No findings.*/, ''))).toEqual(['Running', 'Other']);
+  });
+});
+
+function cells(row: Element): string[] {
+  return [...row.querySelectorAll('td')].map(cell => cell.textContent?.trim() ?? '').filter(Boolean);
+}
+
+describe('the place in the flow', () => {
+  it('is in the URL, so Back steps through the screens', async () => {
+    const user = userEvent.setup({ delay: null });
+    const router = mount({ threads }, '/diff?mode=flow&ref=work');
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    await user.keyboard('j');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({ mode: 'flow', ref: 'work', at: 'finding:minor' });
+
+    await act(() => router.navigate(-1));
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    await act(() => router.navigate(-1));
+    expect(current()).toBe('Brief');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Make run return more');
+  });
+
+  it('opens a link to an item on that item, and one to an item no longer there on the brief', () => {
+    mount({ threads }, '/diff?mode=flow&at=finding%3Aminor');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    cleanup();
+
+    mount({ threads }, '/diff?mode=flow&at=finding%3Agone');
+    expect(current()).toBe('Brief');
+  });
+
+  it('names the item that took the place of one that left the queue, so coming back finds it', async () => {
+    const router = mountChanging(threads, '/diff?mode=flow&at=finding%3Amajor');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The flag is always true.');
+
+    act(() => setShownThreads([threads[0]]));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The name is vague.');
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('finding:minor'));
+    expect(router.state.historyAction).toBe('REPLACE');
+
+    const left = `${router.state.location.pathname}${router.state.location.search}`;
+    cleanup();
+    mount({ threads: [threads[0]] }, left);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The name is vague.');
+  });
+
+  it('names the post screen when the last item left the queue while shown', async () => {
+    const router = mountChanging([threads[1]], '/diff?mode=flow&at=finding%3Amajor');
+    act(() => setShownThreads([]));
+    expect(current()).toBe('Post');
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('post'));
+  });
+
+  it('opens the post screen from the URL', () => {
+    mount({ threads }, '/diff?mode=flow&at=post');
+    expect(current()).toBe('Post');
+  });
+});
+
+describe('a group in the brief', () => {
+  it('lists its findings with their detail, and goes to one', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [finding('one', 'src/view.ts', 2, 'P2: Check this. The flag never turns **off**.')] });
+
+    const list = within(screen.getByRole('list', { name: 'Findings in src/view.ts' }));
+    expect(list.getByText('Check this.')).toBeTruthy();
+    expect(list.getByText('off').tagName).toBe('STRONG');
+    await user.click(list.getByRole('button', { name: /Review this finding/ }));
+
+    expect(screen.getByText('Finding 1 of 1')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Check this.');
+  });
+
+  it('names the findings behind each severity chip, also once collapsed', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [
+      finding('a', 'src/view.ts', 2, 'P1: The flag is always true.'),
+      finding('b', 'src/core.ts', 1, 'P1: The name is vague.'),
+      finding('c', 'src/core.ts', 3, 'P3: A nit.'),
+    ] });
+
+    const groups = within(screen.getByRole('list', { name: 'Groups' }));
+    const header = groups.getAllByRole('button', { expanded: true })[0];
+    await user.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect([...header.querySelectorAll('[title]')].map(chip => [chip.textContent, chip.getAttribute('title')])).toEqual([
+      ['P1', 'The name is vague.\nThe flag is always true.'],
+      ['P3', 'A nit.'],
+    ]);
+  });
+
+  it('shows a small file\'s change in place, and can open it in the diff', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [] });
+
+    const groups = within(screen.getByRole('list', { name: 'Groups' }));
+    await user.click(groups.getByRole('button', { name: /^src/ }));
+    const row = groups.getByRole('button', { name: 'src/view.ts' });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    await user.click(row);
+
+    const change = screen.getByRole('region', { name: 'Change in src/view.ts' });
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect([...change.querySelectorAll('tr')].map(cells)).toEqual([
+      ['1', '1', 'export const view = 1;'],
+      ['2', '+', 'export const shown = true;'],
+      ['2', '3', 'const x = 1;'],
+      ['3', '4', 'const y = 2;'],
+    ]);
+    expect(within(change).getByRole('button', { name: 'Open in the diff' })).toBeTruthy();
+  });
+
+  it('shows the agent\'s note and example without being opened', () => {
+    mount({ threads: [], groups: [
+      { title: 'Running', files: ['src/core.ts', 'tests/core.test.ts'], note: 'run returns one more.', example: { file: 'src/core.ts', line: 3 } },
+      { title: 'View', files: ['src/view.ts'], example: { file: 'src/view.ts', line: 30 } },
+    ] });
+
+    const groups = screen.getByRole('list', { name: 'Groups' });
+    expect(within(groups).queryAllByRole('button', { expanded: true })).toHaveLength(0);
+    expect(within(groups).getByText('run returns one more.')).toBeTruthy();
+    const examples = groups.querySelectorAll('figure');
+    expect(examples).toHaveLength(1);
+    expect(examples[0].querySelector('figcaption')?.textContent).toBe('For example, in core.ts');
+    expect([...examples[0].querySelectorAll('tr')].map(cells)).toEqual([
+      ['3', '-', 'return a;'],
+      ['3', '+', 'return a + 1;'],
+    ]);
   });
 });

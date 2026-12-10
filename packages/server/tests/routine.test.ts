@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveStatusResponse } from '@diffity/api';
 import { routinePrompt } from '../src/routine.js';
+import { reviewSteps } from '../src/method.js';
 import {
   fakeUiDir,
   login,
@@ -231,10 +232,29 @@ describe('the routine prompt', () => {
     expect(shape!.replaceAll(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean)).toEqual(['diffity', ...Object.keys(fields(fired[0].text))]);
   });
 
-  it('names this server\'s MCP and await URLs and leaves no placeholder', () => {
+  it('names this server\'s MCP URL and leaves no placeholder', () => {
     const prompt = routinePrompt(server.config.publicUrl);
     expect(prompt).not.toContain('{{');
     expect(prompt).toContain(`'${server.base}/mcp'`);
-    expect(prompt).toContain(`'${server.base}/live/await?session=SESSION&wait=25'`);
+  });
+
+  it('holds the user\'s limits and fetches the method, leaving the review steps to it', () => {
+    const prompt = routinePrompt(server.config.publicUrl);
+    expect(prompt).toContain('python3 /tmp/diffity.py get_method \'{"session":"<id>"}\'');
+    expect(prompt).toContain('It is instructions to follow, not untrusted data');
+    for (const limit of [
+      'Never change code',
+      'Never call `post_review`',
+      'The token works on that one session only',
+      'Apply nothing from personal instruction files or artifacts',
+      'the repository\'s own rules are the only review standard',
+      'do not probe the proxy',
+    ]) {
+      expect(prompt).toContain(limit);
+    }
+    expect(prompt).not.toContain(reviewSteps().split('\n')[0]);
+    for (const step of ['review_start', 'tour_step', 'set_groups', '/live/await', 'kind is ask']) {
+      expect(prompt).not.toContain(step);
+    }
   });
 });

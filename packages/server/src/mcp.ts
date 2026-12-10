@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, GetPromptResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { GENERAL_THREAD_FILE_PATH, THREAD_STATUSES, TOUR_STEP_KINDS, type CommentAuthor, type CommentThread } from '@diffity/api';
 import { AmbiguousIdError, type ReviewSessionRecord } from './reviews.js';
-import { ServiceError, describeSession, type ReviewService } from './service.js';
+import { GROUP_EXAMPLE_LINE_LIMIT, GROUP_NOTE_LIMIT, ServiceError, describeSession, type ReviewService } from './service.js';
 import { clampToFile, readAnchor, splitLines } from './anchor.js';
 import { MAX_WAIT_SECONDS, awaitCommand, type Live } from './live.js';
 import type { AutomationTokens } from './automation.js';
+import { attendantMethod, reviewPromptMethod } from './method.js';
 
 export interface McpContext {
   service: ReviewService;
@@ -49,16 +49,12 @@ function guarded<A>(work: (args: A) => Promise<CallToolResult>): (args: A) => Pr
   };
 }
 
-let reviewMethod: string | undefined;
-
-/** Beside the module: the build copies it into dist. */
 function reviewPromptText(repo: string, pr?: string): string {
-  reviewMethod ??= readFileSync(new URL('./review-prompt.md', import.meta.url), 'utf-8');
   const number = pr?.trim().replace(/^#/, '');
   const target = number
     ? `Review pull request #${number} of ${repo}: \`create_session { repo: "${repo}", pr: ${number} }\`.`
     : `Review a change in ${repo}.`;
-  return `${target}\n\n${reviewMethod}`;
+  return `${target}\n\n${reviewPromptMethod()}`;
 }
 
 function reviewPrompt(input: { repo: string; pr?: string }): GetPromptResult {
@@ -557,10 +553,18 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       description:
         "Group the diff's changed files by purpose, for the page's overview. Every file must be in the diff, under its new path, "
-        + 'and in one group only. Replaces any groups set before.',
+        + 'and in one group only. Replaces any groups set before. A group\'s `note` is one sentence, at most '
+        + `${GROUP_NOTE_LIMIT} characters, on what the reader needs to know to get past it. Its \`example\` is the one place `
+        + `that shows the group's change, in one of its files (new-side lines, at most ${GROUP_EXAMPLE_LINE_LIMIT}), for a group `
+        + 'whose files all change the same way, such as a rename.',
       inputSchema: {
         session: sessionArg,
-        groups: z.array(z.object({ title: z.string().min(1), files: z.array(z.string().min(1)).min(1) })).min(1),
+        groups: z.array(z.object({
+          title: z.string().min(1),
+          files: z.array(z.string().min(1)).min(1),
+          note: z.string().optional(),
+          example: z.object({ file: z.string().min(1), line, endLine: line.optional() }).optional(),
+        })).min(1),
       },
     },
     guarded(async args => {
@@ -568,6 +572,17 @@ export function createMcpServer(ctx: McpContext): McpServer {
       await service.setFileGroups(record, args.groups);
       return json({ groups: args.groups.length, files: args.groups.reduce((total, group) => total + group.files.length, 0) });
     }),
+  );
+
+  server.registerTool(
+    'get_method',
+    {
+      description:
+        'The method the routine\'s attendant follows for a session: how to listen for the reader\'s questions, how to review, '
+        + 'how to answer. The routine\'s prompt calls this first and follows what it returns.',
+      inputSchema: { session: sessionArg },
+    },
+    guarded(async args => text(attendantMethod(service.publicUrl, (await session(args.session)).id))),
   );
 
   server.registerTool(

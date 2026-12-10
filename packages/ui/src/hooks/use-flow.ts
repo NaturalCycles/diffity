@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { CommentThread, Tour } from '@diffity/api';
+import type { CommentThread, ReviewRun, ReviewState, Tour } from '@diffity/api';
 import { firstItemKey, nextItemKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
 import { loadDecided, saveDecided } from '../lib/flow-progress';
-import { readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
+import { isReviewMode, readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
+import { isReviewOutstanding } from '../lib/review-status';
 
 /** Where the diff should open when the flow hands the reader over to it. */
 export interface DiffTarget {
@@ -15,30 +16,50 @@ export interface DiffTarget {
 const REVEAL_ATTEMPTS = 60;
 
 /**
- * Which of the two modes the review page shows. It is settled once, when the threads and the
- * walkthroughs are in; null until then. `reveal` puts the diff at a target and answers false while
- * the diff is not mounted yet, so `openInDiff` keeps asking for a while.
+ * Which of the two modes the review page shows. The URL's `mode` holds it, so Back returns to the
+ * mode the reader left; a URL without one is settled once, when the threads and the walkthroughs
+ * are in, and is null until then. `reveal` puts the diff at a target and answers false while the
+ * diff is not mounted yet, so `openInDiff` keeps asking for a while.
  */
 export function useReviewMode(input: {
   sessionId: string | null;
   ready: boolean;
   threads: CommentThread[];
   tours: Tour[] | undefined;
+  reviewState?: ReviewState;
   reveal: (target: DiffTarget) => boolean;
 }) {
-  const { sessionId, ready, threads, tours, reveal } = input;
-  const [searchParams] = useSearchParams();
-  const [mode, setModeState] = useState<ReviewMode | null>(null);
-  if (mode === null && ready) {
-    setModeState(resolveMode(searchParams.get('mode'), sessionId ? readStoredMode(sessionId) : null, threads, tours));
+  const { sessionId, ready, threads, tours, reviewState, reveal } = input;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const fromUrl = searchParams.get('mode');
+  const [settled, setSettled] = useState<ReviewMode | null>(null);
+  if (settled === null && ready) {
+    setSettled(resolveMode(fromUrl, sessionId ? readStoredMode(sessionId) : null, threads, tours, reviewState));
   }
+  const mode = isReviewMode(fromUrl) ? fromUrl : settled;
 
-  const setMode = useCallback((next: ReviewMode) => {
-    setModeState(next);
+  // Written in place, so Back does not return to the page before its mode was settled.
+  useEffect(() => {
+    if (settled !== null && !isReviewMode(fromUrl)) {
+      setSearchParams(prev => withParam(prev, 'mode', settled), { replace: true });
+    }
+  }, [settled, fromUrl, setSearchParams]);
+
+  const setMode = useCallback((next: ReviewMode, options: { brief?: boolean } = {}) => {
     if (sessionId) {
       writeStoredMode(sessionId, next);
     }
-  }, [sessionId]);
+    if (next === mode && !options.brief) {
+      return;
+    }
+    setSearchParams(prev => {
+      const updated = withParam(prev, 'mode', next);
+      if (options.brief) {
+        updated.delete(AT_PARAM);
+      }
+      return updated;
+    });
+  }, [sessionId, mode, setSearchParams]);
 
   const pending = useRef<DiffTarget | null>(null);
   const openInDiff = useCallback((target: DiffTarget) => {
@@ -66,36 +87,122 @@ export function useReviewMode(input: {
   return { mode, setMode, openInDiff };
 }
 
+const AT_PARAM = 'at';
+const POST_SCREEN = 'post';
+
+function withParam(params: URLSearchParams, name: string, value: string): URLSearchParams {
+  const updated = new URLSearchParams(params);
+  updated.set(name, value);
+  return updated;
+}
+
+function withoutParam(params: URLSearchParams, name: string): URLSearchParams {
+  const updated = new URLSearchParams(params);
+  updated.delete(name);
+  return updated;
+}
+
+function screenAt(at: string | null): FlowScreen {
+  if (at === null) {
+    return { kind: 'brief' };
+  }
+  return at === POST_SCREEN ? { kind: 'post' } : { kind: 'item', key: at };
+}
+
+/**
+ * The review the flow waits for in place of its content, or null when the flow can show. A review
+ * that finishes while the flow waits is taken in at once, so the reader goes straight on to its
+ * brief.
+ */
+export function useReviewWaiting(input: {
+  mode: ReviewMode | null;
+  review: ReviewRun | null | undefined;
+  arrival: { ready: boolean; reload: () => void };
+}): ReviewRun | null {
+  const { mode, review, arrival: { ready, reload } } = input;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const takeIn = mode === 'flow' && ready;
+  const atScreen = searchParams.has(AT_PARAM);
+  useEffect(() => {
+    if (takeIn) {
+      reload();
+    }
+  }, [takeIn, reload]);
+  useEffect(() => {
+    if (takeIn && atScreen) {
+      setSearchParams(prev => withoutParam(prev, AT_PARAM), { replace: true });
+    }
+  }, [takeIn, atScreen, setSearchParams]);
+  return mode === 'flow' && review && (isReviewOutstanding(review.state) || takeIn) ? review : null;
+}
+
 export type FlowScreen = { kind: 'brief' } | { kind: 'item'; key: string } | { kind: 'post' };
 
 /**
- * The reader's place in the review flow and what they have decided, which is kept in this browser
- * per session. An item that leaves the queue while it is shown, such as a finding resolved
- * elsewhere, gives way to the item that took its place.
+ * The reader's place in the review flow, held in the URL's `at` (absent on the brief) so Back
+ * steps through the screens, and what they have decided, which is kept in this browser per
+ * session. An item that leaves the queue while it is shown, such as a finding resolved elsewhere,
+ * gives way to the item that took its place; an `at` naming an item that is not in the queue
+ * shows the brief.
  */
 export function useFlow(sessionId: string, items: FlowItem[]) {
-  const [screen, setScreen] = useState<FlowScreen>({ kind: 'brief' });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const at = searchParams.get(AT_PARAM);
+  const screen = useMemo(() => screenAt(at), [at]);
   const [decided, setDecided] = useState<Set<string>>(() => loadDecided(sessionId));
-  const lastIndex = useRef(0);
+  const lastShown = useRef<{ key: string; index: number } | null>(null);
 
   const current = useMemo((): FlowItem | null => {
     if (screen.kind !== 'item') {
       return null;
     }
-    return items.find(item => item.key === screen.key) ?? items[Math.min(lastIndex.current, items.length - 1)] ?? null;
+    const found = items.find(item => item.key === screen.key);
+    if (found) {
+      return found;
+    }
+    const left = lastShown.current;
+    return left?.key === screen.key ? items[Math.min(left.index, items.length - 1)] ?? null : null;
   }, [screen, items]);
 
   useEffect(() => {
-    if (current) {
-      lastIndex.current = items.indexOf(current);
+    if (current && screen.kind === 'item' && current.key === screen.key) {
+      lastShown.current = { key: current.key, index: items.indexOf(current) };
     }
-  }, [current, items]);
+  }, [current, screen, items]);
 
-  const shown: FlowScreen = screen.kind === 'item' && !current ? { kind: 'post' } : screen;
+  let shown: FlowScreen = screen;
+  if (screen.kind === 'item' && !current) {
+    shown = lastShown.current?.key === screen.key ? { kind: 'post' } : { kind: 'brief' };
+  }
+
+  const tookPlace = screen.kind === 'item' && current?.key !== screen.key && lastShown.current?.key === screen.key
+    ? current?.key ?? POST_SCREEN
+    : null;
+  useEffect(() => {
+    if (tookPlace !== null) {
+      setSearchParams(prev => withParam(prev, AT_PARAM, tookPlace), { replace: true });
+    }
+  }, [tookPlace, setSearchParams]);
+
+  const setScreen = useCallback((next: FlowScreen) => {
+    const value = next.kind === 'brief' ? null : next.kind === 'post' ? POST_SCREEN : next.key;
+    if (value === at) {
+      return;
+    }
+    setSearchParams(prev => {
+      const updated = new URLSearchParams(prev);
+      if (value === null) {
+        updated.delete(AT_PARAM);
+      } else {
+        updated.set(AT_PARAM, value);
+      }
+      return updated;
+    });
+  }, [at, setSearchParams]);
 
   const goToItem = useCallback((key: string | null) => {
     setScreen(key === null ? { kind: 'post' } : { kind: 'item', key });
-  }, []);
+  }, [setScreen]);
 
   const next = useCallback(() => {
     if (shown.kind === 'brief') {
@@ -113,7 +220,7 @@ export function useFlow(sessionId: string, items: FlowItem[]) {
       const last = items.at(-1);
       setScreen(last ? { kind: 'item', key: last.key } : { kind: 'brief' });
     }
-  }, [current, shown.kind, items]);
+  }, [current, shown.kind, items, setScreen]);
 
   const markDecided = useCallback((key: string) => {
     setDecided(prev => {

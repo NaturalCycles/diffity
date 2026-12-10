@@ -198,8 +198,11 @@ export function FlowPage(props: FlowPageProps) {
               decisions={items.filter(item => item.kind === 'decision').length}
               interfaces={items.filter(item => item.kind === 'interface').length}
               groups={groups}
+              filesByPath={filesByPath}
+              theme={theme}
               onStart={flow.start}
               onOpenFile={path => onOpenInDiff({ filePath: path })}
+              onReviewFinding={key => flow.setScreen({ kind: 'item', key })}
             />
           )}
           {current?.kind === 'finding' && (

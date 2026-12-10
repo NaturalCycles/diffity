@@ -33,10 +33,14 @@ export function buildFlowItems(findings: Finding[], tour: Tour | null): FlowItem
   ];
 }
 
+export function findingKey(finding: Finding): string {
+  return `finding:${finding.thread.id}`;
+}
+
 function findingItem(finding: Finding): FlowItem {
   const { thread } = finding;
   return {
-    key: `finding:${thread.id}`,
+    key: findingKey(finding),
     kind: 'finding',
     filePath: thread.filePath,
     side: thread.side,

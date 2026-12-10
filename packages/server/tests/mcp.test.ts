@@ -16,6 +16,7 @@ import {
   type Fixture,
   type TestServer,
 } from './helpers.js';
+import { reviewSteps } from '../src/method.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -129,7 +130,7 @@ describe('a review through the tools', () => {
     const { tools } = await alice.listTools();
     expect(tools.map(tool => tool.name).sort()).toEqual([
       'amend', 'automation_token', 'automation_token_revoke', 'automation_tokens', 'comment', 'create_session', 'dismiss',
-      'general_comment', 'get_diff', 'get_file', 'get_standards', 'list_comments', 'list_review_requests', 'list_sessions',
+      'general_comment', 'get_diff', 'get_file', 'get_method', 'get_standards', 'list_comments', 'list_review_requests', 'list_sessions',
       'live_token', 'post_review', 'reply', 'resolve', 'review_done', 'review_start', 'set_groups', 'tour_delete', 'tour_done',
       'tour_start', 'tour_step',
     ]);
@@ -280,6 +281,32 @@ describe('the walkthrough and groups', () => {
     expect(await groupsOf()).toEqual([{ title: 'Core', files: ['src.ts'] }, { title: 'New', files: ['added.ts'] }]);
   });
 
+  it('keeps a group\'s note and example, and refuses ones that do not fit', async () => {
+    const aliceId = (await server.users.findOrCreate('alice@example.com')).id;
+    const created = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const session = created.session;
+    const groupsOf = async () => (await server.service.reviews.getSession(aliceId, session))?.fileGroups;
+    const group = (extra: object) => ({ session, groups: [{ title: 'Widget', files: ['src.ts', 'added.ts'], ...extra }] });
+
+    await ok(alice, 'set_groups', group({ note: '  Callers only switch to the new name.  ', example: { file: 'src.ts', line: 10 } }));
+    expect(await groupsOf()).toEqual([{
+      title: 'Widget', files: ['src.ts', 'added.ts'], note: 'Callers only switch to the new name.', example: { file: 'src.ts', line: 10, endLine: 10 },
+    }]);
+    await ok(alice, 'set_groups', group({ note: '', example: { file: 'added.ts', line: 1, endLine: 6 } }));
+    expect(await groupsOf()).toEqual([{ title: 'Widget', files: ['src.ts', 'added.ts'], example: { file: 'added.ts', line: 1, endLine: 6 } }]);
+
+    expect(await failed(alice, 'set_groups', group({ note: 'x'.repeat(201) })))
+      .toContain('The note of "Widget" is 201 characters; keep it to one sentence of at most 200');
+    expect(await failed(alice, 'set_groups', {
+      session, groups: [{ title: 'Core', files: ['src.ts'], example: { file: 'added.ts', line: 1 } }, { title: 'New', files: ['added.ts'] }],
+    })).toContain('The example of "Core" is in "added.ts", which is not one of the group\'s files');
+    expect(await failed(alice, 'set_groups', group({ example: { file: 'src.ts', line: 10, endLine: 9 } })))
+      .toContain('The example of "Widget" has endLine before line');
+    expect(await failed(alice, 'set_groups', group({ example: { file: 'src.ts', line: 10, endLine: 16 } })))
+      .toContain('The example of "Widget" is 7 lines; show at most 6');
+    expect(await groupsOf()).toEqual([{ title: 'Widget', files: ['src.ts', 'added.ts'], example: { file: 'added.ts', line: 1, endLine: 6 } }]);
+  });
+
   it('answers another user\'s session as not found', async () => {
     const created = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
     expect(await failed(bob, 'set_groups', { session: created.session, groups: [{ title: 'Mine', files: ['src.ts'] }] }))
@@ -302,6 +329,17 @@ describe('the review prompt', () => {
     expect(text).not.toContain('user-invocable');
     const repoOnly = await alice.getPrompt({ name: 'review', arguments: { repo: 'acme/widgets' } });
     expect((repoOnly.messages[0].content as { text: string }).text).toMatch(/^Review a change in acme\/widgets\./);
+  });
+
+  it('holds the review steps the attendant\'s method holds too, read from one source', async () => {
+    const { session } = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const prompt = await alice.getPrompt({ name: 'review', arguments: { repo: 'acme/widgets' } });
+    const steps = reviewSteps();
+    expect(steps).toContain('### Step 5: Present the change');
+    expect(steps).toContain('set_groups { session, groups: [{ title, files, note?, example? }] }');
+    expect((prompt.messages[0].content as { text: string }).text).toContain(steps);
+    expect(await ok<string>(alice, 'get_method', { session })).toContain(steps);
+    expect((prompt.messages[0].content as { text: string }).text).not.toContain('{{');
   });
 
   it('is named in create_session\'s description', async () => {
@@ -441,6 +479,32 @@ describe('session tokens', () => {
     } finally {
       await attendant.close();
       await ok(alice, 'tour_delete', { tour: otherTour.tour });
+    }
+  });
+
+  it('fetch the attendant\'s method for their session only', async () => {
+    const aliceId = (await server.users.findOrCreate('alice@example.com')).id;
+    const { session } = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const other = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head2 });
+    const bobs = await ok<{ session: string }>(bob, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const { token } = await server.live.issueSessionToken(aliceId, session);
+    const attendant = await mcpClient(token);
+    try {
+      const method = await ok<string>(attendant, 'get_method', { session: session.slice(0, 8) });
+      expect(method).not.toContain('{{');
+      expect(method).toContain(`'${server.base}/live/await?session=${session}&wait=25'`);
+      expect(method).toContain(`"session":"${session}"`);
+      for (const part of ['## 1. Listen first', '## 2. The review, when kind is review', '## 3. A question', '## 4. When kind is ask']) {
+        expect(method).toContain(part);
+      }
+
+      const only = `This token is for session ${session.slice(0, 8)} only`;
+      expect(await failed(attendant, 'get_method', { session: other.session })).toBe(only);
+      expect(await failed(attendant, 'get_method', { session: bobs.session })).toContain('No session matches');
+      expect(await failed(bob, 'get_method', { session })).toContain('No session matches');
+      expect(await ok<string>(alice, 'get_method', { session: other.session })).toContain(`session=${other.session}&wait=25`);
+    } finally {
+      await attendant.close();
     }
   });
 

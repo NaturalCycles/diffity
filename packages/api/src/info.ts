@@ -36,6 +36,17 @@ export interface RepoInfoResponse {
 export interface FileGroup {
   title: string;
   files: string[];
+  /** One sentence on what the reader needs to know to get past the group. */
+  note?: string;
+  /** The one place that shows what the group's change is, for files that all change the same way. */
+  example?: GroupExample;
+}
+
+/** Lines on the new side of one of the group's files. */
+export interface GroupExample {
+  file: string;
+  line: number;
+  endLine?: number;
 }
 
 export interface MovedOn {

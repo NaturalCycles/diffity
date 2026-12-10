@@ -6,16 +6,17 @@ interface SeverityChipProps {
   rank: number;
   children?: React.ReactNode;
   className?: string;
+  title?: string;
 }
 
 /** Nothing for a finding without a label: it shows no chip. */
 export function SeverityChip(props: SeverityChipProps) {
-  const { severity, rank, children, className } = props;
+  const { severity, rank, children, className, title } = props;
   if (severity === null) {
     return null;
   }
   return (
-    <span className={cn('inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0', severityClass(rank), className)}>
+    <span title={title} className={cn('inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0', severityClass(rank), className)}>
       {children ?? severity}
     </span>
   );

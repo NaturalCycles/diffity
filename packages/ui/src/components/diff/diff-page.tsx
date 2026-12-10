@@ -13,9 +13,10 @@ import { useHideWhitespace } from '../../hooks/use-hide-whitespace';
 import { useAnswerAlerts } from '../../hooks/use-answer-alerts';
 import { useTabBadge } from '../../hooks/use-tab-badge';
 import { useFollowHead } from '../../hooks/use-follow-head';
-import { useReviewMode, type DiffTarget } from '../../hooks/use-flow';
+import { useReviewMode, useReviewWaiting, type DiffTarget } from '../../hooks/use-flow';
 import { useAutoPull } from '../../hooks/use-auto-pull';
 import { FlowPage } from '../flow/flow-page';
+import { ReviewWaiting } from '../flow/review-waiting';
 import { isThreadOnScreen, type AnswerAlert } from '../../lib/answer-alerts';
 import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from '../../lib/tour-order';
 import { TOUR_NOT_STARTED, clampTourStep } from '../../lib/tour-navigation';
@@ -47,6 +48,7 @@ import { fetchGitHubDetails, type GitHubDetails } from '../../lib/api';
 import type { LineSelection } from '../comments/types';
 import type { ParsedDiff } from '@diffity/parser';
 import { isThreadResolved } from '../comments/types';
+import { countOwnAgentFindings } from '../../lib/findings';
 import { liveStatusOptions } from '../../queries/live';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 
@@ -413,8 +415,9 @@ export function DiffPage() {
   }, [showFile]);
 
   const review = useReviewMode({
-    sessionId, threads, tours, reveal: revealInDiff, ready: !reviewsEnabled || (threadsFetched && toursFetched),
+    sessionId, threads, tours, reviewState: info?.review?.state, reveal: revealInDiff, ready: !reviewsEnabled || (threadsFetched && toursFetched),
   });
+  const waitingFor = useReviewWaiting({ mode: review.mode, review: info?.review, arrival });
   const refreshThreads = useCallback(() => queryClient.invalidateQueries({ queryKey: ['threads'] }), [queryClient]);
   const pullNote = useAutoPull(sessionId, !!info?.github && !!githubDetails, refreshThreads);
 
@@ -550,25 +553,37 @@ export function DiffPage() {
           <PullRequestPanel details={githubDetails} hasPullRequest={!!info?.github} repoRoot={repoRoot} />
         )}
         {head.movedOn && <MovedOnBanner headSha={head.movedOn.headSha} updating={head.updating} onUpdate={head.update} />}
-        {info?.review && (
+        {info?.review && !waitingFor && (
           <ReviewBanner
             review={info.review}
             findings={threads.length}
             ready={arrival.ready}
-            onReload={arrival.reload}
+            onOpenReview={() => {
+              arrival.reload();
+              review.setMode('flow', { brief: true });
+            }}
             agentListening={agentListening}
             agentCalled={agentCalled}
             agentReachable={agentReachable}
             onRequestReview={() => requestReview.mutate()}
           />
         )}
-        {review.mode === 'flow' && sessionId && info ? (
-          <FlowPage
-            diff={diff} info={info} sessionId={sessionId} threads={threads} tours={tours} githubDetails={githubDetails}
-            theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
-            pullNote={pullNote} onOpenInDiff={review.openInDiff} onGitHubPulled={refreshThreads}
-          />
-        ) : <>
+        {review.mode === 'flow' && sessionId && info ? <>
+          {waitingFor && (
+            <ReviewWaiting
+              review={waitingFor} findings={countOwnAgentFindings(threads)} agentListening={agentListening} agentCalled={agentCalled}
+              agentReachable={agentReachable} onRequestReview={() => requestReview.mutate()}
+              prUrl={githubDetails?.prUrl ?? null} onOpenDiff={() => review.setMode('diff')}
+            />
+          )}
+          {!waitingFor && (
+            <FlowPage
+              diff={diff} info={info} sessionId={sessionId} threads={threads} tours={tours} githubDetails={githubDetails}
+              theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
+              pullNote={pullNote} onOpenInDiff={review.openInDiff} onGitHubPulled={refreshThreads}
+            />
+          )}
+        </> : <>
         {activeTour && (
           <TourStepper
             tour={activeTour}
