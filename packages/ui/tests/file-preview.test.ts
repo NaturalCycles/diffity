@@ -19,6 +19,13 @@ index 1111111..2222222 100644
 -const n = 2;
 +const n = 3;
  const o = 4;
+@@ -40,4 +41,4 @@
+ const p = 1;
+-const q = 2;
+-const r = 3;
++const q = 20;
++const r = 30;
+ const s = 4;
 `;
 
 const [file] = parseDiff(RAW_DIFF).files;
@@ -47,6 +54,12 @@ describe('changeLines', () => {
   it('keeps the removed lines of the change, with no context around it', () => {
     expect(shown(2, 2)).toEqual(['-if (de.isEmpty()) {', '+if (!de.hasLoggedData()) {']);
     expect(shown(22, 22)).toEqual(['-const n = 2;', '+const n = 3;']);
+  });
+
+  it('keeps all the removed lines of a replacement for any of the lines that replaced them', () => {
+    expect(shown(43, 43)).toEqual(['-const q = 2;', '-const r = 3;', '+const r = 30;']);
+    expect(shown(42, 43)).toEqual(['-const q = 2;', '-const r = 3;', '+const q = 20;', '+const r = 30;']);
+    expect(shown(44, 44)).toEqual([' const s = 4;']);
   });
 
   it('takes the unchanged lines inside the range', () => {

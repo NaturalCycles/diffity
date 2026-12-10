@@ -13,23 +13,47 @@ export function opensInPlace(file: DiffFile | undefined): boolean {
 
 /**
  * The new side's lines `startLine` to `endLine` as the diff shows them, with no context around
- * them: the removed lines of the same change, which sit just before or among them, are kept. Null
- * when any of the lines is outside the hunks.
+ * them. A replacement's removed lines are kept whenever any line that replaced them is, and a
+ * removal that nothing replaced when it sits inside the range or just before it. Null when any of
+ * the lines is outside the hunks.
  */
 export function changeLines(hunks: DiffHunk[], startLine: number, endLine: number): DiffLine[] | null {
+  const inRange = (number: number | null) => number !== null && number >= startLine && number <= endLine;
   const lines: DiffLine[] = [];
   const seen = new Set<number>();
   for (const hunk of hunks) {
     let last = hunk.newStart - 1;
-    for (const line of hunk.lines) {
-      const position = line.newLineNumber ?? last + 0.5;
+    let index = 0;
+    const take = (line: DiffLine) => {
       if (line.newLineNumber !== null) {
         last = line.newLineNumber;
         seen.add(line.newLineNumber);
       }
-      if (position > startLine - 1 && position <= endLine) {
+      if (inRange(line.newLineNumber)) {
         lines.push(line);
       }
+    };
+    while (index < hunk.lines.length) {
+      if (hunk.lines[index].type !== 'delete') {
+        take(hunk.lines[index++]);
+        continue;
+      }
+      const removed: DiffLine[] = [];
+      while (hunk.lines[index]?.type === 'delete') {
+        removed.push(hunk.lines[index++]);
+      }
+      const added: DiffLine[] = [];
+      while (hunk.lines[index]?.type === 'add') {
+        added.push(hunk.lines[index++]);
+      }
+      const position = last + 0.5;
+      const kept = added.length > 0
+        ? added.some(line => inRange(line.newLineNumber))
+        : position > startLine - 1 && position <= endLine;
+      if (kept) {
+        lines.push(...removed);
+      }
+      added.forEach(take);
     }
   }
   for (let number = startLine; number <= endLine; number++) {
