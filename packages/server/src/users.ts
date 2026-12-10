@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readPreferences, type UserPreferences } from '@diffity/api';
 import type { Db } from './db.js';
 import { decrypt, encrypt, randomToken, sha256 } from './crypto.js';
 
@@ -65,8 +66,32 @@ export class Users {
     };
   }
 
+  /** Merged into what is stored, so the review UI's preferences in the same column are kept. */
   async setSettings(userId: string, settings: UserSettings): Promise<void> {
-    await this.db.query('UPDATE users SET settings = $1::jsonb WHERE id = $2', [JSON.stringify(settings), userId]);
+    await this.db.query(
+      'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
+      [JSON.stringify(settings), userId],
+    );
+  }
+
+  /** The review UI's preferences, kept under `preferences` in the settings column. */
+  async preferences(userId: string): Promise<UserPreferences> {
+    const row = await this.db.one<{ preferences: unknown }>("SELECT settings -> 'preferences' AS preferences FROM users WHERE id = $1", [userId]);
+    return readPreferences(row?.preferences ?? null);
+  }
+
+  /**
+   * Sets the preferences named in `update` and keeps the others; answers all of them. With
+   * `onlyMissing`, a preference that already has a value keeps it.
+   */
+  async updatePreferences(userId: string, update: UserPreferences, options: { onlyMissing?: boolean } = {}): Promise<UserPreferences> {
+    const stored = "CASE WHEN jsonb_typeof(settings -> 'preferences') = 'object' THEN settings -> 'preferences' ELSE '{}'::jsonb END";
+    const merged = options.onlyMissing ? `$1::jsonb || ${stored}` : `${stored} || $1::jsonb`;
+    await this.db.query(
+      `UPDATE users SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{preferences}', ${merged}) WHERE id = $2`,
+      [JSON.stringify(update), userId],
+    );
+    return this.preferences(userId);
   }
 
   /** Null as well when the token was sealed with a key this process no longer has. */

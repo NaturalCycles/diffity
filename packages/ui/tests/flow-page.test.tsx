@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, waitFor, within, act } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, within, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
@@ -117,6 +117,9 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return answered;
   }
   const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  if (pathname.startsWith('/api/file/') && pathname.includes('view.ts')) {
+    return json({ path: pathname, content: ['export const view = 1;', 'const x = 1;', 'const y = 2;'] });
+  }
   if (pathname.startsWith('/api/file/')) {
     return json({ path: pathname, content: ['export function run() {', '  const a = 1;', '  return a;', '}', 'const b = 2;', 'const c = 3;'] });
   }
@@ -536,6 +539,185 @@ describe('a decision', () => {
 
     expect(rail().queryByText('the change')).toBeNull();
     expect(rail().getByText('run returns one more')).toBeTruthy();
+  });
+});
+
+describe('the order of the sections', () => {
+  const walkthrough: Tour[] = [{
+    ...tours[0],
+    steps: [step('d1', 1, 'decision', 'run returns one more'), step('i1', 2, 'interface', 'run is exported')],
+  }];
+
+  function sections(): string[] {
+    return screen.getAllByTestId(/^flow-section-/).map(section => section.dataset.testid?.replace('flow-section-', '') ?? '');
+  }
+
+  function dataTransfer() {
+    return { setData: vi.fn(), effectAllowed: 'all', dropEffect: 'none' };
+  }
+
+  it('moves a section with the arrow keys on its handle, keeps the focus on it, and says where it went', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough });
+    expect(sections()).toEqual(['finding', 'decision', 'interface']);
+
+    const handle = rail().getByRole('button', { name: 'Reorder Findings' });
+    act(() => handle.focus());
+    await user.keyboard('{ArrowDown}');
+    expect(sections()).toEqual(['decision', 'finding', 'interface']);
+    expect(document.activeElement).toBe(rail().getByRole('button', { name: 'Reorder Findings' }));
+    expect(screen.getByText('Findings moved to position 2 of 3').getAttribute('aria-live')).toBe('polite');
+
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(sections()).toEqual(['decision', 'interface', 'finding']);
+    expect(screen.getByText('Findings moved to position 3 of 3')).toBeTruthy();
+    await user.keyboard('{ArrowUp}');
+    expect(sections()).toEqual(['decision', 'finding', 'interface']);
+
+    expect(localStorage.getItem('diffity-flow-section-order')).toBe('["decision","finding","interface"]');
+    await waitFor(() => expect(requests.filter(request => request.method === 'PATCH' && request.path === '/api/preferences').at(-1)?.body)
+      .toEqual({ flowSectionOrder: ['decision', 'finding', 'interface'] }));
+    expect(screen.getAllByText(/^Step \d$/).map(element => element.parentElement?.textContent)).toEqual([
+      expect.stringContaining('1 decision'), expect.stringContaining('2 findings'), expect.stringContaining('1 interface change'),
+    ]);
+  });
+
+  it('moves a section from a menu on its handle, for readers who cannot drag or use the arrow keys', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough });
+
+    const handle = rail().getByRole('button', { name: 'Reorder Findings' });
+    expect(handle.getAttribute('aria-expanded')).toBe('false');
+    await user.click(handle);
+    expect(handle.getAttribute('aria-expanded')).toBe('true');
+    const menu = within(screen.getByRole('menu', { name: 'Move Findings' }));
+    expect((menu.getByRole('menuitem', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((menu.getByRole('menuitem', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move down' }));
+
+    await user.click(menu.getByRole('menuitem', { name: 'Move down' }));
+    expect(sections()).toEqual(['decision', 'finding', 'interface']);
+    expect(screen.getByText('Findings moved to position 2 of 3')).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(rail().getByRole('button', { name: 'Reorder Findings' }));
+
+    await user.click(rail().getByRole('button', { name: 'Reorder Interface changes' }));
+    const last = within(screen.getByRole('menu', { name: 'Move Interface changes' }));
+    expect((last.getByRole('menuitem', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((last.getByRole('menuitem', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(rail().getByRole('button', { name: 'Reorder Interface changes' }));
+    expect(sections()).toEqual(['decision', 'finding', 'interface']);
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu', { name: 'Move Interface changes' })).toBeTruthy();
+    await user.click(screen.getByText('Brief', { selector: 'button' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes the menu when Tab moves the focus out of it, and leaves the focus there', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough });
+    await user.click(rail().getByRole('button', { name: 'Reorder Decisions' }));
+    expect(screen.getByRole('menu', { name: 'Move Decisions' })).toBeTruthy();
+
+    await user.tab();
+    await user.tab();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).not.toBe(rail().getByRole('button', { name: 'Reorder Decisions' }));
+  });
+
+  it('moves between the menu\'s items with the arrow keys, without moving the section', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough });
+    await user.click(rail().getByRole('button', { name: 'Reorder Decisions' }));
+    const menu = within(screen.getByRole('menu', { name: 'Move Decisions' }));
+    const before = sections();
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move up' }));
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move down' }));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move up' }));
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move down' }));
+    expect(sections()).toEqual(before);
+  });
+
+  it('does not open the menu for the click that ends a drag', () => {
+    mount({ threads, tours: walkthrough });
+    const handle = rail().getByRole('button', { name: 'Reorder Findings' });
+    const transfer = dataTransfer();
+    fireEvent.dragStart(handle, { dataTransfer: transfer });
+    fireEvent.dragEnd(handle, { dataTransfer: transfer });
+    fireEvent.click(handle);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('moves a section dropped on another into its place, with a line where it lands while dragged', () => {
+    mount({ threads, tours: walkthrough });
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rail().getByRole('button', { name: 'Reorder Interface changes' }), { dataTransfer: transfer });
+    expect(transfer.setData).toHaveBeenCalled();
+    fireEvent.dragOver(screen.getByTestId('flow-section-finding'), { dataTransfer: transfer });
+    expect(within(screen.getByTestId('flow-section-finding')).getByTestId('flow-section-drop-line').className).toContain('-top-px');
+    fireEvent.drop(screen.getByTestId('flow-section-finding'), { dataTransfer: transfer });
+
+    expect(sections()).toEqual(['interface', 'finding', 'decision']);
+    expect(screen.queryByTestId('flow-section-drop-line')).toBeNull();
+    expect(screen.getByText('Interface changes moved to position 1 of 3')).toBeTruthy();
+    expect(localStorage.getItem('diffity-flow-section-order')).toBe('["interface","finding","decision"]');
+  });
+
+  it('keeps the open item open, and walks the queue in the new order', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough }, '/diff?mode=flow&at=finding%3Amajor');
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+
+    const transfer = dataTransfer();
+    fireEvent.dragStart(rail().getByRole('button', { name: 'Reorder Findings' }), { dataTransfer: transfer });
+    fireEvent.dragOver(screen.getByTestId('flow-section-interface'), { dataTransfer: transfer });
+    fireEvent.drop(screen.getByTestId('flow-section-interface'), { dataTransfer: transfer });
+
+    expect(sections()).toEqual(['decision', 'interface', 'finding']);
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    expect(current()).toBe('P1The flag is always true.');
+    await user.keyboard('p');
+    expect(screen.getByText('Interface change 1 of 1')).toBeTruthy();
+    await user.keyboard('j');
+    await user.keyboard('j');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+  });
+
+  it('is kept for the next page, and has no handles with one section only', () => {
+    mount({ threads, tours: walkthrough });
+    const transfer = dataTransfer();
+    fireEvent.dragStart(rail().getByRole('button', { name: 'Reorder Decisions' }), { dataTransfer: transfer });
+    fireEvent.dragOver(screen.getByTestId('flow-section-finding'), { dataTransfer: transfer });
+    fireEvent.drop(screen.getByTestId('flow-section-finding'), { dataTransfer: transfer });
+    cleanup();
+
+    mount({ threads, tours: walkthrough });
+    expect(sections()).toEqual(['decision', 'finding', 'interface']);
+    cleanup();
+
+    mount({ threads });
+    expect(sections()).toEqual(['finding']);
+    expect(rail().queryByRole('button', { name: /^Reorder/ })).toBeNull();
+  });
+
+  it('keeps a section this review has none of in its place when the others move', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: [{ ...tours[0], steps: [step('i1', 1, 'interface', 'run is exported')] }] });
+    expect(sections()).toEqual(['finding', 'interface']);
+
+    act(() => rail().getByRole('button', { name: 'Reorder Interface changes' }).focus());
+    await user.keyboard('{ArrowUp}');
+    expect(sections()).toEqual(['interface', 'finding']);
+    expect(screen.getByText('Interface changes moved to position 1 of 2')).toBeTruthy();
+    expect(localStorage.getItem('diffity-flow-section-order')).toBe('["interface","decision","finding"]');
   });
 });
 

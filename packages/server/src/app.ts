@@ -825,7 +825,7 @@ export function createApp(deps: AppDeps): express.Express {
     res.set('Content-Security-Policy', UI_CONTENT_SECURITY_POLICY);
     res.set('Cache-Control', 'no-store');
     next();
-  }, uiApiRouter({ service, live, routine, userFor }));
+  }, uiApiRouter({ service, live, routine, users, userFor }));
 
   app.get('/s/:sid{/*rest}', async (req, res) => {
     const user = await userFor(req);

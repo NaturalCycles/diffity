@@ -4,6 +4,7 @@ import {
   parseCreateThreadRequest,
   parseDeleteThreadsRequest,
   parseEditCommentRequest,
+  parsePreferencesUpdate,
   parsePullCommentsRequest,
   parseReplyRequest,
   parseReviewSubmission,
@@ -16,11 +17,12 @@ import {
   type ParseResult,
   type RepoInfoResponse,
   type ReviewRequestResponse,
+  type UserPreferences,
 } from '@diffity/api';
 import type { ReviewSessionRecord } from './reviews.js';
 import { describeSession, ServiceError, type ReviewService } from './service.js';
 import { splitLines } from './anchor.js';
-import type { User } from './users.js';
+import type { User, Users } from './users.js';
 import type { Live } from './live.js';
 import type { Routine } from './routine.js';
 import { requestReview, requestUpdateIfDue } from './review-request.js';
@@ -29,6 +31,7 @@ export interface UiApiDeps {
   service: ReviewService;
   live: Live;
   routine: Routine;
+  users: Users;
   userFor: (req: Request) => Promise<User | null>;
 }
 
@@ -51,7 +54,7 @@ function parsed<T>(res: Response, result: ParseResult<T>): T | null {
 
 /** The `/api/*` subset the review UI needs, scoped to one session of the signed-in user. */
 export function uiApiRouter(deps: UiApiDeps): Router {
-  const { service, live, routine } = deps;
+  const { service, live, routine, users } = deps;
   const reviews = service.reviews;
   const router = express.Router({ mergeParams: true });
   router.use(express.json({ limit: '2mb' }));
@@ -90,6 +93,23 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       }
     };
 
+  /** For what belongs to the signed-in user rather than to the session in the path. */
+  const handleUser = (work: (user: User, req: Request, res: Response) => Promise<void>) =>
+    async (req: Request, res: Response): Promise<void> => {
+      try {
+        const user = await deps.userFor(req);
+        if (!user) {
+          fail(res, 401, 'Sign in first');
+          return;
+        }
+        await work(user, req, res);
+      } catch (err) {
+        if (!res.headersSent) {
+          fail(res, 500, err instanceof Error ? err.message : String(err));
+        }
+      }
+    };
+
   const author = (user: User): CommentAuthor => ({ name: user.name, type: 'user' });
 
   const ask = async ({ user, session }: Scoped, threadId: string, commentId: string): Promise<void> => {
@@ -124,6 +144,17 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     }
     return comment;
   };
+
+  router.get('/preferences', handleUser(async (user, _req, res) => {
+    res.json(await users.preferences(user.id) satisfies UserPreferences);
+  }));
+
+  router.patch('/preferences', handleUser(async (user, req, res) => {
+    const update = parsed(res, parsePreferencesUpdate(req.body));
+    if (update) {
+      res.json(await users.updatePreferences(user.id, update, { onlyMissing: req.query.missing === '1' }) satisfies UserPreferences);
+    }
+  }));
 
   router.get('/info', handle(async ({ session }, _req, res) => {
     res.json({

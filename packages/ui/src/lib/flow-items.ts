@@ -1,5 +1,6 @@
 import type { CommentSide, CommentThread, Tour, TourStep } from '@diffity/api';
 import type { Finding } from './findings';
+import { DEFAULT_SECTION_ORDER } from './flow-section-order';
 
 export type FlowItemKind = 'finding' | 'decision' | 'interface';
 
@@ -41,16 +42,23 @@ export interface FlowSession {
 const PLAIN_SESSION: FlowSession = { headSha: null, updated: false };
 
 /**
- * The flow's queue: the findings to decide on in their order, then the walkthrough's decisions,
- * then its interface changes. Threads already on the pull request are read on a screen of their own.
+ * The flow's queue: the findings to decide on in their order, the walkthrough's decisions and its
+ * interface changes, as three sections in `order`. Threads already on the pull request are read on
+ * a screen of their own.
  */
-export function buildFlowItems(findings: Finding[], tour: Tour | null, session: FlowSession = PLAIN_SESSION): FlowItem[] {
+export function buildFlowItems(
+  findings: Finding[],
+  tour: Tour | null,
+  order: readonly FlowItemKind[] = DEFAULT_SECTION_ORDER,
+  session: FlowSession = PLAIN_SESSION,
+): FlowItem[] {
   const steps = tour ? [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder) : [];
-  return [
-    ...findings.filter(isToDecide).map(finding => findingItem(finding, session)),
-    ...steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision', session)),
-    ...steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface', session)),
-  ];
+  const sections: Record<FlowItemKind, FlowItem[]> = {
+    finding: findings.filter(isToDecide).map(finding => findingItem(finding, session)),
+    decision: steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision', session)),
+    interface: steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface', session)),
+  };
+  return order.flatMap(kind => sections[kind]);
 }
 
 /** A finding not on the pull request yet, so the reader keeps or dismisses it. */

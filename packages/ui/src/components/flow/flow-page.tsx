@@ -6,6 +6,7 @@ import { DEFAULT_AUTHOR } from '../comments/types';
 import type { GitHubDetails, Tour } from '../../lib/api';
 import type { CommentActions } from '../../hooks/use-comment-actions';
 import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow';
+import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import type { FlowReview } from '../../hooks/use-flow-review';
 import { buildFindings, countBySeverity } from '../../lib/findings';
@@ -89,11 +90,12 @@ export function FlowPage(props: FlowPageProps) {
   const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor]);
   const onPrThreads = useMemo(() => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }), [onPr]);
   const dismissed = useMemo(() => buildFindings(threads, severities, diffPaths, 'dismissed'), [threads, severities, diffPaths]);
+  const { sectionOrder, setSectionOrder } = useFlowSectionOrder();
   const activeTour = useMemo(() => pickActiveTour(tours), [tours]);
   // The agent's update of a carried review counts once it is done; until then the carried findings are as they were.
   const update = info.review?.state === 'done' ? info.update ?? null : null;
   const session = useMemo<FlowSession>(() => ({ headSha: info.headSha ?? null, updated: update !== null }), [info.headSha, update]);
-  const items = useMemo(() => buildFlowItems(findings, activeTour, session), [findings, activeTour, session]);
+  const items = useMemo(() => buildFlowItems(findings, activeTour, sectionOrder, session), [findings, activeTour, sectionOrder, session]);
   const changes = useMemo(
     () => (update ? buildChanges(findings, buildFindings(threads, severities, diffPaths, 'resolved'), activeTour, session) : null),
     [update, findings, threads, severities, diffPaths, activeTour, session],
@@ -263,6 +265,8 @@ export function FlowPage(props: FlowPageProps) {
           onPr={{ count: onPr.length, read: flow.onPrRead }}
           changes={changesScreen !== null}
           onSelect={flow.setScreen}
+          sectionOrder={sectionOrder}
+          onReorder={setSectionOrder}
         />
         <main className="flex-1 min-w-0">
           {flow.screen.kind === 'changes' && update && changes && info.headSha && (
@@ -288,6 +292,7 @@ export function FlowPage(props: FlowPageProps) {
               interfaces={items.filter(item => item.kind === 'interface').length}
               onPr={onPr.length}
               carriedFrom={carriedFrom}
+              sectionOrder={sectionOrder}
               groups={groups}
               filesByPath={filesByPath}
               theme={theme}

@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe('the flow items of an updated review', () => {
   it('marks new and changed items, and gives a changed one a decided key at this head', () => {
-    const items = buildFlowItems(findingsOf(), tour([step('d1', 1, 'decision', 'new'), step('d2', 2, 'decision', 'changed'), step('d3', 3, 'decision')]), UPDATED);
+    const items = buildFlowItems(findingsOf(), tour([step('d1', 1, 'decision', 'new'), step('d2', 2, 'decision', 'changed'), step('d3', 3, 'decision')]), undefined, UPDATED);
     const byKey = new Map(items.map(item => [item.key, item]));
 
     expect(byKey.get('finding:added')).toMatchObject({ change: 'new', decidedKey: 'finding:added' });
@@ -59,7 +59,7 @@ describe('the flow items of an updated review', () => {
   });
 
   it('asks again about a changed finding the reader decided at the older head, and not about the others', () => {
-    const items = buildFlowItems(findingsOf(), null, UPDATED);
+    const items = buildFlowItems(findingsOf(), null, undefined, UPDATED);
     const decidedEarlier = new Set(['finding:kept', 'finding:reworded', 'finding:unchecked']);
 
     expect(countFlowItems(items, decidedEarlier).decided).toBe(2);
@@ -68,7 +68,7 @@ describe('the flow items of an updated review', () => {
   });
 
   it('marks nothing new before the update is done', () => {
-    const items = buildFlowItems(findingsOf(), null, { headSha: HEAD, updated: false });
+    const items = buildFlowItems(findingsOf(), null, undefined, { headSha: HEAD, updated: false });
     expect(items.find(item => item.key === 'finding:added')?.change).toBeNull();
   });
 });

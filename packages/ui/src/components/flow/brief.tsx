@@ -20,6 +20,8 @@ interface BriefProps {
   onPr: number;
   /** The head the findings were carried from, while the agent has not updated them for this head yet. */
   carriedFrom: string | null;
+  /** The order the reader chose for the three parts, which the entry cards follow. */
+  sectionOrder: readonly FlowItemKind[];
   groups: GroupSummary[];
   filesByPath: Map<string, DiffFile>;
   theme: 'light' | 'dark';
@@ -31,7 +33,7 @@ interface BriefProps {
 
 export function Brief(props: BriefProps) {
   const {
-    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, groups, filesByPath, theme,
+    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, sectionOrder, groups, filesByPath, theme,
     onStart, onOpenFile, onReviewFinding, onOpenOnPr,
   } = props;
   const rankOf = (severity: string | null) => (severity === null ? severities.length : severities.indexOf(severity));
@@ -55,34 +57,49 @@ export function Brief(props: BriefProps) {
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
         <div className="flex flex-wrap gap-3">
-          <EntryCard
-            step={1}
-            title={plural(findings, 'finding')}
-            text="Each with the code it is about. Keep it for the PR or dismiss it."
-            onStart={findings > 0 ? () => onStart('finding') : undefined}
-          >
-            {severityCounts.some(entry => entry.severity !== null) && (
-              <span className="flex flex-wrap gap-1.5">
-                {severityCounts.map(entry => (
-                  <SeverityChip key={entry.severity ?? ''} severity={entry.severity} rank={rankOf(entry.severity)}>
-                    {entry.count} {entry.severity}
-                  </SeverityChip>
-                ))}
-              </span>
-            )}
-          </EntryCard>
-          <EntryCard
-            step={2}
-            title={plural(decisions, 'decision')}
-            text="Choices in the control flow that change behaviour. Agree, or question the author."
-            onStart={decisions > 0 ? () => onStart('decision') : undefined}
-          />
-          <EntryCard
-            step={3}
-            title={plural(interfaces, 'interface change')}
-            text="Exported signatures, API routes and shared types, shown before and after."
-            onStart={interfaces > 0 ? () => onStart('interface') : undefined}
-          />
+          {sectionOrder.map((kind, index) => {
+            if (kind === 'finding') {
+              return (
+                <EntryCard
+                  key={kind}
+                  step={index + 1}
+                  title={plural(findings, 'finding')}
+                  text="Each with the code it is about. Keep it for the PR or dismiss it."
+                  onStart={findings > 0 ? () => onStart('finding') : undefined}
+                >
+                  {severityCounts.some(entry => entry.severity !== null) && (
+                    <span className="flex flex-wrap gap-1.5">
+                      {severityCounts.map(entry => (
+                        <SeverityChip key={entry.severity ?? ''} severity={entry.severity} rank={rankOf(entry.severity)}>
+                          {entry.count} {entry.severity}
+                        </SeverityChip>
+                      ))}
+                    </span>
+                  )}
+                </EntryCard>
+              );
+            }
+            if (kind === 'decision') {
+              return (
+                <EntryCard
+                  key={kind}
+                  step={index + 1}
+                  title={plural(decisions, 'decision')}
+                  text="Choices in the control flow that change behaviour. Agree, or question the author."
+                  onStart={decisions > 0 ? () => onStart('decision') : undefined}
+                />
+              );
+            }
+            return (
+              <EntryCard
+                key={kind}
+                step={index + 1}
+                title={plural(interfaces, 'interface change')}
+                text="Exported signatures, API routes and shared types, shown before and after."
+                onStart={interfaces > 0 ? () => onStart('interface') : undefined}
+              />
+            );
+          })}
         </div>
         {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
       </section>
