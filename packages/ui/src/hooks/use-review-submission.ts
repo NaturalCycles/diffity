@@ -146,31 +146,34 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         ...(allowOutdated ? { allowOutdated } : {}),
       });
 
-      if (result.failed > 0) {
-        toast.error(`Review not submitted — ${result.failed} comment${result.failed !== 1 ? 's' : ''} rejected`, {
-          description: result.errors.join('\n'),
-        });
-      } else {
-        const skipped = result.skipped > 0 ? ` (${result.skipped} already on the PR)` : '';
-        const moved = movedOnNote({ commitSha: result.commitSha, headSha: movedTo ?? details.headSha });
-        toast.success(
-          `Submitted ${result.submitted} comment${result.submitted !== 1 ? 's' : ''} as one review${skipped}`,
-          moved ? { description: moved } : undefined,
-        );
-        // What went out is on the pull request now; resending it is chosen again, not assumed.
-        setSelected(prev => {
-          const next = new Set(prev);
-          for (const thread of chosen) {
-            next.delete(thread.id);
-          }
-          return next;
-        });
-        setEvent('COMMENT');
-        setSummary('');
-        setSummaryOpen(false);
-        setMovedTo(null);
-        onSubmitted(result, event);
+      const rejected = `${result.failed} comment${result.failed !== 1 ? 's' : ''} rejected`;
+      // GitHub can take a review while the server held back comments it could not place.
+      if (result.failed > 0 && result.reviewUrl === null) {
+        toast.error(`Review not submitted — ${rejected}`, { description: result.errors.join('\n') });
+        return;
       }
+      const skipped = result.skipped > 0 ? ` (${result.skipped} already on the PR)` : '';
+      const posted = `Submitted ${result.submitted} comment${result.submitted !== 1 ? 's' : ''} as one review${skipped}`;
+      if (result.failed > 0) {
+        toast.warning(`${posted} — ${rejected}`, { description: result.errors.join('\n') });
+      } else {
+        const moved = movedOnNote({ commitSha: result.commitSha, headSha: movedTo ?? details.headSha });
+        toast.success(posted, moved ? { description: moved } : undefined);
+      }
+      // What went out is on the pull request now; resending it is chosen again, not assumed.
+      const sent = new Set(result.failed > 0 ? result.submittedThreadIds : chosen.map(thread => thread.id));
+      setSelected(prev => {
+        const next = new Set(prev);
+        for (const id of sent) {
+          next.delete(id);
+        }
+        return next;
+      });
+      setEvent('COMMENT');
+      setSummary('');
+      setSummaryOpen(false);
+      setMovedTo(null);
+      onSubmitted(result, event);
     } catch (err) {
       if (err instanceof MovedOnError) {
         setMovedTo(err.headSha);
