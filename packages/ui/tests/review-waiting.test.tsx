@@ -155,6 +155,7 @@ function mountPage(url = '/diff') {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 async function refetchInfo() {
@@ -266,6 +267,20 @@ describe('the review page while the agent reviews', () => {
     await waitFor(() => expect(within(flow).getByText('1 decision')).toBeTruthy(), { timeout: 4000 });
     expect(screen.queryByTestId('review-waiting')).toBeNull();
     expect(screen.queryByTestId('review-banner')).toBeNull();
+  });
+
+  it('opens the brief when the review finishes, whichever flow screen the URL named, in place of that entry', async () => {
+    review = run('reviewing');
+    const router = mountPage('/diff?mode=flow&at=post');
+    await screen.findByTestId('review-waiting', undefined, { timeout: 4000 });
+
+    review = { ...run('done'), doneAt: new Date().toISOString() };
+    await refetchInfo();
+
+    const flow = await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
+    await waitFor(() => expect(within(flow).getByText('Brief', { selector: 'span' })).toBeTruthy());
+    expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({ mode: 'flow' });
+    expect(router.state.historyAction).toBe('REPLACE');
   });
 
   it('shows the brief, not the diff, when the finished review left nothing to walk through', async () => {

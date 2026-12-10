@@ -96,6 +96,12 @@ function withParam(params: URLSearchParams, name: string, value: string): URLSea
   return updated;
 }
 
+function withoutParam(params: URLSearchParams, name: string): URLSearchParams {
+  const updated = new URLSearchParams(params);
+  updated.delete(name);
+  return updated;
+}
+
 function screenAt(at: string | null): FlowScreen {
   if (at === null) {
     return { kind: 'brief' };
@@ -114,12 +120,19 @@ export function useReviewWaiting(input: {
   arrival: { ready: boolean; reload: () => void };
 }): ReviewRun | null {
   const { mode, review, arrival: { ready, reload } } = input;
+  const [searchParams, setSearchParams] = useSearchParams();
   const takeIn = mode === 'flow' && ready;
+  const atScreen = searchParams.has(AT_PARAM);
   useEffect(() => {
     if (takeIn) {
       reload();
     }
   }, [takeIn, reload]);
+  useEffect(() => {
+    if (takeIn && atScreen) {
+      setSearchParams(prev => withoutParam(prev, AT_PARAM), { replace: true });
+    }
+  }, [takeIn, atScreen, setSearchParams]);
   return mode === 'flow' && review && (isReviewOutstanding(review.state) || takeIn) ? review : null;
 }
 
