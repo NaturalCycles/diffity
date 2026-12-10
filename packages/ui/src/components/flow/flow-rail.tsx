@@ -317,6 +317,7 @@ function SectionMenu(props: SectionMenuProps) {
       ref={menuRef}
       role="menu"
       aria-label={`Move ${title}`}
+      onKeyDown={focusNextItem}
       className="absolute right-0 top-10 w-36 py-1 bg-bg-secondary rounded-md shadow-lg ring-1 ring-border z-50"
     >
       <button type="button" role="menuitem" className={moveItemClass} disabled={!canMoveUp} onClick={() => onMove(-1)}>
@@ -327,4 +328,20 @@ function SectionMenu(props: SectionMenuProps) {
       </button>
     </div>
   );
+}
+
+/** ArrowUp and ArrowDown move the focus between the menu's enabled items, wrapping at the ends. */
+function focusNextItem(event: KeyboardEvent<HTMLDivElement>): void {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')];
+  if (items.length === 0) {
+    return;
+  }
+  const at = items.findIndex(item => item === document.activeElement);
+  const step = event.key === 'ArrowDown' ? 1 : -1;
+  items[(at + step + items.length) % items.length]?.focus();
 }

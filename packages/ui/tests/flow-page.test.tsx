@@ -606,6 +606,23 @@ describe('the order of the sections', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('moves between the menu\'s items with the arrow keys, without moving the section', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough });
+    await user.click(rail().getByRole('button', { name: 'Reorder Decisions' }));
+    const menu = within(screen.getByRole('menu', { name: 'Move Decisions' }));
+    const before = sections();
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move up' }));
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move down' }));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move up' }));
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move down' }));
+    expect(sections()).toEqual(before);
+  });
+
   it('does not open the menu for the click that ends a drag', () => {
     mount({ threads, tours: walkthrough });
     const handle = rail().getByRole('button', { name: 'Reorder Findings' });
