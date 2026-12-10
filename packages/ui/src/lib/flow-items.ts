@@ -1,5 +1,6 @@
 import type { CommentSide, CommentThread, Tour, TourStep } from '@diffity/api';
 import type { Finding } from './findings';
+import { DEFAULT_SECTION_ORDER } from './flow-section-order';
 
 export type FlowItemKind = 'finding' | 'decision' | 'interface';
 
@@ -24,16 +25,22 @@ export interface FlowCounts {
 }
 
 /**
- * The flow's queue: the findings to decide on in their order, then the walkthrough's decisions,
- * then its interface changes. Threads already on the pull request are read on a screen of their own.
+ * The flow's queue: the findings to decide on in their order, the walkthrough's decisions and its
+ * interface changes, as three sections in `order`. Threads already on the pull request are read on
+ * a screen of their own.
  */
-export function buildFlowItems(findings: Finding[], tour: Tour | null): FlowItem[] {
+export function buildFlowItems(
+  findings: Finding[],
+  tour: Tour | null,
+  order: readonly FlowItemKind[] = DEFAULT_SECTION_ORDER,
+): FlowItem[] {
   const steps = tour ? [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder) : [];
-  return [
-    ...findings.filter(isToDecide).map(findingItem),
-    ...steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision')),
-    ...steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface')),
-  ];
+  const sections: Record<FlowItemKind, FlowItem[]> = {
+    finding: findings.filter(isToDecide).map(findingItem),
+    decision: steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision')),
+    interface: steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface')),
+  };
+  return order.flatMap(kind => sections[kind]);
 }
 
 /** A finding not on the pull request yet, so the reader keeps or dismisses it. */

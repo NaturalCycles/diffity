@@ -56,6 +56,13 @@ request. On each item the reader keeps a finding for the pull request or agrees 
 author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept in
 the browser. On a decision or an interface change, **Ask the agent** (no key) asks the agent about
 the step's lines; the step stays shown and undecided, and lists that conversation under its code.
+The reader can reorder the findings, decisions and interface changes by dragging a section's
+heading in the left rail by its handle, or with the arrow keys on the handle; the queue follows that
+order in every review.
+
+The reader's preferences (the section order, the theme, line wrapping and hiding whitespace) are
+kept per user on the server, with a copy in the browser that the page uses until the server answers
+and when no server or signed-in user is there.
 
 The last screen posts the review itself. It lists the comments to post, each with a checkbox,
 checked by default; an unchecked one is not sent. The reader picks the review type (Comment,

@@ -1,34 +1,17 @@
-import { useState, useLayoutEffect, useCallback } from 'react';
-
-const STORAGE_KEY = 'diffity-wrap-lines';
-
-function getStoredWrapLines(): boolean | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored === null) {
-    return null;
-  }
-  return stored === 'true';
-}
+import { useLayoutEffect, useCallback } from 'react';
+import { usePreference } from './use-preference';
 
 export function useWrapLines() {
-  const [wrapLines, setWrapLines] = useState<boolean>(
-    () => getStoredWrapLines() ?? true
-  );
+  const [stored, setStored] = usePreference('wrapLines');
+  const wrapLines = stored ?? true;
 
   useLayoutEffect(() => {
     document.documentElement.setAttribute('data-wrap-lines', String(wrapLines));
   }, [wrapLines]);
 
   const toggleWrapLines = useCallback(() => {
-    setWrapLines(prev => {
-      const next = !prev;
-      localStorage.setItem(STORAGE_KEY, String(next));
-      return next;
-    });
-  }, []);
+    setStored(!wrapLines);
+  }, [wrapLines, setStored]);
 
   return { wrapLines, toggleWrapLines };
 }
