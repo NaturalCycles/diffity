@@ -613,6 +613,18 @@ describe('the order of the sections', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('closes the menu when Tab moves the focus out of it, and leaves the focus there', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough });
+    await user.click(rail().getByRole('button', { name: 'Reorder Decisions' }));
+    expect(screen.getByRole('menu', { name: 'Move Decisions' })).toBeTruthy();
+
+    await user.tab();
+    await user.tab();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).not.toBe(rail().getByRole('button', { name: 'Reorder Decisions' }));
+  });
+
   it('moves between the menu\'s items with the arrow keys, without moving the section', async () => {
     const user = userEvent.setup({ delay: null });
     mount({ threads, tours: walkthrough });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { UserPreferences } from '@diffity/api';
 import {
   clearCachedPreference,
@@ -39,14 +39,15 @@ export function usePreference<K extends PreferenceName>(name: K): [PreferenceVal
     } else if (cached !== null && isCachedPreferenceSynced(name)) {
       clearCachedPreference(name);
       setCached(null);
-    } else if (cached !== null) {
+    } else if (cached !== null && !migratingIn(queryClient).has(name)) {
+      migratingIn(queryClient).add(name);
       sendToServer({ [name]: cached }, () => {
         markCachedPreferenceSynced(name);
         queryClient.setQueryData<UserPreferences>(
           PREFERENCES_KEY,
           prev => (prev && prev[name] === undefined ? { ...prev, [name]: cached } : prev),
         );
-      });
+      }, () => migratingIn(queryClient).delete(name));
     }
   }, [data, edited, fromServer, cached, name, queryClient]);
 
@@ -76,12 +77,28 @@ function editsOptions() {
   });
 }
 
+/**
+ * The cached values already sent, or being sent, to a server that had none. The server's answer
+ * changes with each saved value while the others are still under way, and several components can
+ * use one preference; without this each such change would send them again.
+ */
+function migratingIn(queryClient: QueryClient): Set<PreferenceName> {
+  let names = migrating.get(queryClient);
+  if (!names) {
+    names = new Set();
+    migrating.set(queryClient, names);
+  }
+  return names;
+}
+
+const migrating = new WeakMap<QueryClient, Set<PreferenceName>>();
+
 let lastWrite: Promise<unknown> = Promise.resolve();
 
 /**
  * Writes go one after another, so the last choice is the one the server keeps. A failure is
  * silent: the browser's copy holds the value meanwhile.
  */
-function sendToServer(update: UserPreferences, onSaved?: () => void): void {
-  lastWrite = lastWrite.then(() => savePreferences(update)).then(onSaved, () => {});
+function sendToServer(update: UserPreferences, onSaved?: () => void, onFailed?: () => void): void {
+  lastWrite = lastWrite.then(() => savePreferences(update)).then(onSaved, () => onFailed?.());
 }

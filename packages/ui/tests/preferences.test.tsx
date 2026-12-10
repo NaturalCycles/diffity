@@ -89,6 +89,18 @@ describe('a preference', () => {
     await waitFor(() => expect(store.get('diffity-theme-synced')).toBe('1'));
   });
 
+  it('sends each value only this browser has once, although every saved one changes the server\'s answer', async () => {
+    store.set('diffity-theme', 'dark');
+    store.set('diffity-wrap-lines', 'true');
+    const { result } = mount(() => [usePreference('theme'), usePreference('theme'), usePreference('wrapLines')] as const);
+
+    act(() => release());
+    await waitFor(() => expect(store.get('diffity-wrap-lines-synced')).toBe('1'));
+    await waitFor(() => expect(result.current[2][0]).not.toBeNull());
+    expect(patches.filter(patch => 'theme' in patch)).toHaveLength(1);
+    expect(patches.filter(patch => 'wrapLines' in patch)).toHaveLength(1);
+  });
+
   it('drops a cached value that was in step with a server when the server now has none, as for another user of this browser', async () => {
     store.set('diffity-theme', 'dark');
     store.set('diffity-theme-synced', '1');

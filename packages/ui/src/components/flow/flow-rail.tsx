@@ -318,6 +318,12 @@ function SectionMenu(props: SectionMenuProps) {
       role="menu"
       aria-label={`Move ${title}`}
       onKeyDown={focusNextItem}
+      onBlur={event => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && !event.currentTarget.contains(next) && !handle?.contains(next)) {
+          onClose(false);
+        }
+      }}
       className="absolute right-0 top-10 w-36 py-1 bg-bg-secondary rounded-md shadow-lg ring-1 ring-border z-50"
     >
       <button type="button" role="menuitem" className={moveItemClass} disabled={!canMoveUp} onClick={() => onMove(-1)}>
