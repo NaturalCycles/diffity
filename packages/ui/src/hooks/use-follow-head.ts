@@ -95,7 +95,13 @@ export function useFollowHead(
     if (held?.submitting) {
       return;
     }
-    void update(undefined, held?.dirty ? held.saveDraft : undefined);
+    // Read when the server has answered: the review can still be edited while the request runs.
+    void update(undefined, next => {
+      const latest = reviewNow.current;
+      if (latest?.dirty) {
+        latest.saveDraft(next);
+      }
+    });
   }, [update]);
 
   return { movedOn: movedOn ?? null, updating, update: updateAsked };

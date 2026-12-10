@@ -145,6 +145,8 @@ interface HarnessProps {
   agentReachable?: boolean;
   /** The page's mode at mount, null while it is not known yet; the flow by default. */
   mode?: ReviewMode | null;
+  /** The page is moving to the pull request's current head. */
+  leaving?: boolean;
 }
 
 let setPageMode: (mode: ReviewMode | null) => void = () => {};
@@ -174,6 +176,7 @@ function Harness(props: HarnessProps) {
       theme="light"
       commentActions={commentActions}
       reviewInProgress={false}
+      leaving={props.leaving ?? false}
       pullNote={null}
       onOpenInDiff={vi.fn()}
       flowReview={flowReview}
@@ -1120,6 +1123,12 @@ describe('posting from the last screen', () => {
     await user.click(rail().getByRole('button', { name: 'Brief' }));
     await user.click(rail().getByRole('button', { name: 'Post' }));
     expectKept();
+  });
+
+  it('sends nothing while the page is moving to a newer head', () => {
+    mount({ threads, details, leaving: true }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post 2 comments' }).disabled).toBe(true);
   });
 
   it('takes up a draft from an update to a newer head on its post screen', () => {

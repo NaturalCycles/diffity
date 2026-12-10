@@ -188,8 +188,12 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   const saveDraft = (next: string) => saveReviewDraft(next, {
     summary: summaryOpen ? summary : null,
     event,
-    deselected: submittable.filter(thread => !selected.has(thread.id)).map(thread => thread.id),
+    deselected: deselectedIds(selected),
   });
+
+  // The review can still be edited while the move to the newer head is being prepared.
+  const saveDraftNow = useRef(saveDraft);
+  saveDraftNow.current = saveDraft;
 
   /** Moves to the pull request's current head, taking the review along as a draft. */
   const update = async () => {
@@ -198,7 +202,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     }
     setUpdating(true);
     try {
-      const left = await advanceAndGo(sessionId, saveDraft);
+      const left = await advanceAndGo(sessionId, next => saveDraftNow.current(next));
       if (!left) {
         setUpdating(false);
         setMovedTo(null);
@@ -215,7 +219,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     /** Whether a saved draft was taken up. */
     restored,
     /** The reader changed the review from its defaults: the type, a summary, or an unchecked comment. */
-    dirty: event !== 'COMMENT' || summary.trim() !== '' || submittable.some(thread => selected.has(`-${thread.id}`)),
+    dirty: event !== 'COMMENT' || summary.trim() !== '' || deselectedIds(selected).length > 0,
     submittable,
     chosen,
     /** Whether a thread goes with the review. */
@@ -237,4 +241,12 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     saveDraft,
     submitLabel: submitLabel(event, chosen.length),
   };
+}
+
+/**
+ * The comments the reader unchecked, from the markers alone: the list of threads can be empty
+ * while it loads, or lose threads while the session moves to a newer head.
+ */
+function deselectedIds(selected: Set<string>): string[] {
+  return [...selected].filter(key => key.startsWith('-')).map(key => key.slice(1));
 }
