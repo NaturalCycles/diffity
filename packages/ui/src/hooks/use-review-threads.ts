@@ -8,5 +8,7 @@ export function useReviewThreads(sessionId: string | null | undefined) {
     queryFn: () => fetchThreads(sessionId!),
     enabled: !!sessionId,
     refetchInterval: 2000,
+    // The tab title counts the open findings, and it is read while the tab is hidden.
+    refetchIntervalInBackground: true,
   });
 }

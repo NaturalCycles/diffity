@@ -7,5 +7,7 @@ export function liveStatusOptions(sessionId: string | null) {
     queryFn: () => fetchLiveStatus(),
     enabled: sessionId !== null,
     refetchInterval: 5000,
+    // The tab title shows whether the agent is working, and it is read while the tab is hidden.
+    refetchIntervalInBackground: true,
   });
 }
