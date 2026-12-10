@@ -91,7 +91,7 @@ export function DiffPage() {
       .finally(() => setGithubDetailsLoading(false));
   }, [info?.github]);
 
-  const { data: serverThreads, isFetched: threadsFetched, isSuccess: threadsLoaded } = useReviewThreads(reviewsEnabled ? sessionId : null);
+  const { data: serverThreads, isFetched: threadsFetched } = useReviewThreads(reviewsEnabled ? sessionId : null);
   const threads = reviewsEnabled && serverThreads ? serverThreads : [];
   const commentActions = useCommentActions(sessionId, reviewsEnabled);
   const answerAlerts = useAnswerAlerts(reviewsEnabled ? serverThreads : undefined, isThreadOnScreen);
@@ -103,7 +103,8 @@ export function DiffPage() {
   const requestReview = useRequestReview();
 
   const openFindings = useMemo(() => countOwnAgentFindings(threads), [threads]);
-  const title = pageTitle(reviewsEnabled && !threadsLoaded ? null : {
+  // A failed refresh keeps the threads loaded before it, and with them the title.
+  const title = pageTitle(reviewsEnabled && serverThreads === undefined ? null : {
     reviewState: info?.review?.state,
     agentWorking: (liveStatus?.working ?? 0) > 0,
     openFindings,
