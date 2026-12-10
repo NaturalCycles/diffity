@@ -236,7 +236,7 @@ describe('posting from the flow', () => {
         // As the server does: the session holds the posted review from now on.
         onPr = { ...onPr, postedReview: { url: reviewUrl, event: 'COMMENT', at: '2026-12-10T10:05:00.000Z' } };
         return json({
-          submitted: 1, submittedThreadIds: [threads[0].id], commentIds: [], skipped: 0, failed: 0, errors: [], reviewUrl,
+          submitted: 1, submittedThreadIds: [threads[0].id], commentIds: [], skipped: 0, failed: 0, errors: [], accepted: true, reviewUrl,
           commitSha: details.headSha,
         });
       }
