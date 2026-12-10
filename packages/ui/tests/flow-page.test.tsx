@@ -342,6 +342,20 @@ describe('the findings', () => {
     expect(screen.getByRole('heading', { name: '1 comment ready for the PR' })).toBeTruthy();
   });
 
+  it('keeps the question to the agent open with its text when the reply fails to save', async () => {
+    const user = userEvent.setup({ delay: null });
+    answer = (method, path) => (method === 'POST' && path === '/api/threads/major/reply' ? failure() : undefined);
+    mount({ threads });
+
+    await user.keyboard('j');
+    await user.click(screen.getByRole('button', { name: /Ask the agent/ }));
+    await user.type(screen.getByPlaceholderText('What do you want to know?'), 'Is it ever false?');
+    await user.click(screen.getByRole('button', { name: 'Reply' }));
+
+    expect(await screen.findByText('Could not save the reply')).toBeTruthy();
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>('What do you want to know?').value).toBe('Is it ever false?');
+  });
+
   it('shows only the lines the finding needs, with its own lines highlighted', async () => {
     const user = userEvent.setup({ delay: null });
     mount({ threads });
@@ -380,6 +394,22 @@ describe('a decision', () => {
       author: { type: 'user' }, anchorContent: '  return a + 1;\n}',
     });
     expect(rail().getByText(/decided/)).toBeTruthy();
+  });
+
+  it('keeps the question with its text, on the decision, when it fails to save', async () => {
+    const user = userEvent.setup({ delay: null });
+    answer = (method, path) => (method === 'POST' && path === '/api/threads' ? failure() : undefined);
+    mount({ threads: [], tours });
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    await user.keyboard('q');
+    await user.type(screen.getByPlaceholderText(/What should the author explain/), 'Why one more?');
+    await user.click(screen.getByRole('button', { name: 'Comment' }));
+
+    expect(await screen.findByText('Could not save the question')).toBeTruthy();
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>(/What should the author explain/).value).toBe('Why one more?');
+    expect(screen.getByText('Decision 1 of 1')).toBeTruthy();
+    expect(rail().queryByText(/decided/)).toBeNull();
   });
 
   it('leaves reading stops out of the flow', () => {

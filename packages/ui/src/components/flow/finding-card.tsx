@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import type { DiffFile } from '@diffity/parser';
 import type { CommentActions } from '../../hooks/use-comment-actions';
 import type { FlowItem } from '../../lib/flow-items';
@@ -40,6 +41,10 @@ export function FindingCard(props: FindingCardProps) {
   const lines = thread.startLine === thread.endLine ? `line ${thread.endLine}` : `lines ${thread.startLine}–${thread.endLine}`;
   // A finding that is on the pull request already is read here, not worded or posted again.
   const local = finding.origin === 'local';
+  const replied = (saved: Promise<void>) => saved.then(() => onAskingChange(false), (err: unknown) => {
+    toast.error('Could not save the reply', { description: err instanceof Error ? err.message : 'Unknown error' });
+    throw err;
+  });
 
   return (
     <article className="flex flex-col gap-6" aria-label="Finding">
@@ -100,14 +105,8 @@ export function FindingCard(props: FindingCardProps) {
           lineLabel="Ask the agent about this finding; it answers in the thread"
           placeholder="What do you want to know?"
           submitLabel="Reply"
-          onSubmit={body => {
-            commentActions.addReply(thread.id, body, DEFAULT_AUTHOR);
-            onAskingChange(false);
-          }}
-          onAsk={body => {
-            commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true);
-            onAskingChange(false);
-          }}
+          onSubmit={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR))}
+          onAsk={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true))}
           onCancel={() => onAskingChange(false)}
         />
       )}

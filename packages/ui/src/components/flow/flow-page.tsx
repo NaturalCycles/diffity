@@ -144,6 +144,7 @@ export function FlowPage(props: FlowPageProps) {
       flow.decide();
     } catch (err) {
       toast.error('Could not save the question', { description: err instanceof Error ? err.message : 'Unknown error' });
+      throw err;
     }
   }, [current, filesByPath, commentActions, flow]);
 

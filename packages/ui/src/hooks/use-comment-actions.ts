@@ -25,13 +25,12 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     });
   }, [enabled, sessionId, invalidateThreads]);
 
-  const addReply = useCallback((threadId: string, body: string, author: CommentAuthor, ask?: boolean) => {
+  /** Settles once the reply is saved and the threads show it. */
+  const addReply = useCallback((threadId: string, body: string, author: CommentAuthor, ask?: boolean): Promise<void> => {
     if (!enabled) {
-      return;
+      return Promise.resolve();
     }
-    api.replyToThread(threadId, body, author, ask).then(() => {
-      invalidateThreads();
-    });
+    return api.replyToThread(threadId, body, author, ask).then(() => invalidateThreads());
   }, [enabled, invalidateThreads]);
 
   const resolveThread = useCallback((threadId: string) => {

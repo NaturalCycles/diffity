@@ -11,7 +11,7 @@ interface StepCardProps {
   theme: 'light' | 'dark';
   questioning: boolean;
   onQuestioningChange: (questioning: boolean) => void;
-  /** Settles once the question is saved as a thread. */
+  /** Settles once the question is saved as a thread, and rejects when it could not be. */
   onQuestion: (body: string) => Promise<void>;
   onAgree: () => void;
   onLater: () => void;
@@ -58,7 +58,7 @@ export function StepCard(props: StepCardProps) {
           lineLabel={`Question the author on ${step.filePath}, ${lines}`}
           placeholder="What should the author explain or change?"
           submitLabel="Comment"
-          onSubmit={body => void onQuestion(body)}
+          onSubmit={onQuestion}
           onCancel={() => onQuestioningChange(false)}
         />
       )}
