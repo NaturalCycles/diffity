@@ -87,6 +87,36 @@ describe('a preference', () => {
     expect(result.current.theme).toBe('dark');
   });
 
+  it('keeps a choice made before the server answered, although the answer is older', async () => {
+    server = { wrapLines: true };
+    const { result } = mount(() => usePreference('wrapLines'));
+
+    act(() => result.current[1](false));
+    act(() => release());
+    await waitFor(() => expect(patches).toEqual([{ wrapLines: false }]));
+
+    expect(result.current[0]).toBe(false);
+    expect(store.get('diffity-wrap-lines')).toBe('false');
+  });
+
+  it('sends changes one after another, so the last choice is the one the server keeps', async () => {
+    const { result } = mount(() => usePreference('wrapLines'));
+    act(() => release());
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1));
+    const answers: (() => void)[] = [];
+    vi.mocked(fetch).mockImplementation((_input, init) => new Promise(resolve => {
+      patches.push(JSON.parse(String(init?.body)) as UserPreferences);
+      answers.push(() => resolve(new Response('{}', { status: 200 })));
+    }));
+
+    act(() => result.current[1](false));
+    act(() => result.current[1](true));
+    await waitFor(() => expect(patches).toEqual([{ wrapLines: false }]));
+
+    act(() => answers[0]());
+    await waitFor(() => expect(patches).toEqual([{ wrapLines: false }, { wrapLines: true }]));
+  });
+
   it('ignores a value in the browser that is not valid', () => {
     store.set('diffity-hide-whitespace', 'maybe');
     store.set('diffity-flow-section-order', '["finding","finding","decision"]');
