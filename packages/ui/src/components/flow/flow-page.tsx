@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { DiffResponse, RepoInfoResponse } from '@diffity/api';
 import type { CommentThread } from '../comments/types';
@@ -69,23 +69,51 @@ export function FlowPage(props: FlowPageProps) {
     onOpenInDiff({ filePath: item.filePath, line: item.startLine, threadId: item.finding?.thread.id });
   }, [onOpenInDiff]);
 
-  const saveDraft = useCallback(() => {
+  const saving = useRef(false);
+  const edit = useMemo(() => {
     const comment = current?.finding?.thread.comments.find(candidate => candidate.kind === 'review');
     const body = draftBody?.trim();
-    if (comment && body && body !== comment.body.trim()) {
-      commentActions.editComment(comment.id, body);
+    return current && comment && body && body !== comment.body.trim() ? { key: current.key, commentId: comment.id, body } : null;
+  }, [current, draftBody]);
+
+  /** Settles false when the save failed, and the draft is kept for another try. */
+  const saveDraft = useCallback(async (): Promise<boolean> => {
+    if (!edit) {
+      setDraft(null);
+      return true;
     }
-    setDraft(null);
-  }, [current, draftBody, commentActions]);
+    if (saving.current) {
+      return false;
+    }
+    saving.current = true;
+    try {
+      await commentActions.editComment(edit.commentId, edit.body);
+      setDraft(prev => (prev?.key === edit.key && prev.body.trim() === edit.body ? null : prev));
+      return true;
+    } catch (err) {
+      toast.error('Could not save the comment', { description: err instanceof Error ? err.message : 'Unknown error' });
+      return false;
+    } finally {
+      saving.current = false;
+    }
+  }, [edit, commentActions]);
 
   /** Keeping a finding keeps it as the reader last worded it. */
   const keep = useCallback(() => {
     if (!current || formOpen) {
       return;
     }
-    saveDraft();
-    flow.decide();
-  }, [current, formOpen, saveDraft, flow]);
+    if (!edit) {
+      setDraft(null);
+      flow.decide();
+      return;
+    }
+    void saveDraft().then(saved => {
+      if (saved) {
+        flow.decide();
+      }
+    });
+  }, [current, formOpen, edit, saveDraft, flow]);
 
   const notAProblem = useCallback(() => {
     if (current?.finding?.origin !== 'local' || formOpen) {

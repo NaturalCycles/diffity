@@ -8,9 +8,10 @@ import { localResolveNotice } from '../lib/submitted-marker';
 export function useCommentActions(sessionId: string | null, enabled: boolean) {
   const queryClient = useQueryClient();
 
-  const invalidateThreads = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ['threads', sessionId] });
-  }, [queryClient, sessionId]);
+  const invalidateThreads = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['threads', sessionId] }),
+    [queryClient, sessionId],
+  );
 
   /** Settles once the thread is saved, for a caller that acts only after that. */
   const addThread = useCallback((filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, anchorContent?: string, ask?: boolean): Promise<void> => {
@@ -75,13 +76,12 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     });
   }, [enabled, invalidateThreads, queryClient, sessionId]);
 
-  const editComment = useCallback((commentId: string, body: string) => {
+  /** Settles once the edit is saved and the threads show it. */
+  const editComment = useCallback((commentId: string, body: string): Promise<void> => {
     if (!enabled) {
-      return;
+      return Promise.resolve();
     }
-    api.editComment(commentId, body).then(() => {
-      invalidateThreads();
-    });
+    return api.editComment(commentId, body).then(() => invalidateThreads());
   }, [enabled, invalidateThreads]);
 
   const deleteComment = useCallback((threadId: string, commentId: string) => {

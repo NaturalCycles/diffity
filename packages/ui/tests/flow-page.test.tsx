@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Toaster } from 'sonner';
 import { parseDiff } from '@diffity/parser';
 import type { CommentThread, DiffResponse, RepoInfoResponse, Tour, TourStep } from '@diffity/api';
 import { makeComment, makeThread } from './helpers/wire';
@@ -92,12 +93,22 @@ interface Request {
 
 let requests: Request[];
 let queryClient: QueryClient;
+/** Answers a request in place of the stub, for a test that needs a write to fail or wait. */
+let answer: ((method: string, path: string) => Promise<Response> | undefined) | null;
+
+function failure(status = 500): Promise<Response> {
+  return Promise.resolve(new Response(JSON.stringify({ error: 'The server is down' }), { status, headers: { 'Content-Type': 'application/json' } }));
+}
 
 function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const { pathname } = new URL(url, 'http://localhost');
   const method = (init?.method ?? 'GET').toUpperCase();
   requests.push({ method, path: pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+  const answered = answer?.(method, pathname);
+  if (answered) {
+    return answered;
+  }
   const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } }));
   if (pathname.startsWith('/api/file/')) {
     return json({ path: pathname, content: ['export function run() {', '  const a = 1;', '  return a;', '}', 'const b = 2;', 'const c = 3;'] });
@@ -136,6 +147,7 @@ function mount(props: Parameters<typeof Harness>[0]) {
   render(
     <QueryClientProvider client={queryClient}>
       <Harness {...props} />
+      <Toaster />
     </QueryClientProvider>,
   );
 }
@@ -150,6 +162,7 @@ function current(): string {
 
 beforeEach(() => {
   requests = [];
+  answer = null;
   const store = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => store.get(key) ?? null,
@@ -253,7 +266,48 @@ describe('the findings', () => {
     await waitFor(() => expect(requests.find(request => request.method === 'PATCH')).toMatchObject({
       path: '/api/comments/c-major', body: { body: 'P1: The flag never turns off.' },
     }));
-    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    expect(await screen.findByText('Finding 2 of 2')).toBeTruthy();
+  });
+
+  it('stays on a finding whose edit failed to save, with the reader’s wording kept', async () => {
+    const user = userEvent.setup({ delay: null });
+    answer = (method, path) => (method === 'PATCH' && path === '/api/comments/c-major' ? failure() : undefined);
+    mount({ threads });
+
+    await user.keyboard('j');
+    const box = screen.getByRole('textbox', { name: /Comment as it will appear on line 2/ });
+    await user.clear(box);
+    await user.type(box, 'P1: The flag never turns off.');
+    await user.click(screen.getByRole('button', { name: /Keep for the PR/ }));
+
+    expect(await screen.findByText('Could not save the comment')).toBeTruthy();
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: /Comment as it will appear on line 2/ }).value).toBe('P1: The flag never turns off.');
+    expect(rail().queryByText(/decided/)).toBeNull();
+  });
+
+  it('saves an edit once when Keep is pressed again while it saves', async () => {
+    const user = userEvent.setup({ delay: null });
+    let release = () => {};
+    const held = new Promise<Response>(resolve => {
+      release = () => resolve(new Response(null, { status: 204 }));
+    });
+    answer = (method, path) => (method === 'PATCH' && path === '/api/comments/c-major' ? held : undefined);
+    mount({ threads });
+
+    await user.keyboard('j');
+    const box = screen.getByRole('textbox', { name: /Comment as it will appear on line 2/ });
+    await user.clear(box);
+    await user.type(box, 'P1: The flag never turns off.');
+    const keep = screen.getByRole('button', { name: /Keep for the PR/ });
+    await user.click(keep);
+    await user.click(keep);
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+
+    release();
+    expect(await screen.findByText('Finding 2 of 2')).toBeTruthy();
+    expect(requests.filter(request => request.method === 'PATCH')).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toEqual(['finding:major']);
   });
 
   it('shows a finding that is on GitHub already as one to read, not to post', async () => {
