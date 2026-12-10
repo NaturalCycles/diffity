@@ -439,7 +439,10 @@ describe('following a pull request’s head', () => {
       expect(advanced.id).not.toBe(session.id);
       expect(advanced.headSha).toBe(fixture.head2);
       expect((await reviews.threadsForSession(erin, advanced.id)).map(t => [t.id, t.startLine])).toEqual([[open.id, 13]]);
-      expect((await reviews.getSession(erin, advanced.id))?.fileGroups).toEqual(groups);
+      expect((await reviews.getSession(erin, advanced.id))?.fileGroups).toEqual([
+        { title: 'Widget', files: ['src.ts'], note: 'Line ten changes.' },
+        { title: 'New code', files: ['added.ts'] },
+      ]);
       expect(await service.movedOn(session)).toEqual({ headSha: fixture.head2, sessionId: advanced.id });
       expect((await service.advanceSession(session)).id).toBe(advanced.id);
       expect(await service.movedOn(advanced)).toBeNull();

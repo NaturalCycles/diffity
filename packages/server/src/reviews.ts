@@ -435,10 +435,13 @@ export class Reviews {
         userId,
         fromSessionIds,
       ]);
-      // The newest source's groups, unless the destination has its own already.
+      // The newest source's groups, unless the destination has its own already. An example's lines
+      // were of the old head and may show other code at the new one, so it stays behind.
       await tx.query(
         `UPDATE sessions SET file_groups = (
-           SELECT file_groups FROM sessions WHERE user_id = $2 AND id = ANY($3) AND file_groups IS NOT NULL
+           SELECT (SELECT jsonb_agg(g.value - 'example' ORDER BY g.ordinality)
+                     FROM jsonb_array_elements(file_groups) WITH ORDINALITY AS g(value, ordinality))
+             FROM sessions WHERE user_id = $2 AND id = ANY($3) AND file_groups IS NOT NULL
             ORDER BY created_at DESC, seq DESC LIMIT 1)
           WHERE id = $1 AND user_id = $2 AND file_groups IS NULL`,
         [toSessionId, userId, fromSessionIds],
