@@ -33,6 +33,8 @@ interface FlowPageProps {
   theme: 'light' | 'dark';
   commentActions: CommentActions;
   reviewInProgress: boolean;
+  /** The page is moving to the pull request's current head. */
+  leaving: boolean;
   /** What bringing in the pull request's GitHub threads did on this page load, in words. */
   pullNote: string | null;
   onOpenInDiff: (target: DiffTarget) => void;
@@ -56,7 +58,7 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, pullNote, onOpenInDiff, flowReview,
+    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff, flowReview,
   } = props;
   const severities = info.severities;
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
@@ -311,6 +313,7 @@ export function FlowPage(props: FlowPageProps) {
               decided={decidedCounts}
               details={githubDetails}
               reviewInProgress={reviewInProgress}
+              leaving={leaving}
               review={review}
               posted={info.postedReview ?? null}
               onBack={flow.previous}

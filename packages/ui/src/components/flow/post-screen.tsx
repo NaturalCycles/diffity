@@ -27,6 +27,8 @@ interface PostScreenProps {
   /** Null when the session has no pull request to post to. */
   details: GitHubDetails | null;
   reviewInProgress: boolean;
+  /** The page is moving to the pull request's current head, so nothing is sent from here meanwhile. */
+  leaving: boolean;
   /** The review being put together, offered only the threads not on the pull request yet. */
   review: ReviewSubmission;
   /** The last review posted from this session, or null when none was. */
@@ -42,7 +44,7 @@ interface PostRow {
 
 /** The flow's last screen, where the review is put together and posted to the pull request. */
 export function PostScreen(props: PostScreenProps) {
-  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, review, posted, onBack } = props;
+  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, posted, onBack } = props;
   const { submittable, chosen, movedTo, submitting, updating } = review;
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
@@ -127,10 +129,10 @@ export function PostScreen(props: PostScreenProps) {
             since as outdated.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <FlowButton onClick={() => void review.submit(true)} disabled={submitting || updating || !review.canSubmit}>
+            <FlowButton onClick={() => void review.submit(true)} disabled={submitting || updating || leaving || !review.canSubmit}>
               Post to {details.headSha.slice(0, 7)} anyway
             </FlowButton>
-            <FlowButton onClick={() => void review.update()} disabled={submitting || updating}>
+            <FlowButton onClick={() => void review.update()} disabled={submitting || updating || leaving}>
               Update to {movedTo.slice(0, 7)}
             </FlowButton>
           </div>
@@ -141,7 +143,7 @@ export function PostScreen(props: PostScreenProps) {
         <FlowButton
           variant={allPosted ? 'secondary' : 'primary'}
           onClick={() => void review.submit()}
-          disabled={submitting || !!movedTo || !review.canSubmit}
+          disabled={submitting || leaving || !!movedTo || !review.canSubmit}
         >
           {review.submitLabel}
         </FlowButton>
