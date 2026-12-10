@@ -15,9 +15,7 @@ let promptTemplate: string | undefined;
 /** The prompt the user's routine runs, for this server. Beside the module: the build copies it into dist. */
 export function routinePrompt(publicUrl: URL): string {
   promptTemplate ??= readFileSync(new URL('./routine-prompt.md', import.meta.url), 'utf-8');
-  return promptTemplate
-    .replaceAll('{{mcpUrl}}', new URL('/mcp', publicUrl).href)
-    .replaceAll('{{awaitUrl}}', new URL('/live/await', publicUrl).href);
+  return promptTemplate.replaceAll('{{mcpUrl}}', new URL('/mcp', publicUrl).href);
 }
 
 /** Calls the user's Claude routine (an API trigger) to attend a session; the run itself happens elsewhere. */

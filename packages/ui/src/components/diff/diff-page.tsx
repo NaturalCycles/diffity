@@ -48,6 +48,7 @@ import { fetchGitHubDetails, type GitHubDetails } from '../../lib/api';
 import type { LineSelection } from '../comments/types';
 import type { ParsedDiff } from '@diffity/parser';
 import { isThreadResolved } from '../comments/types';
+import { countOwnAgentFindings } from '../../lib/findings';
 import { liveStatusOptions } from '../../queries/live';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 
@@ -557,7 +558,10 @@ export function DiffPage() {
             review={info.review}
             findings={threads.length}
             ready={arrival.ready}
-            onReload={arrival.reload}
+            onOpenReview={() => {
+              arrival.reload();
+              review.setMode('flow', { brief: true });
+            }}
             agentListening={agentListening}
             agentCalled={agentCalled}
             agentReachable={agentReachable}
@@ -567,7 +571,7 @@ export function DiffPage() {
         {review.mode === 'flow' && sessionId && info ? <>
           {waitingFor && (
             <ReviewWaiting
-              review={waitingFor} findings={threads.length} agentListening={agentListening} agentCalled={agentCalled}
+              review={waitingFor} findings={countOwnAgentFindings(threads)} agentListening={agentListening} agentCalled={agentCalled}
               agentReachable={agentReachable} onRequestReview={() => requestReview.mutate()}
               prUrl={githubDetails?.prUrl ?? null} onOpenDiff={() => review.setMode('diff')}
             />

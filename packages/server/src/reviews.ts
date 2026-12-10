@@ -13,6 +13,7 @@ import {
   type CommentSide,
   type CommentThread,
   type FileGroup,
+  type GroupExample,
   type ReviewRun,
   type ReviewState,
   type ThreadStatus,
@@ -195,7 +196,23 @@ function fileGroupsOf(value: unknown): FileGroup[] | null {
     && typeof (group as FileGroup).title === 'string'
     && Array.isArray((group as FileGroup).files)
     && (group as FileGroup).files.every(file => typeof file === 'string'));
-  return groups.length > 0 ? groups.map(group => ({ title: group.title, files: [...group.files] })) : null;
+  return groups.length > 0 ? groups.map(storedGroupOf) : null;
+}
+
+function storedGroupOf(group: FileGroup): FileGroup {
+  const { note, example } = group as { note?: unknown; example?: Partial<Record<keyof GroupExample, unknown>> | null };
+  const read: FileGroup = { title: group.title, files: [...group.files] };
+  if (typeof note === 'string' && note !== '') {
+    read.note = note;
+  }
+  if (example && typeof example.file === 'string' && typeof example.line === 'number') {
+    read.example = {
+      file: example.file,
+      line: example.line,
+      endLine: typeof example.endLine === 'number' ? example.endLine : example.line,
+    };
+  }
+  return read;
 }
 
 function rowToComment(row: CommentRow): Comment {

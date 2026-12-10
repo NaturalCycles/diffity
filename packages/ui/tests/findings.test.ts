@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildFindings, countBySeverity, findingBody, originOf, parseSeverity, splitTitle } from '../src/lib/findings';
+import { buildFindings, countBySeverity, countOwnAgentFindings, findingBody, originOf, parseSeverity, splitTitle } from '../src/lib/findings';
 import { makeComment, makeThread } from './helpers/wire';
 
 const SEVERITIES = ['P1', 'P2', 'P3'];
@@ -114,5 +114,19 @@ describe('originOf', () => {
     ['a finding posted before GitHub gave it an id', { submittedAt: '2026-12-01T00:00:00Z' }, 'posted'],
   ] as const)('reads %s as %s', (_name, fields, origin) => {
     expect(originOf(makeThread({ ...fields, comments: [makeComment({ body: 'P1: x' })] }))).toBe(origin);
+  });
+});
+
+describe('countOwnAgentFindings', () => {
+  it('counts the open findings an agent wrote here, and nothing else', () => {
+    const agent = (id: string, overrides = {}) => makeThread({ id, comments: [makeComment({ body: 'P2: x' })], ...overrides });
+    expect(countOwnAgentFindings([
+      agent('a'),
+      agent('b'),
+      agent('from-github', { githubCommentId: 7 }),
+      agent('dismissed', { status: 'dismissed' }),
+      agent('general', { filePath: '__general__' }),
+      makeThread({ id: 'mine', comments: [makeComment({ body: 'P2: x', author: { name: 'Me', type: 'user' } })] }),
+    ])).toBe(2);
   });
 });

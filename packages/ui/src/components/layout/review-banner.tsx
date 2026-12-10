@@ -7,7 +7,8 @@ interface ReviewBannerProps {
   findings: number;
   /** The review finished while this page was open, and the reader has not taken it in yet. */
   ready: boolean;
-  onReload: () => void;
+  /** Takes the finished review in and shows it from its brief. */
+  onOpenReview: () => void;
   /** An agent waits on this session or on the user's queue, so a review asked for now gets picked up. */
   agentListening?: boolean;
   /** Diffity called the user's routine for this session and it has not started listening yet. */
@@ -24,7 +25,7 @@ const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
  * finished looking" is the difference between approving a change and approving it too early.
  */
 export function ReviewBanner(props: ReviewBannerProps) {
-  const { review, findings, ready, onReload, agentListening = false, agentCalled = false, agentReachable = false, onRequestReview } = props;
+  const { review, findings, ready, onOpenReview, agentListening = false, agentCalled = false, agentReachable = false, onRequestReview } = props;
   const canRequest = canAskForReview(agentListening, agentReachable) && !!onRequestReview;
   const status = reviewStatus(review, { findings, agentCalled, ready });
   const requestButton = (label: string) => (
@@ -84,10 +85,10 @@ export function ReviewBanner(props: ReviewBannerProps) {
         <span className="font-medium">{status.label}</span>
         <button
           type="button"
-          onClick={onReload}
+          onClick={onOpenReview}
           className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer"
         >
-          Reload
+          Open the review
         </button>
       </div>
     );

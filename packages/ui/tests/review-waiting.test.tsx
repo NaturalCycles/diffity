@@ -208,9 +208,13 @@ describe('the review page while the agent reviews', () => {
     expect(localStorage.getItem('diffity:mode:s1')).toBe('diff');
   });
 
-  it('builds up one bar per finding so far, up to twelve, and shows none of them', async () => {
+  it('builds up one bar per finding the agent wrote so far, up to twelve, and shows none of them', async () => {
     review = { ...run('reviewing'), startedAt: new Date().toISOString() };
-    threads = [finding(1), finding(2), finding(3)];
+    threads = [
+      finding(1), finding(2), finding(3),
+      { ...finding(4), githubCommentId: 44 },
+      makeThread({ id: 'mine', sessionId: 's1', filePath: 'src/greeter.ts', startLine: 2, endLine: 2, comments: [makeComment({ body: 'P2: Secret finding of my own', author: { name: 'Me', type: 'user' } })] }),
+    ];
     mountPage('/diff?mode=flow');
 
     const buildUp = await screen.findByTestId('review-build-up', undefined, { timeout: 4000 });
@@ -276,15 +280,22 @@ describe('the review page while the agent reviews', () => {
     expect(document.body.textContent).not.toContain('hello, reviewer');
   });
 
-  it('leaves the reload to the reader in Diff mode', async () => {
+  it('waits in Diff mode for the reader to open the finished review, which shows its brief', async () => {
     review = run('reviewing');
     mountPage('/diff?mode=diff');
     await waitFor(() => expect(screen.getByTestId('review-banner').dataset.state).toBe('reviewing'), { timeout: 4000 });
 
+    tours = [walkthrough];
     review = { ...run('done'), doneAt: new Date().toISOString() };
     await refetchInfo();
 
     await waitFor(() => expect(screen.getByTestId('review-banner').dataset.state).toBe('ready'));
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(document.body.textContent).toContain('hello, reviewer');
+    fireEvent.click(screen.getByRole('button', { name: 'Open the review' }));
+
+    const flow = await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
+    await waitFor(() => expect(within(flow).getByText('1 decision')).toBeTruthy(), { timeout: 4000 });
+    expect(within(flow).getByText('Brief', { selector: 'span' })).toBeTruthy();
+    expect(screen.queryByTestId('review-banner')).toBeNull();
   });
 });

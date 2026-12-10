@@ -489,7 +489,8 @@ export function createApp(deps: AppDeps): express.Express {
           <li>Try it: <strong>Create and review</strong> a pull request on the Sessions page. The session page says
             “Agent called, starting…” and then “Agent listening”.</li>
         </ol>
-        <p>The routine’s prompt must be the one below. It changes with diffity, so copy it again after an update that changes it.</p>
+        <p>The routine’s prompt must be the one below. It rarely changes: each run fetches its review method from diffity,
+          so how a review is written changes without pasting the prompt again.</p>
       </details>
       <details>
         <summary>Routine prompt</summary>

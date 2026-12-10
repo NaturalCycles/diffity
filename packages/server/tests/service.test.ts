@@ -428,7 +428,10 @@ describe('following a pull request’s head', () => {
       userId: erin, sessionId: session.id, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10,
       body: 'Why this change?', author: { name: 'Agent', type: 'agent' }, anchorContent: 'line 10 changed by the feature',
     });
-    const groups = [{ title: 'Widget', files: ['src.ts'] }, { title: 'New code', files: ['added.ts'] }];
+    const groups = [
+      { title: 'Widget', files: ['src.ts'], note: 'Line ten changes.', example: { file: 'src.ts', line: 10, endLine: 10 } },
+      { title: 'New code', files: ['added.ts'] },
+    ];
     await service.setFileGroups(session, groups);
     moveTo(fixture.head2);
     try {

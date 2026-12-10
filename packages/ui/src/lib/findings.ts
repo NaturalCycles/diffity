@@ -62,6 +62,18 @@ export function originOf(thread: CommentThread): FindingOrigin {
   return thread.githubCommentId != null ? 'github' : 'local';
 }
 
+/** An open finding an agent wrote, here or brought in from GitHub. */
+export function isOpenAgentFinding(thread: CommentThread): boolean {
+  return thread.status === 'open'
+    && findingBody(thread) !== null
+    && thread.comments.find(comment => comment.kind === 'review')?.author.type === 'agent';
+}
+
+/** The open findings an agent wrote on this session, leaving out the ones brought in from GitHub. */
+export function countOwnAgentFindings(threads: CommentThread[]): number {
+  return threads.filter(thread => isOpenAgentFinding(thread) && thread.githubCommentId == null).length;
+}
+
 /** The body of the comment that makes the thread a finding, or null when it is not one. */
 export function findingBody(thread: CommentThread): string | null {
   if (thread.filePath === GENERAL_THREAD_FILE_PATH) {

@@ -30,7 +30,12 @@ function fromAgentGroups(diffPaths: string[], agentGroups: FileGroup[]): FileGro
       placed.add(file);
     }
     if (files.length > 0) {
-      groups.push({ title: group.title, files });
+      groups.push({
+        title: group.title,
+        files,
+        ...(group.note ? { note: group.note } : {}),
+        ...(group.example && files.includes(group.example.file) ? { example: group.example } : {}),
+      });
     }
   }
   const rest = diffPaths.filter(path => !placed.has(path));
@@ -87,6 +92,8 @@ export interface GroupSummary extends FileGroup {
   severities: (string | null)[];
   /** Holds a file with an open finding, so the brief opens it. */
   hasFinding: boolean;
+  /** The open findings in the group's files, most severe first. */
+  findings: Finding[];
 }
 
 export function summariseGroups(groups: FileGroup[], files: DiffFile[], findings: Finding[], pathOf: (file: DiffFile) => string): GroupSummary[] {
@@ -100,6 +107,7 @@ export function summariseGroups(groups: FileGroup[], files: DiffFile[], findings
       lines: group.files.reduce((total, file) => total + (linesByPath.get(file) ?? 0), 0),
       severities: [...new Set(ranked.map(finding => finding.severity))],
       hasFinding: inGroup.length > 0,
+      findings: ranked,
     };
   });
 }

@@ -1,0 +1,194 @@
+import { useMemo, useState } from 'react';
+import type { DiffFile } from '@diffity/parser';
+import type { GroupExample } from '@diffity/api';
+import type { GroupSummary } from '../../lib/file-groups';
+import type { Finding } from '../../lib/findings';
+import { findingKey } from '../../lib/flow-items';
+import { changeLines, opensInPlace } from '../../lib/file-preview';
+import { ChevronIcon } from '../icons/chevron-icon';
+import { MarkdownContent } from '../layout/markdown-content';
+import { DiffLinesTable } from './diff-lines-table';
+import { SeverityChip } from './severity-chip';
+
+interface BriefGroupProps {
+  group: GroupSummary;
+  filesByPath: Map<string, DiffFile>;
+  theme: 'light' | 'dark';
+  rankOf: (severity: string | null) => number;
+  onOpenFile: (path: string) => void;
+  onReviewFinding: (key: string) => void;
+}
+
+const PREVIEW_FILES = 3;
+
+/**
+ * One group of the change. Its note and example read without opening it; opened, it lists its
+ * files, each with its findings, and a small file's change shows in place.
+ */
+export function BriefGroup(props: BriefGroupProps) {
+  const { group, filesByPath, theme, rankOf, onOpenFile, onReviewFinding } = props;
+  const [expanded, setExpanded] = useState(group.hasFinding);
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? group.files : group.files.slice(0, PREVIEW_FILES);
+
+  return (
+    <li className="flex flex-col">
+      <button
+        type="button"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 text-left hover:bg-hover cursor-pointer"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(prev => !prev)}
+      >
+        <ChevronIcon expanded={expanded} />
+        <span className="grow font-semibold text-text break-words">{group.title}</span>
+        {group.hasFinding ? (
+          group.severities.map(severity => (
+            <SeverityChip
+              key={severity ?? ''}
+              severity={severity}
+              rank={rankOf(severity)}
+              title={group.findings.filter(finding => finding.severity === severity).map(finding => finding.title).join('\n')}
+            />
+          ))
+        ) : (
+          <span className="text-xs text-added">No findings</span>
+        )}
+        <span className="text-xs text-text-secondary">
+          {plural(group.lines, 'line')} · {plural(group.files.length, 'file')}
+        </span>
+      </button>
+      {(group.note || group.example) && (
+        <div className="flex flex-col gap-3 pb-3.5 pl-5 sm:pl-12 pr-5">
+          {group.note && <p className="text-sm text-text-secondary">{group.note}</p>}
+          {group.example && <ExampleView example={group.example} file={filesByPath.get(group.example.file)} theme={theme} />}
+        </div>
+      )}
+      {expanded && (
+        <ul className="flex flex-col gap-1 pb-3 pl-5 sm:pl-12 pr-5">
+          {shown.map(path => (
+            <FileRow
+              key={path}
+              path={path}
+              file={filesByPath.get(path)}
+              findings={group.findings.filter(finding => finding.thread.filePath === path)}
+              theme={theme}
+              rankOf={rankOf}
+              onOpenFile={onOpenFile}
+              onReviewFinding={onReviewFinding}
+            />
+          ))}
+          {!showAll && group.files.length > PREVIEW_FILES && (
+            <li>
+              <button type="button" className="text-xs text-accent hover:text-accent-hover cursor-pointer" onClick={() => setShowAll(true)}>
+                … {plural(group.files.length - PREVIEW_FILES, 'more file')}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+interface FileRowProps {
+  path: string;
+  file: DiffFile | undefined;
+  findings: Finding[];
+  theme: 'light' | 'dark';
+  rankOf: (severity: string | null) => number;
+  onOpenFile: (path: string) => void;
+  onReviewFinding: (key: string) => void;
+}
+
+function FileRow(props: FileRowProps) {
+  const { path, file, findings, theme, rankOf, onOpenFile, onReviewFinding } = props;
+  const [open, setOpen] = useState(false);
+  const inPlace = opensInPlace(file);
+  const name = <>{dirname(path)}<span className="text-text">{basename(path)}</span></>;
+  const rowClass = 'flex items-center gap-1.5 text-left font-mono text-xs leading-7 text-text-secondary break-all hover:text-accent cursor-pointer';
+
+  return (
+    <li className="flex flex-col gap-2 min-w-0">
+      {inPlace ? (
+        <button type="button" className={rowClass} aria-expanded={open} onClick={() => setOpen(prev => !prev)}>
+          <ChevronIcon expanded={open} />
+          <span>{name}</span>
+        </button>
+      ) : (
+        <button type="button" className={rowClass} onClick={() => onOpenFile(path)}>
+          {name}
+        </button>
+      )}
+      {open && file && (
+        <section className="border border-border rounded-lg bg-bg overflow-hidden" aria-label={`Change in ${path}`}>
+          <div className="max-h-96 overflow-auto">
+            <DiffLinesTable sections={file.hunks.map(hunk => hunk.lines)} filePath={path} theme={theme} />
+          </div>
+          <div className="px-3 py-1.5 border-t border-border text-xs">
+            <button type="button" className="text-accent hover:text-accent-hover cursor-pointer" onClick={() => onOpenFile(path)}>
+              Open in the diff
+            </button>
+          </div>
+        </section>
+      )}
+      {findings.length > 0 && (
+        <ul className="flex flex-col gap-2 mb-2" aria-label={`Findings in ${path}`}>
+          {findings.map(finding => (
+            <li key={finding.thread.id} className="flex flex-col gap-2 p-3.5 rounded-lg border border-border bg-bg">
+              <div className="flex flex-wrap items-start gap-2">
+                <SeverityChip severity={finding.severity} rank={rankOf(finding.severity)} />
+                <span className="font-semibold text-sm text-text break-words">{finding.title || path}</span>
+              </div>
+              {finding.detail && (
+                <div className="text-sm text-text-secondary">
+                  <MarkdownContent content={finding.detail} />
+                </div>
+              )}
+              <button
+                type="button"
+                className="self-start text-sm font-semibold text-accent hover:text-accent-hover cursor-pointer"
+                onClick={() => onReviewFinding(findingKey(finding))}
+              >
+                Review this finding →
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function ExampleView(props: { example: GroupExample; file: DiffFile | undefined; theme: 'light' | 'dark' }) {
+  const { example, file, theme } = props;
+  const lines = useMemo(
+    () => (file ? changeLines(file.hunks, example.line, example.endLine ?? example.line) : null),
+    [file, example],
+  );
+  if (!lines || lines.length === 0) {
+    return null;
+  }
+  return (
+    <figure className="border border-border rounded-lg bg-bg overflow-hidden">
+      <figcaption className="px-3 py-1.5 border-b border-border text-xs text-text-secondary break-all">
+        For example, in <span className="font-mono text-text" title={example.file}>{basename(example.file)}</span>
+      </figcaption>
+      <div className="overflow-x-auto">
+        <DiffLinesTable sections={[lines]} filePath={example.file} theme={theme} />
+      </div>
+    </figure>
+  );
+}
+
+function plural(count: number, noun: string): string {
+  return `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function dirname(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash === -1 ? '' : path.slice(0, slash + 1);
+}
+
+function basename(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}

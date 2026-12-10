@@ -589,6 +589,9 @@ describe('the UI API', () => {
       sessionId: session.id,
       github: null,
     });
+    const groups = [{ title: 'Widget', files: ['src.ts'], note: 'Line ten changes.', example: { file: 'src.ts', line: 10, endLine: 10 } }];
+    await server.service.reviews.setFileGroups(session.userId, session.id, groups);
+    expect(((await api(`${base()}/info`, { cookie: aliceCookie })).body as RepoInfoResponse).fileGroups).toEqual(groups);
     const pr = (await api(`/s/${prSession.id}/api/info`, { cookie: aliceCookie })).body as RepoInfoResponse;
     expect(pr).toMatchObject({ github: { owner: 'acme', repo: 'widgets' }, branch: 'feature', description: '#1 Change line ten' });
   });

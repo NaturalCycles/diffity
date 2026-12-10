@@ -67,6 +67,17 @@ describe('resolveFileGroups with the agent’s groups', () => {
     ]);
   });
 
+  it('keeps a group\'s note, and its example only while the example\'s file is in the group', () => {
+    const groups = resolveFileGroups(['a.ts', 'b.ts'], [
+      { title: 'Rename', files: ['a.ts', 'b.ts'], note: 'Callers switch name.', example: { file: 'b.ts', line: 3 } },
+      { title: 'Gone', files: ['gone.ts'], example: { file: 'gone.ts', line: 1 } },
+    ]);
+    expect(groups).toEqual([{ title: 'Rename', files: ['a.ts', 'b.ts'], note: 'Callers switch name.', example: { file: 'b.ts', line: 3 } }]);
+
+    expect(resolveFileGroups(['a.ts'], [{ title: 'Moved', files: ['a.ts', 'gone.ts'], example: { file: 'gone.ts', line: 1 } }]))
+      .toEqual([{ title: 'Moved', files: ['a.ts'] }]);
+  });
+
   it('falls back when the agent set none', () => {
     expect(resolveFileGroups(['src/a.ts'], [])).toEqual([{ title: 'src', files: ['src/a.ts'] }]);
   });
@@ -90,9 +101,9 @@ describe('summariseGroups', () => {
       entry => entry.newPath,
     );
 
-    expect(summary).toEqual([
-      { title: 'Core', files: ['a.ts', 'b.ts'], lines: 14, severities: ['P1', 'P3'], hasFinding: true },
-      { title: 'Quiet', files: ['c.ts'], lines: 7, severities: [], hasFinding: false },
+    expect(summary.map(({ findings: held, ...rest }) => ({ ...rest, findings: held.map(finding => finding.thread.id) }))).toEqual([
+      { title: 'Core', files: ['a.ts', 'b.ts'], lines: 14, severities: ['P1', 'P3'], hasFinding: true, findings: ['y', 'z', 'x'] },
+      { title: 'Quiet', files: ['c.ts'], lines: 7, severities: [], hasFinding: false, findings: [] },
     ]);
   });
 });

@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import type { DiffFile } from '@diffity/parser';
 import type { FlowItemKind } from '../../lib/flow-items';
 import type { GroupSummary } from '../../lib/file-groups';
 import { cn } from '../../lib/cn';
-import { ChevronIcon } from '../icons/chevron-icon';
+import { BriefGroup } from './brief-group';
 import { SeverityChip } from './severity-chip';
 
 interface BriefProps {
@@ -17,15 +17,17 @@ interface BriefProps {
   decisions: number;
   interfaces: number;
   groups: GroupSummary[];
+  filesByPath: Map<string, DiffFile>;
+  theme: 'light' | 'dark';
   onStart: (kind: FlowItemKind) => void;
   onOpenFile: (path: string) => void;
+  onReviewFinding: (key: string) => void;
 }
-
-const PREVIEW_FILES = 3;
 
 export function Brief(props: BriefProps) {
   const {
-    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, groups, onStart, onOpenFile,
+    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, groups, filesByPath, theme,
+    onStart, onOpenFile, onReviewFinding,
   } = props;
   const rankOf = (severity: string | null) => (severity === null ? severities.length : severities.indexOf(severity));
 
@@ -77,11 +79,19 @@ export function Brief(props: BriefProps) {
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
           <h2 className="grow text-sm font-semibold text-text-secondary">Everything in the change, by purpose</h2>
-          <span className="text-xs text-text-secondary">Open a group only when you want the diff</span>
+          <span className="text-xs text-text-secondary">Open a group for its files and findings</span>
         </div>
         <ul className="border border-border rounded-lg bg-bg-secondary overflow-hidden divide-y divide-border" aria-label="Groups">
           {groups.map(group => (
-            <GroupRow key={group.title} group={group} rankOf={rankOf} onOpenFile={onOpenFile} />
+            <BriefGroup
+              key={group.title}
+              group={group}
+              filesByPath={filesByPath}
+              theme={theme}
+              rankOf={rankOf}
+              onOpenFile={onOpenFile}
+              onReviewFinding={onReviewFinding}
+            />
           ))}
         </ul>
       </section>
@@ -124,74 +134,6 @@ function EntryCard(props: EntryCardProps) {
   );
 }
 
-interface GroupRowProps {
-  group: GroupSummary;
-  rankOf: (severity: string | null) => number;
-  onOpenFile: (path: string) => void;
-}
-
-function GroupRow(props: GroupRowProps) {
-  const { group, rankOf, onOpenFile } = props;
-  const [expanded, setExpanded] = useState(group.hasFinding);
-  const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? group.files : group.files.slice(0, PREVIEW_FILES);
-
-  return (
-    <li className="flex flex-col">
-      <button
-        type="button"
-        className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 text-left hover:bg-hover cursor-pointer"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(prev => !prev)}
-      >
-        <ChevronIcon expanded={expanded} />
-        <span className="grow font-semibold text-text break-words">{group.title}</span>
-        {group.hasFinding ? (
-          group.severities.map(severity => (
-            <SeverityChip key={severity ?? ''} severity={severity} rank={rankOf(severity)} />
-          ))
-        ) : (
-          <span className="text-xs text-added">No findings</span>
-        )}
-        <span className="text-xs text-text-secondary">
-          {plural(group.lines, 'line')} · {plural(group.files.length, 'file')}
-        </span>
-      </button>
-      {expanded && (
-        <ul className="flex flex-col pb-3 pl-12 pr-5 font-mono text-xs leading-7 text-text-secondary">
-          {shown.map(path => (
-            <li key={path} className="min-w-0">
-              <button
-                type="button"
-                className="text-left break-all hover:text-accent cursor-pointer"
-                onClick={() => onOpenFile(path)}
-              >
-                {dirname(path)}<span className="text-text">{basename(path)}</span>
-              </button>
-            </li>
-          ))}
-          {!showAll && group.files.length > PREVIEW_FILES && (
-            <li>
-              <button type="button" className="font-sans text-accent hover:text-accent-hover cursor-pointer" onClick={() => setShowAll(true)}>
-                … {plural(group.files.length - PREVIEW_FILES, 'more file')}
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-    </li>
-  );
-}
-
 function plural(count: number, noun: string): string {
   return `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-function dirname(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash === -1 ? '' : path.slice(0, slash + 1);
-}
-
-function basename(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1);
 }

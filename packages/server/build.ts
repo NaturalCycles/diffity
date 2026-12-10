@@ -33,6 +33,7 @@ await build({
   treeShaking: true,
 });
 
-copyFileSync(join(here, 'src/review-prompt.md'), join(distDir, 'review-prompt.md'));
-copyFileSync(join(here, 'src/routine-prompt.md'), join(distDir, 'routine-prompt.md'));
+for (const prompt of ['review-steps.md', 'review-prompt.md', 'attendant-method.md', 'routine-prompt.md']) {
+  copyFileSync(join(here, 'src', prompt), join(distDir, prompt));
+}
 cpSync(uiSource, join(distDir, 'ui'), { recursive: true });
