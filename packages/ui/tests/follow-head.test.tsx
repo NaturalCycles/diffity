@@ -317,7 +317,8 @@ describe('posting after the pull request moved on', () => {
     renderDialog('old');
 
     await user.click(screen.getAllByRole('checkbox')[0]);
-    await user.type(screen.getByRole('textbox'), 'Looks right');
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Looks right');
     await user.click(screen.getByRole('button', { name: /^request changes$/i }));
     await user.click(screen.getByRole('button', { name: /^submit 1/i }));
     await user.click(await screen.findByRole('button', { name: `Update to ${NEW.slice(0, 7)}` }));
@@ -326,13 +327,13 @@ describe('posting after the pull request moved on', () => {
 
     cleanup();
     renderDialog('new');
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Looks right');
+    expect((screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement).value).toBe('Looks right');
     expect(screen.getByRole('button', { name: /^request changes$/i }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: /^submit 1/i })).toBeTruthy();
 
     cleanup();
     renderDialog('new');
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull();
   });
 });
 

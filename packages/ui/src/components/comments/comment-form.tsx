@@ -1,15 +1,18 @@
 import { useState, useRef, useEffect, useContext } from 'react';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 
+/** With a promise, the text stays until it resolves, and stays for another try when it rejects. */
+type Send = (body: string) => void | Promise<void>;
+
 interface CommentFormProps {
-  onSubmit: (body: string) => void;
+  onSubmit: Send;
   onCancel: () => void;
   placeholder?: string;
   submitLabel?: string;
   autoFocus?: boolean;
   lineLabel?: string;
   /** Hands the text to the agent as a question; offered only where it is given. */
-  onAsk?: (body: string) => void;
+  onAsk?: Send;
 }
 
 export function CommentForm(props: CommentFormProps) {
@@ -21,6 +24,7 @@ export function CommentForm(props: CommentFormProps) {
   const called = useContext(AgentCalledContext);
   const reachable = useContext(AgentReachableContext) || listening;
   const [body, setBody] = useState('');
+  const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -29,13 +33,20 @@ export function CommentForm(props: CommentFormProps) {
     }
   }, [autoFocus]);
 
-  const send = (to: (body: string) => void) => {
+  const send = (to: Send) => {
     const trimmed = body.trim();
-    if (!trimmed) {
+    if (!trimmed || sending) {
       return;
     }
-    to(trimmed);
-    setBody('');
+    const saved = to(trimmed);
+    if (!(saved instanceof Promise)) {
+      setBody('');
+      return;
+    }
+    setSending(true);
+    saved
+      .then(() => setBody(current => (current.trim() === trimmed ? '' : current)), () => {})
+      .finally(() => setSending(false));
   };
   const handleSubmit = () => send(onSubmit);
 
@@ -86,7 +97,7 @@ export function CommentForm(props: CommentFormProps) {
           >
             <button
               onClick={() => send(onAsk)}
-              disabled={!reachable || !body.trim()}
+              disabled={!reachable || !body.trim() || sending}
               className="px-3 py-1.5 text-xs font-medium rounded-md border border-accent/40 text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               Ask Claude
@@ -95,7 +106,7 @@ export function CommentForm(props: CommentFormProps) {
         )}
         <button
           onClick={handleSubmit}
-          disabled={!body.trim()}
+          disabled={!body.trim() || sending}
           className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
           {submitLabel}

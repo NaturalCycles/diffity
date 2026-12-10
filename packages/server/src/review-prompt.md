@@ -30,9 +30,11 @@ resolve         { id, summary? }
 dismiss         { id, reason? }
 list_comments   { session, status? }
 tour_start      { session, topic, body? }     → { tour }
-tour_step       { tour, file, line, endLine?, body, annotation? }
+tour_step       { tour, file, line, endLine?, body, annotation?, kind? }
+                                              kind "stop" (default), "decision" or "interface"
 tour_done       { tour }
 tour_delete     { tour }
+set_groups      { session, groups: [{ title, files }] }  the changed files by purpose; replaces earlier groups
 live_token      { session? }                  → { command }: waits for the reader's questions; without
                                               a session, for everything of the user's (see Attend)
 post_review     { session, event, body? }     automated runs only: posts the findings as the diffity App
@@ -147,26 +149,42 @@ one comment on its first occurrence and a mention in the summary.
    - **Lead with the problem.** Two or three sentences, around 60 words: the problem, its
      consequence, the fix. At most one small code suggestion. Anything longer belongs in the general
      comment or the walkthrough.
-4. Then decide on a general comment (`general_comment { session, body }`):
+4. Do not write a general comment (`general_comment { session, body }`) that recaps the findings:
+   the page lists them already. Write one only for:
    - No findings → "No issues found. Checked for bugs and CLAUDE.md compliance."
-   - 1-2 findings → skip it unless there is a cross-cutting concern.
-   - 3+ findings, or a large diff → a short paragraph of themes, verdict first, no recap of the inline
-     findings and no severity prefixes.
-   - Name a severity only where a finding with it is open, and keep any count right.
+   - A concern that belongs to no line, such as a missing piece or a problem across the whole change.
+     No severity prefixes.
 
-### Step 5: Set the reading order
+### Step 5: Set the walkthrough
 
-Unless the change is a single file, record the order it should be read in:
+The page walks the reader through the decisions and interface changes before the code, so record
+them in one walkthrough, in this order:
 
 ```
-tour_start { session, topic: "Reading order", body: "<why this order>" }
+tour_start { session, topic: "Walkthrough", body: "<why this order>" }
+tour_step  { tour, file, line, endLine?, kind: "decision", annotation: "<the decision>", body: "<markdown>" }
+tour_step  { tour, file, line, endLine?, kind: "interface", annotation: "<what changed>", body: "<markdown>" }
 tour_step  { tour, file, line, endLine?, body: "<what to understand here>", annotation: "<3-6 words: why here>" }
 tour_done  { tour }
 ```
 
-The `annotation` becomes the file's label in the reordered file list, so make it say *why* the file
-is read at that point ("the primitive", "first consumer"). Point each step at the most important
-lines, not line 1. If a step went in wrong, `tour_delete` and build it again.
+1. **Decisions** (`kind: "decision"`): choices in control flow that change behaviour. `annotation` is
+   the decision in one plain sentence. `body` says what it means for users, the alternative that was
+   not taken, and which tests cover it. Point the step at the lines that make the choice.
+2. **Interface changes** (`kind: "interface"`): exported signatures, routes and shared types that
+   changed. `body` shows before and after in a `diff` code block, then who calls it and whether a
+   caller breaks.
+3. **Reading order** (`kind: "stop"`, the default): unless the change is a single file, one step per
+   file in the order it should be read. The `annotation` becomes the file's label in the reordered
+   file list, so make it say *why* the file is read at that point ("the primitive", "first
+   consumer").
+
+Point each step at the most important lines, not line 1. If a step went in wrong, `tour_delete` and
+build it again.
+
+Then group the changed files by purpose with `set_groups { session, groups: [{ title, files }] }`:
+3–7 groups named by what they are for ("Thread storage", "Review page"), every changed file in
+exactly one. Use each file's path on the new side of the diff.
 
 Then call `review_done { session }`.
 

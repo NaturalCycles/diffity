@@ -30,6 +30,7 @@ export function SegmentedToggle<T extends string>(props: SegmentedToggleProps<T>
                 : 'bg-bg-tertiary text-text-secondary hover:bg-hover hover:text-text'
             )}
             onClick={() => onChange(option.value)}
+            aria-pressed={isActive}
           >
             {option.icon}
             {option.label}

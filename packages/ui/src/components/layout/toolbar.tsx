@@ -17,6 +17,7 @@ import { CommentToolbarActions } from '../comments/comment-toolbar-actions';
 import { OptionsMenu, menuItemClass } from './options-menu';
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
 import type { ViewMode } from '../../lib/diff-utils';
+import type { ReviewMode } from '../../lib/review-mode';
 import type { CommentThread } from '../comments/types';
 import { isThreadResolved } from '../comments/types';
 
@@ -44,6 +45,9 @@ interface ToolbarProps {
   githubDetails?: GitHubDetails | null;
   sessionId?: string | null;
   onGitHubPulled?: () => void;
+  /** The review flow or the full diff; without it there is no switch between them. */
+  mode?: ReviewMode;
+  onModeChange?: (mode: ReviewMode) => void;
 }
 
 function extractCodeContext(diff: ParsedDiff | undefined, filePath: string, side: 'old' | 'new', startLine: number, endLine: number): string[] {
@@ -137,6 +141,8 @@ export function Toolbar(props: ToolbarProps) {
     agentWorking = 0,
     sessionId,
     onGitHubPulled,
+    mode,
+    onModeChange,
   } = props;
   // A review being posted when the reader moved to the pull request's current head picks up where it was.
   const [showGitHub, setShowGitHub] = useState(() => !!sessionId && hasReviewDraft(sessionId));
@@ -148,6 +154,11 @@ export function Toolbar(props: ToolbarProps) {
   const viewModeOptions = useMemo(() => [
     { value: 'unified' as ViewMode, label: 'Unified', icon: <UnifiedViewIcon className="w-3.5 h-3.5" /> },
     { value: 'split' as ViewMode, label: 'Split', icon: <SplitViewIcon className="w-3.5 h-3.5" /> },
+  ], []);
+
+  const reviewModeOptions = useMemo(() => [
+    { value: 'flow' as ReviewMode, label: 'Flow' },
+    { value: 'diff' as ReviewMode, label: 'Diff' },
   ], []);
 
   return (
@@ -200,7 +211,10 @@ export function Toolbar(props: ToolbarProps) {
             Agent listening
           </span>
         )}
-        <SegmentedToggle options={viewModeOptions} value={viewMode} onChange={onViewModeChange} />
+        {mode && onModeChange && (
+          <SegmentedToggle options={reviewModeOptions} value={mode} onChange={onModeChange} />
+        )}
+        {mode !== 'flow' && <SegmentedToggle options={viewModeOptions} value={viewMode} onChange={onViewModeChange} />}
         <CommentToolbarActions
           threads={threads}
           onScrollToThread={onScrollToThread}

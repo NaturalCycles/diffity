@@ -18,7 +18,7 @@ await build({
   entryPoints: [join(here, 'src/index.ts')],
   bundle: true,
   platform: 'node',
-  target: 'node24',
+  target: 'node26',
   format: 'esm',
   outfile: join(distDir, 'index.js'),
   banner: { js: '#!/usr/bin/env node' },

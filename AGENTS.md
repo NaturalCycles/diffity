@@ -31,7 +31,7 @@ on in-memory PGlite; nothing needs a database or network.
 
 ## Conventions
 
-- Node 24. The version lives only in the root `package.json`; the server build embeds it.
+- Node 26. The version lives only in the root `package.json`; the server build embeds it.
 - Every session, thread, comment and tour belongs to one user: a store query takes the user id, and
   another user's id answers as not found. Keep the isolation tests passing.
 - Schema changes are new numbered migrations in `packages/server/src/db.ts`; never edit an applied one.

@@ -1,6 +1,7 @@
 import type { CommentKind, CommentThread } from '../components/comments/types';
 import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types';
 import type { PrComment, ReviewEvent } from './api';
+import { originOf } from './findings';
 
 export function isReviewComment(comment: { kind?: CommentKind }): boolean {
   return (comment.kind ?? 'review') === 'review';
@@ -87,5 +88,5 @@ export function movedOnNote(input: { commitSha: string; headSha: string }): stri
 
 /** Already on the pull request, so resending has to be asked for rather than assumed. */
 export function wasSubmitted(thread: CommentThread): boolean {
-  return !!thread.submittedAt;
+  return originOf(thread) !== 'local';
 }

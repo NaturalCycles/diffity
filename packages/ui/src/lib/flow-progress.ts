@@ -1,0 +1,73 @@
+const STORAGE_KEY = 'diffity-flow';
+const STORAGE_VERSION = 1;
+const MAX_ENTRIES = 20;
+
+interface FlowEntry {
+  updatedAt: number;
+  /** Monotonic write counter that orders entries for eviction; several writes can share a millisecond. */
+  seq: number;
+  /** The keys of the flow items the reader has decided on. */
+  decided: string[];
+}
+
+interface FlowStore {
+  version: number;
+  seq: number;
+  entries: Record<string, FlowEntry>;
+}
+
+/** Which items of a session's review flow the reader has decided on, kept in this browser only. */
+export function loadDecided(sessionId: string): Set<string> {
+  const decided = readStore().entries[sessionId]?.decided;
+  return new Set(Array.isArray(decided) ? decided.filter(key => typeof key === 'string') : []);
+}
+
+export function saveDecided(sessionId: string, decided: Iterable<string>): void {
+  try {
+    const store = readStore();
+    const keys = [...decided];
+    if (keys.length === 0) {
+      delete store.entries[sessionId];
+    } else {
+      store.seq += 1;
+      store.entries[sessionId] = { updatedAt: Date.now(), seq: store.seq, decided: keys };
+    }
+    store.entries = evictOldest(store.entries);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Storage full, disabled, or unavailable: the progress lasts until the page reloads.
+  }
+}
+
+function readStore(): FlowStore {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return emptyStore();
+    }
+    const parsed = JSON.parse(raw) as FlowStore;
+    if (parsed?.version !== STORAGE_VERSION || typeof parsed.entries !== 'object' || parsed.entries === null) {
+      return emptyStore();
+    }
+    return { ...parsed, seq: parsed.seq ?? 0 };
+  } catch {
+    return emptyStore();
+  }
+}
+
+function emptyStore(): FlowStore {
+  return { version: STORAGE_VERSION, seq: 0, entries: {} };
+}
+
+/** Drops the least recently written sessions so the store cannot grow without bound. */
+export function evictOldest(entries: Record<string, FlowEntry>, max = MAX_ENTRIES): Record<string, FlowEntry> {
+  const keys = Object.keys(entries);
+  if (keys.length <= max) {
+    return entries;
+  }
+  const next: Record<string, FlowEntry> = {};
+  for (const key of keys.sort((a, b) => entries[b].seq - entries[a].seq).slice(0, max)) {
+    next[key] = entries[key];
+  }
+  return next;
+}

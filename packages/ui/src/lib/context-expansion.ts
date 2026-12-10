@@ -134,3 +134,95 @@ export function gapForLine(gaps: ExpandableGap[], line: number): ExpandableGap |
 export function canAutoExpand(gap: ExpandableGap): boolean {
   return gap.totalLines <= AUTO_EXPAND_GAP_LIMIT;
 }
+
+export interface ExcerptWindow {
+  /** The lines to show, in diff order: changed lines from the hunks, unchanged ones from the base file. */
+  lines: DiffLine[];
+  /** Part of the window lies outside the hunks and the base file's lines were not given. */
+  needsFile: boolean;
+}
+
+/**
+ * The lines from `startLine - before` to `endLine + after` on `side`. A line the other side alone
+ * has (a deletion on the new side, an addition on the old) is kept where it falls among them.
+ * Lines between hunks come from `baseLines`, the file at the base, as the diff's expansion does.
+ */
+export function excerptLines(
+  hunks: DiffHunk[],
+  side: 'old' | 'new',
+  startLine: number,
+  endLine: number,
+  before: number,
+  after: number,
+  baseLines: string[] | null,
+  baseLineCount: number | null,
+): ExcerptWindow {
+  const low = Math.max(1, startLine - before);
+  const high = endLine + after;
+  const numberOf = (line: DiffLine) => (side === 'old' ? line.oldLineNumber : line.newLineNumber);
+  const result: DiffLine[] = [];
+  let needsFile = false;
+
+  const takeGap = (gap: ExpandableGap) => {
+    const gapLow = side === 'old' ? gap.oldStart : gap.newStart;
+    const gapHigh = side === 'old' ? gap.oldEnd : gap.newEnd;
+    const from = Math.max(low, gapLow);
+    const to = Math.min(high, gapHigh);
+    if (from > to) {
+      return;
+    }
+    if (!baseLines) {
+      needsFile = true;
+      return;
+    }
+    const shift = side === 'old' ? 0 : gap.oldStart - gap.newStart;
+    const oldFrom = from + shift;
+    const oldTo = Math.min(to + shift, baseLines.length);
+    result.push(...createContextLines(baseLines, oldFrom, oldTo, gap.newStart - gap.oldStart));
+  };
+
+  if (hunks.length === 0) {
+    // A file the diff does not change reads the same at the base and the head.
+    if (!baseLines) {
+      return { lines: [], needsFile: true };
+    }
+    return { lines: createContextLines(baseLines, low, Math.min(high, baseLines.length), 0), needsFile: false };
+  }
+
+  const gaps = computeGaps(hunks, baseLines?.length ?? baseLineCount);
+  const gapAt = (position: number) => gaps.find(gap => gap.id === (position === -1 ? 'top' : `between-${position}`));
+
+  const top = gapAt(-1);
+  if (top) {
+    takeGap(top);
+  }
+  hunks.forEach((hunk, index) => {
+    let last = (side === 'old' ? hunk.oldStart : hunk.newStart) - 1;
+    for (const line of hunk.lines) {
+      const number = numberOf(line);
+      const position = number ?? last + 0.5;
+      if (number !== null) {
+        last = number;
+      }
+      // A row of the other side before this side's first line sits at 0.5, still inside a window from line 1.
+      if ((position >= low || low === 1) && position <= high) {
+        result.push(line);
+      }
+    }
+    const between = gapAt(index);
+    if (between) {
+      takeGap(between);
+    }
+  });
+  const bottom = gaps.find(gap => gap.id === 'bottom');
+  if (bottom) {
+    takeGap(bottom);
+  } else if (baseLineCount === null && !baseLines) {
+    const lastHunk = hunks[hunks.length - 1];
+    const lastLine = side === 'old' ? lastHunk.oldStart + lastHunk.oldCount - 1 : lastHunk.newStart + lastHunk.newCount - 1;
+    if (high > lastLine && lastHunk.oldStart > 0) {
+      needsFile = true;
+    }
+  }
+  return { lines: result, needsFile };
+}

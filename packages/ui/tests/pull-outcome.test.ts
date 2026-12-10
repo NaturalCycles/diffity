@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pullOutcome } from '../src/lib/pull-outcome';
+import { autoPullNote, pullOutcome } from '../src/lib/pull-outcome';
 
 describe('pullOutcome', () => {
   it('reports what came back', () => {
@@ -61,5 +61,17 @@ describe('when a comment cannot be placed in this session', () => {
   it('says it beside what did arrive', () => {
     expect(pullOutcome({ pulled: 1, skipped: 0, resolved: 0, unmapped: 1 }).message)
       .toBe("Pulled 1 comment, 1 comment on lines this session's code does not have");
+  });
+});
+
+describe('autoPullNote', () => {
+  it.each([
+    [{ pulled: 2, resolved: 0 }, '2 GitHub threads brought in'],
+    [{ pulled: 1, resolved: 0 }, '1 GitHub thread brought in'],
+    [{ pulled: 0, resolved: 1 }, '1 resolved on GitHub'],
+    [{ pulled: 3, resolved: 2 }, '3 GitHub threads brought in, 2 resolved on GitHub'],
+    [{ pulled: 0, resolved: 0 }, null],
+  ])('says %j as %j', (counts, note) => {
+    expect(autoPullNote(counts)).toBe(note);
   });
 });

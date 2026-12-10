@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, GetPromptResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { GENERAL_THREAD_FILE_PATH, THREAD_STATUSES, type CommentAuthor, type CommentThread } from '@diffity/api';
+import { GENERAL_THREAD_FILE_PATH, THREAD_STATUSES, TOUR_STEP_KINDS, type CommentAuthor, type CommentThread } from '@diffity/api';
 import { AmbiguousIdError, type ReviewSessionRecord } from './reviews.js';
 import { ServiceError, describeSession, type ReviewService } from './service.js';
 import { clampToFile, readAnchor, splitLines } from './anchor.js';
@@ -518,7 +518,9 @@ export function createMcpServer(ctx: McpContext): McpServer {
     'tour_step',
     {
       description:
-        'Add a step to a walkthrough. `annotation` becomes the file\'s label in the reordered file list: say why it is read here.',
+        'Add a step to a walkthrough. A `stop` (the default) is a place in the reading order, and its `annotation` becomes the '
+        + 'file\'s label in the reordered file list: say why it is read here. A `decision` is a choice that changes behaviour and '
+        + 'an `interface` is a changed signature, route or shared type: for those, `annotation` is the title and `body` is markdown.',
       inputSchema: {
         tour: z.string().min(1),
         file: z.string().min(1),
@@ -526,6 +528,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
         endLine: line.optional(),
         body,
         annotation: z.string().optional(),
+        kind: z.enum(TOUR_STEP_KINDS).default('stop'),
       },
     },
     guarded(async args => {
@@ -543,8 +546,27 @@ export function createMcpServer(ctx: McpContext): McpServer {
         endLine: args.endLine ?? args.line,
         body: args.body,
         annotation: args.annotation ?? '',
+        kind: args.kind,
       });
       return json({ tour: found.id, step: step.sortOrder });
+    }),
+  );
+
+  server.registerTool(
+    'set_groups',
+    {
+      description:
+        "Group the diff's changed files by purpose, for the page's overview. Every file must be in the diff, under its new path, "
+        + 'and in one group only. Replaces any groups set before.',
+      inputSchema: {
+        session: sessionArg,
+        groups: z.array(z.object({ title: z.string().min(1), files: z.array(z.string().min(1)).min(1) })).min(1),
+      },
+    },
+    guarded(async args => {
+      const record = await session(args.session);
+      await service.setFileGroups(record, args.groups);
+      return json({ groups: args.groups.length, files: args.groups.reduce((total, group) => total + group.files.length, 0) });
     }),
   );
 
