@@ -145,7 +145,8 @@ export function Toolbar(props: ToolbarProps) {
     onModeChange,
   } = props;
   // A review being posted when the reader moved to the pull request's current head picks up where it was.
-  const [showGitHub, setShowGitHub] = useState(() => !!sessionId && hasReviewDraft(sessionId));
+  // In the flow, its post screen takes the draft up instead.
+  const [showGitHub, setShowGitHub] = useState(() => mode !== 'flow' && !!sessionId && hasReviewDraft(sessionId));
 
   const formatForCopy = useCallback(() => {
     return formatThreadsForCopy(threads, diff);

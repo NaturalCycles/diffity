@@ -5,8 +5,8 @@ import type { GitHubDetails } from '../../lib/api';
 import type { Finding } from '../../lib/findings';
 import type { FlowCounts } from '../../lib/flow-items';
 import { cn } from '../../lib/cn';
-import { findingOf, wasSubmitted } from '../../lib/review-submission';
-import { useReviewSubmission } from '../../hooks/use-review-submission';
+import { findingOf } from '../../lib/review-submission';
+import type { ReviewSubmission } from '../../hooks/use-review-submission';
 import { ReviewEventButtons } from '../layout/review-event-buttons';
 import { OnPrLink } from './brief';
 import { FlowButton } from './flow-button';
@@ -23,11 +23,9 @@ interface PostScreenProps {
   decided: Pick<FlowCounts, 'findings' | 'decisions' | 'interfaces'>;
   /** Null when the session has no pull request to post to. */
   details: GitHubDetails | null;
-  threads: CommentThread[];
-  sessionId: string;
   reviewInProgress: boolean;
-  /** Called after the review went to the pull request. */
-  onPosted: () => void;
+  /** The review being put together, offered only the threads not on the pull request yet. */
+  review: ReviewSubmission;
   onBack: () => void;
 }
 
@@ -39,8 +37,7 @@ interface PostRow {
 
 /** The flow's last screen, where the review is put together and posted to the pull request. */
 export function PostScreen(props: PostScreenProps) {
-  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, threads, sessionId, reviewInProgress, onPosted, onBack } = props;
-  const review = useReviewSubmission({ details, threads, sessionId, reviewInProgress, onSubmitted: onPosted });
+  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, review, onBack } = props;
   const { submittable, chosen, movedTo, submitting, updating } = review;
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
@@ -150,12 +147,9 @@ export function PostScreen(props: PostScreenProps) {
   );
 }
 
-/**
- * The threads the review can send that are not on the pull request yet: the flow's findings in
- * the flow's order, then any other such thread.
- */
+/** The threads the review can send: the flow's findings in the flow's order, then any other such thread. */
 function postRows(submittable: CommentThread[], toPost: Finding[]): PostRow[] {
-  const offered = new Map(submittable.filter(thread => !wasSubmitted(thread)).map(thread => [thread.id, thread]));
+  const offered = new Map(submittable.map(thread => [thread.id, thread]));
   const rows: PostRow[] = [];
   for (const finding of toPost) {
     const thread = offered.get(finding.thread.id);

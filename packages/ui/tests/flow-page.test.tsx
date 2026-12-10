@@ -18,6 +18,7 @@ import { FlowPage } from '../src/components/flow/flow-page';
 import { useCommentActions } from '../src/hooks/use-comment-actions';
 import { AgentReachableContext } from '../src/lib/agent-listening';
 import { saveDecided } from '../src/lib/flow-progress';
+import { hasReviewDraft, saveReviewDraft } from '../src/lib/session-head';
 
 const RAW_DIFF = `diff --git a/src/core.ts b/src/core.ts
 index 1111111..2222222 100644
@@ -955,6 +956,59 @@ describe('posting from the last screen', () => {
     act(() => setShownThreads(threads.map(thread => ({ ...thread, submittedAt: '2026-12-10T00:00:00Z' }))));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No new comments for the PR');
     expect(current()).toBe('Post');
+  });
+
+  it('neither counts nor sends a chosen comment that reached the pull request meanwhile', async () => {
+    const user = userEvent.setup({ delay: null });
+    mountChanging(threads, '/diff?mode=flow&at=post', { details });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
+
+    act(() => setShownThreads(threads.map(thread => (thread.id === 'minor' ? { ...thread, submittedAt: '2026-12-10T00:00:00Z' } : thread))));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+    await user.click(screen.getByRole('button', { name: 'Post 1 comment' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].comments.map(comment => comment.threadId)).toEqual(['major']);
+  });
+
+  it('keeps the review type, the unchecked comments and the summary while the reader looks elsewhere', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(reviewType().getByRole('button', { name: 'Request changes' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }));
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Needs a second look.');
+
+    const expectKept = () => {
+      expect(current()).toBe('Post');
+      expect(reviewType().getByRole('button', { name: 'Request changes' }).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Needs a second look.');
+      expect(screen.getByRole('button', { name: 'Request changes with 1 comment' })).toBeTruthy();
+    };
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(current()).not.toBe('Post');
+    await user.click(rail().getByRole('button', { name: 'Post' }));
+    expectKept();
+
+    await user.click(rail().getByRole('button', { name: 'Brief' }));
+    await user.click(rail().getByRole('button', { name: 'Post' }));
+    expectKept();
+  });
+
+  it('takes up a draft from an update to a newer head on its post screen', () => {
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    mount({ threads, details }, '/diff?mode=flow');
+
+    expect(current()).toBe('Post');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(hasReviewDraft('s1')).toBe(false);
+    expect(reviewType().getByRole('button', { name: 'Approve' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Carried over.');
   });
 
   it('says why it cannot post without a pull request', () => {

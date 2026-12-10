@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { DiffResponse, RepoInfoResponse } from '@diffity/api';
 import type { CommentThread } from '../comments/types';
@@ -7,6 +7,8 @@ import type { GitHubDetails, Tour } from '../../lib/api';
 import type { CommentActions } from '../../hooks/use-comment-actions';
 import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
+import { useReviewSubmission } from '../../hooks/use-review-submission';
+import { wasSubmitted } from '../../lib/review-submission';
 import { buildFindings, countBySeverity } from '../../lib/findings';
 import { asidesAt, buildFlowItems, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr, type FlowItem } from '../../lib/flow-items';
 import { onPrReadKey } from '../../lib/flow-progress';
@@ -79,6 +81,18 @@ export function FlowPage(props: FlowPageProps) {
   );
   const flow = useFlow(sessionId, items, onPrThreads);
   const { current, decided } = flow;
+  // Held here rather than on the post screen, so the review survives a look elsewhere in the flow.
+  // It is offered only what is not on the pull request yet, which is what the post screen lists.
+  const unposted = useMemo(() => threads.filter(thread => !wasSubmitted(thread)), [threads]);
+  const review = useReviewSubmission({ details: githubDetails, threads: unposted, sessionId, reviewInProgress, onSubmitted: onPosted });
+  // A draft brought along from an older session's post screen is picked up where it was left.
+  const showDraft = useRef(review.restored);
+  useEffect(() => {
+    if (showDraft.current) {
+      showDraft.current = false;
+      flow.setScreen({ kind: 'post' });
+    }
+  }, [flow]);
   /** The form open on an item: the question to the author, or, on a finding or a step, asking the agent. */
   const [formFor, setFormFor] = useState<{ key: string; form: 'question' | 'ask' } | null>(null);
   /** The reader's unsaved wording of the shown finding's comment. */
@@ -301,10 +315,8 @@ export function FlowPage(props: FlowPageProps) {
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               decided={decidedCounts}
               details={githubDetails}
-              threads={threads}
-              sessionId={sessionId}
               reviewInProgress={reviewInProgress}
-              onPosted={onPosted}
+              review={review}
               onBack={flow.previous}
             />
           )}

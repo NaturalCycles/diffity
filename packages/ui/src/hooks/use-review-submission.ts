@@ -25,6 +25,8 @@ interface ReviewSubmissionInput {
   onSubmitted: (result: ReviewResult) => void;
 }
 
+export type ReviewSubmission = ReturnType<typeof useReviewSubmission>;
+
 /**
  * A review being put together for the pull request: its type, which comments go, an optional
  * summary, and the submission. A draft saved by an update to a newer head is taken up on mount.
@@ -171,6 +173,8 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   };
 
   return {
+    /** Whether a saved draft was taken up on mount. */
+    restored: draft !== null,
     submittable,
     chosen,
     /** Whether a thread goes with the review. */
