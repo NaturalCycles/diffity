@@ -210,6 +210,14 @@ describe('reading a session', () => {
     });
     expect(await service.readFile(session, 'old', 'added.ts')).toBeNull();
     expect(await service.readFile(session, 'new', '/etc/passwd')).toBeNull();
+    expect(await service.severities(session)).toEqual(['blocker', 'nit']);
+  });
+
+  it('answers the default severities where the head has no configuration', async () => {
+    const emptyTree = git(fixture.work, ['hash-object', '-t', 'tree', '/dev/null']);
+    const patch = git(fixture.work, ['diff', fixture.base, emptyTree, '--', '.diffity.json']) + '\n';
+    const { session } = await service.createSession(alice, { repo: 'acme/widgets', base: fixture.base, patch });
+    expect(await service.severities(session)).toEqual(['P1', 'P2', 'P3']);
   });
 
   it('refuses a comment on a file outside the diff, naming the files it has', async () => {
@@ -420,12 +428,15 @@ describe('following a pull request’s head', () => {
       userId: erin, sessionId: session.id, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10,
       body: 'Why this change?', author: { name: 'Agent', type: 'agent' }, anchorContent: 'line 10 changed by the feature',
     });
+    const groups = [{ title: 'Widget', files: ['src.ts'] }, { title: 'New code', files: ['added.ts'] }];
+    await service.setFileGroups(session, groups);
     moveTo(fixture.head2);
     try {
       const advanced = await service.advanceSession(session);
       expect(advanced.id).not.toBe(session.id);
       expect(advanced.headSha).toBe(fixture.head2);
       expect((await reviews.threadsForSession(erin, advanced.id)).map(t => [t.id, t.startLine])).toEqual([[open.id, 13]]);
+      expect((await reviews.getSession(erin, advanced.id))?.fileGroups).toEqual(groups);
       expect(await service.movedOn(session)).toEqual({ headSha: fixture.head2, sessionId: advanced.id });
       expect((await service.advanceSession(session)).id).toBe(advanced.id);
       expect(await service.movedOn(advanced)).toBeNull();

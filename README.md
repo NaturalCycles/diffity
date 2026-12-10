@@ -46,6 +46,28 @@ The first tool call opens the browser to sign in and allow the connection. Then:
   App they connect on **Settings**, or a token pasted there when no App is configured. An agent
   posts as the App instead (see Automated reviews).
 
+### The review flow and the diff
+
+The review page has two modes, switched in the toolbar. **Diff** is the whole diff with the
+comments on their lines. **Flow** is a short queue: a brief of the change, then each open finding,
+decision and interface change with only the lines it is about, then a screen that posts to the pull
+request. On each item the reader keeps a finding for the pull request or agrees with a decision
+(`k`), marks a finding not a problem (`x`, which dismisses it), asks the agent or questions the
+author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept in
+the browser.
+
+The page opens in the mode named by `?mode=flow` or `?mode=diff`, else in the reader's last choice
+on that session, else in the flow when the session has an open finding by an agent or a finished
+walkthrough, else in the diff.
+
+The agent shapes the flow with two tools. `tour_step` takes an optional `kind`: `stop` (the
+default) is a stop in the reading order, `decision` is a choice the author made that the reader
+should agree with or question, and `interface` is a change that other code or users depend on.
+`set_groups` groups the diff's files by purpose for the brief; each file goes in one group, a new
+call replaces the groups, and files left out appear under "Other". Without groups the brief groups
+files by their top two directories, then tests, then docs. On a pull request session with GitHub
+connected, the page brings in the pull request's GitHub threads once per page load.
+
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
 GitHub's search with the user's own access (cached for a minute). Each row links the user's newest
 session on that pull request, or has a button that creates one; the first session on a repository

@@ -45,3 +45,15 @@ export function pullOutcome({ pulled, skipped, resolved, resolutionUnavailable, 
     refresh: pulled > 0 || resolved > 0,
   };
 }
+
+/** What a pull made on the page's own load brought, as the flow header says it; null when it brought nothing. */
+export function autoPullNote({ pulled, resolved }: Pick<PullCounts, 'pulled' | 'resolved'>): string | null {
+  const parts: string[] = [];
+  if (pulled > 0) {
+    parts.push(`${count(pulled, 'GitHub thread')} brought in`);
+  }
+  if (resolved > 0) {
+    parts.push(`${resolved} resolved on GitHub`);
+  }
+  return parts.length > 0 ? parts.join(', ') : null;
+}

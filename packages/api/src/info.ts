@@ -26,6 +26,16 @@ export interface RepoInfoResponse {
   github: GitHubRemote | null;
   /** The pull request has a newer head than this session shows. */
   movedOn?: MovedOn | null;
+  /** The severity labels findings start with, most severe first. */
+  severities: string[];
+  /** The agent's grouping of the changed files by purpose, or null when it set none. */
+  fileGroups?: FileGroup[] | null;
+}
+
+/** A set of changed files that serve one purpose. A file is in one group at most. */
+export interface FileGroup {
+  title: string;
+  files: string[];
 }
 
 export interface MovedOn {

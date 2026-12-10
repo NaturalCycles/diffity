@@ -3,6 +3,7 @@ import {
   GENERAL_THREAD_FILE_PATH,
   type CommentThread,
   type DiffResponse,
+  type FileGroup,
   type GitHubDetails,
   type MovedOn,
   type PullCommentsResult,
@@ -182,6 +183,7 @@ class Cache<T> {
 export class ReviewService {
   private readonly diffCache = new Cache<string>();
   private readonly filesCache = new Cache<NameStatus[]>();
+  private readonly severitiesCache = new Cache<string[]>();
   /** One GitHub mutation per user at a time, so a second submit sees the first one's comments. */
   private readonly githubLock = keyedSerializer();
   private readonly reviewRequestCache = new Map<string, { token: string; at: number; requests: Promise<ReviewRequest[]> }>();
@@ -632,6 +634,53 @@ export class ReviewService {
       }
     }
     return { severities: review?.severities ?? DEFAULT_SEVERITIES, standards };
+  }
+
+  /**
+   * The severity labels of `standards`, without reading the standards themselves; the defaults when
+   * the head cannot be read. A head's labels never change and the page asks on every poll, so an
+   * answer read from the head is kept.
+   */
+  async severities(session: ReviewSessionRecord): Promise<string[]> {
+    try {
+      return await this.severitiesCache.get(this.cacheKey(session, 'severities'), async () => {
+        const raw = await this.readFile(session, 'new', REPO_CONFIG_FILE);
+        return (raw ? parseReviewConfig(raw).severities : undefined) ?? DEFAULT_SEVERITIES;
+      });
+    } catch {
+      return DEFAULT_SEVERITIES;
+    }
+  }
+
+  /**
+   * Replaces the session's groups. Every file must be one the diff changes, under its new path, and
+   * sit in one group only, so the page never has to choose where a file belongs.
+   */
+  async setFileGroups(session: ReviewSessionRecord, groups: FileGroup[]): Promise<void> {
+    const files = await this.changedFiles(session);
+    const inDiff = new Set(files.map(file => file.newPath));
+    const named = groups.flatMap(group => group.files);
+    const missing = [...new Set(named.filter(file => !inDiff.has(file)))];
+    if (missing.length > 0) {
+      const listed = files.slice(0, 20).map(file => `  ${file.newPath}`).join('\n');
+      const more = files.length > 20 ? `\n  … and ${files.length - 20} more` : '';
+      throw new ServiceError(
+        `${missing.map(file => `"${file}"`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not on the new side of this session's diff. `
+          + `The diff has ${files.length} file(s):\n${listed}${more}`,
+      );
+    }
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    for (const file of named) {
+      if (seen.has(file)) {
+        repeated.add(file);
+      }
+      seen.add(file);
+    }
+    if (repeated.size > 0) {
+      throw new ServiceError(`A file goes in one group only; ${[...repeated].map(file => `"${file}"`).join(', ')} ${repeated.size === 1 ? 'is' : 'are'} in more than one`);
+    }
+    await this.reviews.setFileGroups(session.userId, session.id, groups.map(group => ({ title: group.title, files: [...group.files] })));
   }
 
   /**

@@ -134,6 +134,8 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       review: session.review,
       github: session.prNumber !== null ? { owner: session.owner, repo: session.repo } : null,
       movedOn: await service.movedOn(session),
+      severities: await service.severities(session),
+      fileGroups: session.fileGroups,
     } satisfies RepoInfoResponse);
   }));
 

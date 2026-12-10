@@ -16,6 +16,14 @@ interface KeyboardActions {
   onEscape: () => void;
 }
 
+export interface FlowKeyboardActions {
+  onKeep: () => void;
+  onNotAProblem: () => void;
+  onQuestion: () => void;
+  onNext: () => void;
+  onPrevious: () => void;
+}
+
 const HOTKEY_OPTIONS = { preventDefault: true };
 
 function isInputFocused(): boolean {
@@ -23,19 +31,21 @@ function isInputFocused(): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA';
 }
 
-export function useKeyboard(actions: KeyboardActions) {
+/** The diff's keys; with `enabled` false they stand down, so the review flow can use the same letters. */
+export function useKeyboard(actions: KeyboardActions, enabled = true) {
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const options = { ...HOTKEY_OPTIONS, enabled };
 
-  useHotkeys('j', actions.onNextFile, HOTKEY_OPTIONS);
-  useHotkeys('k', actions.onPrevFile, HOTKEY_OPTIONS);
-  useHotkeys('n', actions.onNextHunk, HOTKEY_OPTIONS);
-  useHotkeys('p', actions.onPrevHunk, HOTKEY_OPTIONS);
-  useHotkeys('x', actions.onToggleCollapse, HOTKEY_OPTIONS);
-  useHotkeys('shift+x', actions.onCollapseAll, HOTKEY_OPTIONS);
-  useHotkeys('r', actions.onToggleReviewed, HOTKEY_OPTIONS);
-  useHotkeys('u', actions.onUnifiedView, HOTKEY_OPTIONS);
-  useHotkeys('s', actions.onSplitView, HOTKEY_OPTIONS);
+  useHotkeys('j', actions.onNextFile, options);
+  useHotkeys('k', actions.onPrevFile, options);
+  useHotkeys('n', actions.onNextHunk, options);
+  useHotkeys('p', actions.onPrevHunk, options);
+  useHotkeys('x', actions.onToggleCollapse, options);
+  useHotkeys('shift+x', actions.onCollapseAll, options);
+  useHotkeys('r', actions.onToggleReviewed, options);
+  useHotkeys('u', actions.onUnifiedView, options);
+  useHotkeys('s', actions.onSplitView, options);
   useHotkeys('escape', actions.onEscape, { enableOnFormTags: ['INPUT', 'TEXTAREA'] });
 
   useEffect(() => {
@@ -52,4 +62,18 @@ export function useKeyboard(actions: KeyboardActions) {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+}
+
+/**
+ * The review flow's keys. Like the diff's, they never fire while a text field has focus, which is
+ * react-hotkeys-hook's default.
+ */
+export function useFlowKeyboard(actions: FlowKeyboardActions, enabled = true) {
+  const options = { ...HOTKEY_OPTIONS, enabled };
+
+  useHotkeys('k', actions.onKeep, options);
+  useHotkeys('x', actions.onNotAProblem, options);
+  useHotkeys('q', actions.onQuestion, options);
+  useHotkeys('j', actions.onNext, options);
+  useHotkeys('shift+j, p', actions.onPrevious, options);
 }

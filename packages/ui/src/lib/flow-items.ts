@@ -1,0 +1,96 @@
+import type { CommentSide, Tour, TourStep } from '@diffity/api';
+import type { Finding } from './findings';
+
+export type FlowItemKind = 'finding' | 'decision' | 'interface';
+
+export interface FlowItem {
+  /** Stable across refetches: the thread's or the step's id, by kind. */
+  key: string;
+  kind: FlowItemKind;
+  filePath: string;
+  side: CommentSide;
+  startLine: number;
+  endLine: number;
+  title: string;
+  finding?: Finding;
+  step?: TourStep;
+}
+
+export interface FlowCounts {
+  findings: number;
+  decisions: number;
+  interfaces: number;
+  decided: number;
+}
+
+/** The flow's queue: the findings in their order, then the walkthrough's decisions, then its interface changes. */
+export function buildFlowItems(findings: Finding[], tour: Tour | null): FlowItem[] {
+  const steps = tour ? [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder) : [];
+  return [
+    ...findings.map(findingItem),
+    ...steps.filter(step => step.kind === 'decision').map(step => stepItem(step, 'decision')),
+    ...steps.filter(step => step.kind === 'interface').map(step => stepItem(step, 'interface')),
+  ];
+}
+
+function findingItem(finding: Finding): FlowItem {
+  const { thread } = finding;
+  return {
+    key: `finding:${thread.id}`,
+    kind: 'finding',
+    filePath: thread.filePath,
+    side: thread.side,
+    startLine: thread.startLine,
+    endLine: thread.endLine,
+    title: finding.title,
+    finding,
+  };
+}
+
+function stepItem(step: TourStep, kind: 'decision' | 'interface'): FlowItem {
+  return {
+    key: `step:${step.id}`,
+    kind,
+    filePath: step.filePath,
+    side: 'new',
+    startLine: step.startLine,
+    endLine: step.endLine,
+    title: step.annotation || step.filePath,
+    step,
+  };
+}
+
+/** The key after `key`, or null past the last item. An unknown key starts at the first item. */
+export function nextItemKey(items: FlowItem[], key: string | null): string | null {
+  const index = key === null ? -1 : items.findIndex(item => item.key === key);
+  return items[index + 1]?.key ?? null;
+}
+
+/** The key before `key`, or null before the first item or for an unknown key. */
+export function previousItemKey(items: FlowItem[], key: string): string | null {
+  const index = items.findIndex(item => item.key === key);
+  return index > 0 ? items[index - 1].key : null;
+}
+
+export function firstItemKey(items: FlowItem[], kind: FlowItemKind): string | null {
+  return items.find(item => item.kind === kind)?.key ?? null;
+}
+
+/** Where an item stands among the items of its own kind, both 1-based. */
+export function positionOf(items: FlowItem[], key: string): { index: number; total: number } | null {
+  const item = items.find(candidate => candidate.key === key);
+  if (!item) {
+    return null;
+  }
+  const sameKind = items.filter(candidate => candidate.kind === item.kind);
+  return { index: sameKind.indexOf(item) + 1, total: sameKind.length };
+}
+
+export function countFlowItems(items: FlowItem[], decided: Set<string>): FlowCounts {
+  return {
+    findings: items.filter(item => item.kind === 'finding').length,
+    decisions: items.filter(item => item.kind === 'decision').length,
+    interfaces: items.filter(item => item.kind === 'interface').length,
+    decided: items.filter(item => decided.has(item.key)).length,
+  };
+}

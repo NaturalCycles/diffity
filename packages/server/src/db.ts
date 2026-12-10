@@ -243,6 +243,14 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN routine_fired_at BIGINT;
     `,
   },
+  {
+    version: 7,
+    sql: `
+      ALTER TABLE tour_steps ADD COLUMN kind TEXT NOT NULL DEFAULT 'stop'
+        CONSTRAINT tour_steps_kind_check CHECK (kind IN ('stop', 'decision', 'interface'));
+      ALTER TABLE sessions ADD COLUMN file_groups JSONB;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

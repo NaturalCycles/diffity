@@ -130,8 +130,8 @@ describe('a review through the tools', () => {
     expect(tools.map(tool => tool.name).sort()).toEqual([
       'amend', 'automation_token', 'automation_token_revoke', 'automation_tokens', 'comment', 'create_session', 'dismiss',
       'general_comment', 'get_diff', 'get_file', 'get_standards', 'list_comments', 'list_review_requests', 'list_sessions',
-      'live_token', 'post_review', 'reply', 'resolve', 'review_done', 'review_start', 'tour_delete', 'tour_done', 'tour_start',
-      'tour_step',
+      'live_token', 'post_review', 'reply', 'resolve', 'review_done', 'review_start', 'set_groups', 'tour_delete', 'tour_done',
+      'tour_start', 'tour_step',
     ]);
   });
 
@@ -233,6 +233,57 @@ describe('a review through the tools', () => {
     expect(await failed(alice, 'reply', { id: 'deadbeef', body: 'x' })).toContain('No thread matches');
     expect(await failed(alice, 'amend', { id: 'deadbeef', body: 'x' })).toContain('No comment or thread');
     expect(await failed(alice, 'tour_done', { tour: 'deadbeef' })).toContain('No walkthrough');
+  });
+});
+
+describe('the walkthrough and groups', () => {
+  it('stores each step\'s kind, a stop when none is given', async () => {
+    const aliceId = (await server.users.findOrCreate('alice@example.com')).id;
+    const created = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const tour = await ok<{ tour: string }>(alice, 'tour_start', { session: created.session, topic: 'Walkthrough' });
+    await ok(alice, 'tour_step', {
+      tour: tour.tour, file: 'src.ts', line: 10, kind: 'decision', annotation: 'Line ten changes', body: 'Users see **ten**.',
+    });
+    await ok(alice, 'tour_step', { tour: tour.tour, file: 'added.ts', line: 1, kind: 'interface', annotation: 'New export', body: 'x' });
+    await ok(alice, 'tour_step', { tour: tour.tour, file: 'src.ts', line: 10, body: 'Read first', annotation: 'the change' });
+    expect(await failed(alice, 'tour_step', { tour: tour.tour, file: 'src.ts', line: 1, body: 'x', kind: 'aside' })).toMatch(/kind/);
+
+    const stored = await server.service.reviews.getTour(aliceId, tour.tour);
+    expect(stored?.steps.map(step => [step.kind, step.annotation, step.body])).toEqual([
+      ['decision', 'Line ten changes', 'Users see **ten**.'],
+      ['interface', 'New export', 'x'],
+      ['stop', 'the change', 'Read first'],
+    ]);
+    await ok(alice, 'tour_delete', { tour: tour.tour });
+  });
+
+  it('sets groups of files in the diff, one group per file, replacing earlier groups', async () => {
+    const aliceId = (await server.users.findOrCreate('alice@example.com')).id;
+    const created = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const session = created.session;
+    const groupsOf = async () => (await server.service.reviews.getSession(aliceId, session))?.fileGroups;
+
+    expect(await ok(alice, 'set_groups', { session, groups: [{ title: 'Widget', files: ['src.ts', 'added.ts'] }] }))
+      .toEqual({ groups: 1, files: 2 });
+    expect(await groupsOf()).toEqual([{ title: 'Widget', files: ['src.ts', 'added.ts'] }]);
+
+    const unknown = await failed(alice, 'set_groups', { session, groups: [{ title: 'Docs', files: ['README.md', 'src.ts'] }] });
+    expect(unknown).toContain('"README.md" is not on the new side');
+    expect(unknown).toContain('The diff has 2 file(s)');
+    expect(unknown).toContain('  added.ts');
+    expect(await failed(alice, 'set_groups', {
+      session, groups: [{ title: 'A', files: ['src.ts'] }, { title: 'B', files: ['src.ts', 'added.ts'] }],
+    })).toContain('"src.ts" is in more than one');
+    expect(await groupsOf()).toEqual([{ title: 'Widget', files: ['src.ts', 'added.ts'] }]);
+
+    await ok(alice, 'set_groups', { session, groups: [{ title: 'Core', files: ['src.ts'] }, { title: 'New', files: ['added.ts'] }] });
+    expect(await groupsOf()).toEqual([{ title: 'Core', files: ['src.ts'] }, { title: 'New', files: ['added.ts'] }]);
+  });
+
+  it('answers another user\'s session as not found', async () => {
+    const created = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    expect(await failed(bob, 'set_groups', { session: created.session, groups: [{ title: 'Mine', files: ['src.ts'] }] }))
+      .toContain('No session matches');
   });
 });
 

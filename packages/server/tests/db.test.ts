@@ -52,6 +52,32 @@ describe('migrations', () => {
     expect(await db.query("SELECT tablename FROM pg_tables WHERE tablename = 'u'")).toEqual([]);
   });
 
+  it('allows only the known tour step kinds, a stop by default', async () => {
+    const opened = await openPglite();
+    db = opened;
+    await migrate(db);
+    await db.query("INSERT INTO users (id, email, name, created_at) VALUES ('u', 'u@example.com', 'U', 'now')");
+    await db.query("INSERT INTO repos (owner, name) VALUES ('acme', 'widgets')");
+    await db.query(
+      `INSERT INTO sessions (id, user_id, repo_id, kind, base_sha, head_sha, created_at)
+       SELECT 's', 'u', id, 'shas', 'a', 'b', 'now' FROM repos`,
+    );
+    await db.query("INSERT INTO tours (id, user_id, session_id, topic, created_at) VALUES ('t', 'u', 's', 'x', 'now')");
+    const step = (id: string, kind?: string) => opened.query(
+      `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, created_at${kind ? ', kind' : ''})
+       VALUES ($1, 'u', 't', 1, 'a.ts', 1, 1, 'now'${kind ? ', $2' : ''})`,
+      kind ? [id, kind] : [id],
+    );
+    await step('plain');
+    await step('decision', 'decision');
+    await step('interface', 'interface');
+    await expect(step('other', 'aside')).rejects.toThrow(/tour_steps_kind_check/);
+    expect(await db.query('SELECT id, kind FROM tour_steps ORDER BY id')).toEqual([
+      { id: 'decision', kind: 'decision' }, { id: 'interface', kind: 'interface' }, { id: 'plain', kind: 'stop' },
+    ]);
+    expect(await db.one("SELECT file_groups FROM sessions WHERE id = 's'")).toEqual({ file_groups: null });
+  });
+
   it('rolls a failed transaction back', async () => {
     db = await openPglite();
     await db.exec('CREATE TABLE t (a TEXT)');

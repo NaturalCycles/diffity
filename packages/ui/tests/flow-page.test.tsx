@@ -1,0 +1,354 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { parseDiff } from '@diffity/parser';
+import type { CommentThread, DiffResponse, RepoInfoResponse, Tour, TourStep } from '@diffity/api';
+import { makeComment, makeThread } from './helpers/wire';
+
+// Shiki loads a wasm highlighter in an effect; the excerpt renders plain tokens while it is null.
+vi.mock('../src/hooks/use-highlighter', () => ({
+  useHighlighter: () => ({ highlight: () => null, ready: false }),
+}));
+
+import { FlowPage } from '../src/components/flow/flow-page';
+import { useCommentActions } from '../src/hooks/use-comment-actions';
+
+const RAW_DIFF = `diff --git a/src/core.ts b/src/core.ts
+index 1111111..2222222 100644
+--- a/src/core.ts
++++ b/src/core.ts
+@@ -1,6 +1,6 @@
+ export function run() {
+   const a = 1;
+-  return a;
++  return a + 1;
+ }
+ const b = 2;
+ const c = 3;
+diff --git a/src/view.ts b/src/view.ts
+index 3333333..4444444 100644
+--- a/src/view.ts
++++ b/src/view.ts
+@@ -1,3 +1,4 @@
+ export const view = 1;
++export const shown = true;
+ const x = 1;
+ const y = 2;
+diff --git a/tests/core.test.ts b/tests/core.test.ts
+index 5555555..6666666 100644
+--- a/tests/core.test.ts
++++ b/tests/core.test.ts
+@@ -1,2 +1,3 @@
+ import { run } from '../src/core';
++run();
+ export {};
+`;
+
+const diff: DiffResponse = { ...parseDiff(RAW_DIFF), suppressed: null };
+
+const info: RepoInfoResponse = {
+  name: 'acme/widgets',
+  branch: 'feature',
+  root: 'github.com/acme/widgets',
+  description: 'Make run return more',
+  sessionId: 's1',
+  review: null,
+  github: null,
+  severities: ['P1', 'P2', 'P3'],
+  fileGroups: null,
+};
+
+function finding(id: string, filePath: string, line: number, body: string): CommentThread {
+  return makeThread({
+    id,
+    sessionId: 's1',
+    filePath,
+    startLine: line,
+    endLine: line,
+    comments: [makeComment({ id: `c-${id}`, body })],
+  });
+}
+
+function step(id: string, sortOrder: number, kind: TourStep['kind'], annotation: string): TourStep {
+  return { id, tourId: 'tour', sortOrder, filePath: 'src/core.ts', startLine: 3, endLine: 4, body: 'Users get one more.', annotation, kind, createdAt: '' };
+}
+
+const tours: Tour[] = [{
+  id: 'tour', sessionId: 's1', topic: 'Walkthrough', body: '', status: 'ready', createdAt: '2026-12-01T00:00:00Z',
+  steps: [step('d1', 1, 'decision', 'run returns one more'), step('stop', 2, 'stop', 'the change')],
+}];
+
+const threads = [
+  finding('minor', 'src/core.ts', 1, 'P3: The name is vague. Rename it.'),
+  finding('major', 'src/view.ts', 2, 'P1: The flag is always true.'),
+];
+
+interface Request {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+let requests: Request[];
+let queryClient: QueryClient;
+
+function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const { pathname } = new URL(url, 'http://localhost');
+  const method = (init?.method ?? 'GET').toUpperCase();
+  requests.push({ method, path: pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+  const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  if (pathname.startsWith('/api/file/')) {
+    return json({ path: pathname, content: ['export function run() {', '  const a = 1;', '  return a;', '}', 'const b = 2;', 'const c = 3;'] });
+  }
+  if (method === 'POST' && pathname === '/api/threads') {
+    return json(makeThread({ id: 'new-thread' }));
+  }
+  if (pathname === '/api/threads') {
+    return json(threads);
+  }
+  return json({});
+}
+
+function Harness(props: { threads: CommentThread[]; tours?: Tour[]; groups?: RepoInfoResponse['fileGroups'] }) {
+  const commentActions = useCommentActions('s1', true);
+  return (
+    <FlowPage
+      diff={diff}
+      info={{ ...info, fileGroups: props.groups ?? null }}
+      sessionId="s1"
+      threads={props.threads}
+      tours={props.tours}
+      githubDetails={null}
+      theme="light"
+      commentActions={commentActions}
+      reviewInProgress={false}
+      pullNote={null}
+      onOpenInDiff={vi.fn()}
+      onGitHubPulled={vi.fn()}
+    />
+  );
+}
+
+function mount(props: Parameters<typeof Harness>[0]) {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <Harness {...props} />
+    </QueryClientProvider>,
+  );
+}
+
+function rail() {
+  return within(screen.getByRole('navigation', { name: 'Review steps' }));
+}
+
+function current(): string {
+  return screen.getByRole('navigation', { name: 'Review steps' }).querySelector('[aria-current="step"]')?.textContent ?? '';
+}
+
+beforeEach(() => {
+  requests = [];
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  });
+  vi.stubGlobal('fetch', stubbedFetch);
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient?.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('the findings', () => {
+  it('are queued by severity, and Keep marks one decided and moves to the next', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    const buttons = rail().getAllByRole('button').map(button => button.textContent);
+    expect(buttons.slice(0, 3)).toEqual(['Brief', 'P1The flag is always true.', 'P3The name is vague.']);
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The flag is always true.');
+
+    await user.click(screen.getByRole('button', { name: /Keep for the PR/ }));
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    expect(current()).toBe('P3The name is vague.');
+    expect(rail().getAllByRole('button').map(button => button.textContent)).toContain('P1The flag is always true.decided');
+    expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toEqual(['finding:major']);
+  });
+
+  it('dismisses through the thread status endpoint on Not a problem, and moves on', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }));
+
+    await waitFor(() => expect(requests.some(request => request.method === 'PATCH')).toBe(true));
+    expect(requests.find(request => request.method === 'PATCH')).toEqual({
+      method: 'PATCH', path: '/api/threads/major/status', body: { status: 'dismissed' },
+    });
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+  });
+
+  it('answers the keys: j moves on without deciding, k keeps, p goes back', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    await user.keyboard('j');
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    await user.keyboard('j');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    expect(rail().queryByText(/decided/)).toBeNull();
+    await user.keyboard('p');
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    await user.keyboard('k');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    expect(rail().getByText(/decided/)).toBeTruthy();
+  });
+
+  it('ignores the keys while a text field has focus', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    await user.keyboard('j');
+    await user.click(screen.getByRole('textbox'));
+    await user.keyboard('k');
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+  });
+
+  it('edits the finding in place through the comment endpoint', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    await user.keyboard('j');
+    const box = screen.getByRole('textbox', { name: /Comment as it will appear on line 2/ });
+    await user.clear(box);
+    await user.type(box, 'P1: The flag never turns off.');
+    await user.click(screen.getByRole('button', { name: 'Save comment' }));
+
+    await waitFor(() => expect(requests.some(request => request.method === 'PATCH')).toBe(true));
+    expect(requests.find(request => request.method === 'PATCH')).toMatchObject({
+      path: '/api/comments/c-major', body: { body: 'P1: The flag never turns off.' },
+    });
+  });
+
+  it('keeps a finding as the reader last worded it, saved or not', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    await user.keyboard('j');
+    const box = screen.getByRole('textbox', { name: /Comment as it will appear on line 2/ });
+    await user.clear(box);
+    await user.type(box, 'P1: The flag never turns off.');
+    await user.click(screen.getByRole('button', { name: /Keep for the PR/ }));
+
+    await waitFor(() => expect(requests.find(request => request.method === 'PATCH')).toMatchObject({
+      path: '/api/comments/c-major', body: { body: 'P1: The flag never turns off.' },
+    }));
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+  });
+
+  it('shows a finding that is on GitHub already as one to read, not to post', async () => {
+    const user = userEvent.setup({ delay: null });
+    const fromGitHub = { ...finding('theirs', 'src/view.ts', 2, 'P1: The flag is always true.'), githubCommentId: 77 };
+    mount({ threads: [fromGitHub, threads[0]] });
+
+    await user.keyboard('j');
+    expect(screen.getByRole('button', { name: /Seen/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Keep for the PR/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Not a problem/ })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    await user.keyboard('x');
+    expect(requests.some(request => request.method === 'PATCH')).toBe(false);
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+
+    await user.click(rail().getByRole('button', { name: 'Post' }));
+    expect(screen.getByRole('heading', { name: '1 comment ready for the PR' })).toBeTruthy();
+  });
+
+  it('shows only the lines the finding needs, with its own lines highlighted', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    await user.keyboard('j');
+    const code = screen.getByRole('region', { name: 'Code' });
+    const rows = [...code.querySelectorAll('tr')];
+    expect(rows.map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent?.trim()).filter(Boolean))).toEqual([
+      ['1', '1', 'export const view = 1;'],
+      ['2', '+', 'export const shown = true;'],
+      ['2', '3', 'const x = 1;'],
+      ['3', '4', 'const y = 2;'],
+    ]);
+    expect(rows[1].querySelector('.bg-diff-comment-bg')).not.toBeNull();
+    expect(rows[0].querySelector('.bg-diff-comment-bg')).toBeNull();
+  });
+});
+
+describe('a decision', () => {
+  it('opens the comment form on Question the author, and saves a thread on the step’s range before moving on', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [], tours });
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    expect(screen.getByText('Decision 1 of 1')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('run returns one more');
+
+    await user.keyboard('q');
+    await user.type(screen.getByPlaceholderText(/What should the author explain/), 'Why one more?');
+    await user.click(screen.getByRole('button', { name: 'Comment' }));
+
+    await waitFor(() => expect(current()).toBe('Post'));
+    const created = requests.find(request => request.method === 'POST' && request.path === '/api/threads');
+    expect(created?.body).toMatchObject({
+      sessionId: 's1', filePath: 'src/core.ts', side: 'new', startLine: 3, endLine: 4, body: 'Why one more?',
+      author: { type: 'user' }, anchorContent: '  return a + 1;\n}',
+    });
+    expect(rail().getByText(/decided/)).toBeTruthy();
+  });
+
+  it('leaves reading stops out of the flow', () => {
+    mount({ threads: [], tours });
+
+    expect(rail().queryByText('the change')).toBeNull();
+    expect(rail().getByText('run returns one more')).toBeTruthy();
+  });
+});
+
+describe('the brief', () => {
+  it('opens only the groups holding a finding, and mutes a part with nothing in it', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [finding('one', 'src/view.ts', 2, 'P2: Check this.')] });
+
+    const groups = within(screen.getByRole('list', { name: 'Groups' }));
+    const src = groups.getAllByRole('button', { expanded: true })[0];
+    expect(src.textContent).toMatch(/^src/);
+    const tests = groups.getByRole('button', { name: /^Tests/ });
+    expect(src.getAttribute('aria-expanded')).toBe('true');
+    expect(tests.getAttribute('aria-expanded')).toBe('false');
+    expect(groups.getByText('view.ts')).toBeTruthy();
+    expect(groups.queryByText('core.test.ts')).toBeNull();
+    expect(tests.textContent).toContain('No findings');
+
+    await user.click(tests);
+    expect(groups.getByText('core.test.ts')).toBeTruthy();
+
+    expect(screen.getByText('0 decisions').closest('button')).toBeNull();
+    expect(screen.getByText('1 finding').closest('button')).not.toBeNull();
+  });
+
+  it('uses the agent’s groups, with what they leave out under Other', () => {
+    mount({ threads: [], groups: [{ title: 'Running', files: ['src/core.ts', 'tests/core.test.ts'] }] });
+
+    const groups = within(screen.getByRole('list', { name: 'Groups' }));
+    expect(groups.getAllByRole('button').map(button => button.textContent?.replace(/No findings.*/, ''))).toEqual(['Running', 'Other']);
+  });
+});

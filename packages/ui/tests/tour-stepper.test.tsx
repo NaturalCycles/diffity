@@ -14,6 +14,7 @@ function step(sortOrder: number, filePath: string, annotation = ''): TourStep {
     endLine: 2,
     body: `read ${filePath}`,
     annotation,
+    kind: 'stop',
     createdAt: '2026-08-24T10:00:00.000Z',
   };
 }

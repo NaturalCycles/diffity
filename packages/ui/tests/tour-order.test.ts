@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickActiveTour, orderPathsByTour, stopsByPath } from '../src/lib/tour-order';
+import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from '../src/lib/tour-order';
 import type { Tour, TourStep } from '../src/lib/api';
 
 function step(filePath: string, sortOrder: number, annotation = ''): TourStep {
@@ -12,6 +12,7 @@ function step(filePath: string, sortOrder: number, annotation = ''): TourStep {
     endLine: 1,
     body: `read ${filePath}`,
     annotation,
+    kind: 'stop',
     createdAt: '2026-08-21T10:00:00.000Z',
   };
 }
@@ -116,5 +117,19 @@ describe('stopsByPath counts', () => {
 
     expect(stops.get('a.ts')?.count).toBe(2);
     expect(stops.get('b.ts')?.count).toBe(1);
+  });
+});
+
+describe('readingOrderTours', () => {
+  it('keeps only the reading stops, dropping a walkthrough of decisions alone', () => {
+    const mixed = tour([step('a.ts', 1), { ...step('b.ts', 2), kind: 'decision' }, { ...step('c.ts', 3), kind: 'interface' }]);
+    const decisionsOnly = tour([{ ...step('d.ts', 1), kind: 'decision' }], { id: 'd' });
+    const empty = tour([], { id: 'e' });
+    const plain = tour([step('a.ts', 1)], { id: 'p' });
+
+    const read = readingOrderTours([mixed, decisionsOnly, empty, plain]);
+    expect(read.map(entry => [entry.id, entry.steps.map(s => s.filePath)])).toEqual([['t', ['a.ts']], ['e', []], ['p', ['a.ts']]]);
+    expect(read[2]).toBe(plain);
+    expect(readingOrderTours(undefined)).toEqual([]);
   });
 });

@@ -26,6 +26,16 @@ const shortcuts = [
     ],
   },
   {
+    category: 'Review flow',
+    items: [
+      { key: 'k', description: 'Keep the finding, or agree' },
+      { key: 'x', description: 'Not a problem' },
+      { key: 'q', description: 'Ask the agent, or question the author' },
+      { key: 'j', description: 'Next item, deciding later' },
+      { key: 'Shift+j / p', description: 'Previous item' },
+    ],
+  },
+  {
     category: 'Other',
     items: [
       { key: '/', description: 'Focus search' },

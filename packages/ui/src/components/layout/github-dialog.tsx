@@ -60,7 +60,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
   const submittable = useMemo(() => threads.filter(isSubmittable), [threads]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(draft?.deselected.map(id => `-${id}`)));
   const [summary, setSummary] = useState(draft?.summary ?? '');
-  const [summaryEdited, setSummaryEdited] = useState(draft?.summary != null);
+  // A review needs no summary: each finding stands on its line. One is written only on request.
+  const [summaryOpen, setSummaryOpen] = useState(draft?.summary != null);
   /** The pull request's head, when posting found it had moved on since this session's. */
   const [movedTo, setMovedTo] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
@@ -78,12 +79,6 @@ export function GitHubDialog(props: GitHubDialogProps) {
       return next;
     });
   }, [submittable]);
-
-  useEffect(() => {
-    if (!summaryEdited) {
-      setSummary(summaryFromGeneralThreads(threads));
-    }
-  }, [threads, summaryEdited]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -173,7 +168,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
     setUpdating(true);
     try {
       const left = await advanceAndGo(sessionId, next => saveReviewDraft(next, {
-        summary: summaryEdited ? summary : null,
+        summary: summaryOpen ? summary : null,
         event,
         deselected: submittable.filter(thread => !selected.has(thread.id)).map(thread => thread.id),
       }));
@@ -247,15 +242,30 @@ export function GitHubDialog(props: GitHubDialogProps) {
               </span>
               <span className="text-[11px] text-text-muted">Markdown</span>
             </div>
-            <textarea
-              className="w-full h-20 px-2.5 py-2 border border-border rounded-md bg-bg text-xs outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 resize-y placeholder:text-text-muted"
-              placeholder="What the reviewer should take away. General comments land here."
-              value={summary}
-              onChange={e => {
-                setSummary(e.target.value);
-                setSummaryEdited(true);
-              }}
-            />
+            {summaryOpen ? (
+              <textarea
+                aria-label="Summary"
+                className="w-full h-20 px-2.5 py-2 border border-border rounded-md bg-bg text-xs outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 resize-y placeholder:text-text-muted"
+                placeholder="What the reviewer should take away, beyond the comments on the lines."
+                value={summary}
+                onChange={e => setSummary(e.target.value)}
+                autoFocus
+              />
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 border border-dashed border-border rounded-md text-[11px] text-text-muted">
+                <span className="flex-1 min-w-40">No summary. Each comment stands on its line.</span>
+                <button
+                  type="button"
+                  className="px-2 py-1 rounded-md border border-border bg-bg text-text-secondary hover:bg-hover cursor-pointer"
+                  onClick={() => {
+                    setSummary(summaryFromGeneralThreads(threads));
+                    setSummaryOpen(true);
+                  }}
+                >
+                  Write a summary
+                </button>
+              </div>
+            )}
           </div>
 
           <div>
