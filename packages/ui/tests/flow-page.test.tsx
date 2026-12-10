@@ -572,6 +572,50 @@ describe('the order of the sections', () => {
     ]);
   });
 
+  it('moves a section from a menu on its handle, for readers who cannot drag or use the arrow keys', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, tours: walkthrough });
+
+    const handle = rail().getByRole('button', { name: 'Reorder Findings' });
+    expect(handle.getAttribute('aria-expanded')).toBe('false');
+    await user.click(handle);
+    expect(handle.getAttribute('aria-expanded')).toBe('true');
+    const menu = within(screen.getByRole('menu', { name: 'Move Findings' }));
+    expect((menu.getByRole('menuitem', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((menu.getByRole('menuitem', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move down' }));
+
+    await user.click(menu.getByRole('menuitem', { name: 'Move down' }));
+    expect(sections()).toEqual(['decision', 'finding', 'interface']);
+    expect(screen.getByText('Findings moved to position 2 of 3')).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(rail().getByRole('button', { name: 'Reorder Findings' }));
+
+    await user.click(rail().getByRole('button', { name: 'Reorder Interface changes' }));
+    const last = within(screen.getByRole('menu', { name: 'Move Interface changes' }));
+    expect((last.getByRole('menuitem', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((last.getByRole('menuitem', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(rail().getByRole('button', { name: 'Reorder Interface changes' }));
+    expect(sections()).toEqual(['decision', 'finding', 'interface']);
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu', { name: 'Move Interface changes' })).toBeTruthy();
+    await user.click(screen.getByText('Brief', { selector: 'button' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('does not open the menu for the click that ends a drag', () => {
+    mount({ threads, tours: walkthrough });
+    const handle = rail().getByRole('button', { name: 'Reorder Findings' });
+    const transfer = dataTransfer();
+    fireEvent.dragStart(handle, { dataTransfer: transfer });
+    fireEvent.dragEnd(handle, { dataTransfer: transfer });
+    fireEvent.click(handle);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('moves a section dropped on another into its place, with a line where it lands while dragged', () => {
     mount({ threads, tours: walkthrough });
     const transfer = dataTransfer();

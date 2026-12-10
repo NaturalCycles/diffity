@@ -58,6 +58,38 @@ export function writeCachedPreference<K extends PreferenceName>(name: K, value: 
 }
 
 /**
+ * Whether the cached value has been in step with a server: written from the server's answer, or
+ * saved to it. A cached value that never was is the reader's own choice from before the server kept
+ * preferences; one that was, while the server now has none, belongs to an earlier state or to
+ * another user of this browser.
+ */
+export function isCachedPreferenceSynced(name: PreferenceName): boolean {
+  try {
+    return localStorage.getItem(syncedKey(name)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function markCachedPreferenceSynced(name: PreferenceName): void {
+  try {
+    localStorage.setItem(syncedKey(name), '1');
+  } catch {
+    // Without storage there is no cached value to mark.
+  }
+}
+
+/** Removes the cached value and its mark. */
+export function clearCachedPreference(name: PreferenceName): void {
+  try {
+    localStorage.removeItem(CACHES[name].storageKey);
+    localStorage.removeItem(syncedKey(name));
+  } catch {
+    // Without storage there is nothing to remove.
+  }
+}
+
+/**
  * Plain fetches rather than `apiRequest`: without a signed-in user or a server the preferences stay
  * in this browser, and a failure here must neither show anything nor mark the reader signed out.
  */
@@ -79,6 +111,10 @@ export async function savePreferences(update: UserPreferences): Promise<void> {
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
+}
+
+function syncedKey(name: PreferenceName): string {
+  return `${CACHES[name].storageKey}-synced`;
 }
 
 function parseFlag(raw: string): boolean | null {

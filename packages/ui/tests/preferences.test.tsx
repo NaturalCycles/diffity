@@ -62,6 +62,7 @@ describe('a preference', () => {
     act(() => release());
     await waitFor(() => expect(result.current[0]).toEqual(['decision', 'interface', 'finding']));
     expect(store.get('diffity-flow-section-order')).toBe('["decision","interface","finding"]');
+    expect(store.get('diffity-flow-section-order-synced')).toBe('1');
     expect(patches).toEqual([]);
   });
 
@@ -85,6 +86,33 @@ describe('a preference', () => {
     act(() => release());
     await waitFor(() => expect(patches).toEqual([{ theme: 'dark' }]));
     expect(result.current.theme).toBe('dark');
+    await waitFor(() => expect(store.get('diffity-theme-synced')).toBe('1'));
+  });
+
+  it('drops a cached value that was in step with a server when the server now has none, as for another user of this browser', async () => {
+    store.set('diffity-theme', 'dark');
+    store.set('diffity-theme-synced', '1');
+    const { result } = mount(() => usePreference('theme'));
+    expect(result.current[0]).toBe('dark');
+
+    act(() => release());
+    await waitFor(() => expect(result.current[0]).toBeNull());
+    expect(store.has('diffity-theme')).toBe(false);
+    expect(store.has('diffity-theme-synced')).toBe(false);
+    await act(() => Promise.resolve());
+    expect(patches).toEqual([]);
+  });
+
+  it('never drops a choice made on this page load', async () => {
+    store.set('diffity-wrap-lines', 'true');
+    store.set('diffity-wrap-lines-synced', '1');
+    const { result } = mount(() => usePreference('wrapLines'));
+
+    act(() => result.current[1](false));
+    act(() => release());
+    await waitFor(() => expect(patches).toEqual([{ wrapLines: false }]));
+    expect(result.current[0]).toBe(false);
+    expect(store.get('diffity-wrap-lines')).toBe('false');
   });
 
   it('keeps a choice made before the server answered, although the answer is older', async () => {
@@ -130,9 +158,17 @@ describe('a preference', () => {
     const { result } = mount(() => usePreference('hideWhitespace'));
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1));
 
+    expect(result.current[0]).toBe(false);
     act(() => result.current[1](true));
     expect(result.current[0]).toBe(true);
     expect(store.get('diffity-hide-whitespace')).toBe('true');
     expect(document.querySelector('[data-sonner-toast]')).toBeNull();
+
+    store.set('diffity-theme', 'dark');
+    store.set('diffity-theme-synced', '1');
+    const theme = mount(() => usePreference('theme'));
+    await act(() => Promise.resolve());
+    expect(theme.result.current[0]).toBe('dark');
+    expect(store.get('diffity-theme')).toBe('dark');
   });
 });

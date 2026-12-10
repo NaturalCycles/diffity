@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UserPreferences } from '@diffity/api';
 import {
+  clearCachedPreference,
+  isCachedPreferenceSynced,
+  markCachedPreferenceSynced,
   readCachedPreference,
   savePreferences,
   writeCachedPreference,
@@ -13,8 +16,10 @@ import { PREFERENCES_KEY, preferencesOptions } from '../queries/preferences';
 /**
  * One of the reader's preferences, kept per user on the server, with a copy in this browser that
  * answers until the server does, and alone when there is no server or no signed-in user. The
- * server's value wins once it arrives. A value only this browser has, such as one chosen before the
- * server kept preferences, is sent to the server. Null until the reader has chosen one.
+ * server's value wins once it arrives. A cached value that was never in step with a server, such as
+ * one chosen before the server kept preferences, is sent to it once; a cached value that was, while
+ * the server has none, is dropped, since it belongs to an earlier state or to another user of this
+ * browser. Null until the reader has chosen one.
  */
 export function usePreference<K extends PreferenceName>(name: K): [PreferenceValue<K> | null, (value: PreferenceValue<K>) => void] {
   const queryClient = useQueryClient();
@@ -30,11 +35,18 @@ export function usePreference<K extends PreferenceName>(name: K): [PreferenceVal
     }
     if (fromServer !== undefined) {
       writeCachedPreference(name, fromServer);
+      markCachedPreferenceSynced(name);
+    } else if (cached !== null && isCachedPreferenceSynced(name)) {
+      clearCachedPreference(name);
+      setCached(null);
     } else if (cached !== null) {
-      sendToServer({ [name]: cached }, () => queryClient.setQueryData<UserPreferences>(
-        PREFERENCES_KEY,
-        prev => (prev && prev[name] === undefined ? { ...prev, [name]: cached } : prev),
-      ));
+      sendToServer({ [name]: cached }, () => {
+        markCachedPreferenceSynced(name);
+        queryClient.setQueryData<UserPreferences>(
+          PREFERENCES_KEY,
+          prev => (prev && prev[name] === undefined ? { ...prev, [name]: cached } : prev),
+        );
+      });
     }
   }, [data, edited, fromServer, cached, name, queryClient]);
 
@@ -42,7 +54,7 @@ export function usePreference<K extends PreferenceName>(name: K): [PreferenceVal
     setCached(value);
     writeCachedPreference(name, value);
     queryClient.setQueryData<UserPreferences>(EDITS_KEY, prev => ({ ...prev, [name]: value }));
-    sendToServer({ [name]: value });
+    sendToServer({ [name]: value }, () => markCachedPreferenceSynced(name));
   }, [name, queryClient]);
 
   return [edited ?? fromServer ?? cached, set];

@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import type { FlowItem, FlowItemKind } from '../../lib/flow-items';
 import type { FlowScreen } from '../../hooks/use-flow';
 import { cn } from '../../lib/cn';
 import { moveSection } from '../../lib/flow-section-order';
 import { GripVerticalIcon } from '../icons/grip-vertical-icon';
+import { menuItemClass } from '../layout/options-menu';
 import { SeverityChip } from './severity-chip';
 
 interface FlowRailProps {
@@ -27,7 +28,11 @@ const SECTION_TITLES: Record<FlowItemKind, string> = {
 
 const entryClass = 'flex items-start gap-2.5 w-full text-left px-2.5 py-2 rounded-lg text-sm text-text-secondary hover:bg-hover hover:text-text cursor-pointer';
 const currentClass = 'bg-accent/10 text-text';
+const moveItemClass = cn(menuItemClass, 'disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-text-secondary');
 const headingClass = 'px-2.5 pt-4 pb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary';
+
+/** A click that ends a drag in some browsers comes this soon after it, and must not open the menu. */
+const CLICK_AFTER_DRAG_MS = 300;
 
 /** The flow's parts and items; on a narrow screen it sits above the item rather than beside it. */
 export function FlowRail(props: FlowRailProps) {
@@ -39,6 +44,8 @@ export function FlowRail(props: FlowRailProps) {
   const [announcement, setAnnouncement] = useState('');
   const handles = useRef(new Map<FlowItemKind, HTMLButtonElement>());
   const refocus = useRef<FlowItemKind | null>(null);
+  const [menuFor, setMenuFor] = useState<FlowItemKind | null>(null);
+  const dragEndedAt = useRef(-Infinity);
 
   // Moving a section moves its handle in the document, which takes the focus off it.
   useLayoutEffect(() => {
@@ -59,18 +66,35 @@ export function FlowRail(props: FlowRailProps) {
     return true;
   };
 
+  const moveByOne = (kind: FlowItemKind, step: -1 | 1) => {
+    if (move(kind, shown.indexOf(kind) + step)) {
+      refocus.current = kind;
+    }
+  };
+
+  const closeMenu = (kind: FlowItemKind) => {
+    setMenuFor(null);
+    handles.current.get(kind)?.focus();
+  };
+
+  const onHandleClick = (kind: FlowItemKind) => {
+    if (performance.now() - dragEndedAt.current < CLICK_AFTER_DRAG_MS) {
+      return;
+    }
+    setMenuFor(open => (open === kind ? null : kind));
+  };
+
   const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, kind: FlowItemKind) => {
     const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
     if (step === 0) {
       return;
     }
     event.preventDefault();
-    if (move(kind, shown.indexOf(kind) + step)) {
-      refocus.current = kind;
-    }
+    moveByOne(kind, step);
   };
 
   const endDrag = () => {
+    dragEndedAt.current = performance.now();
     setDragging(null);
     setDropOn(null);
   };
@@ -78,6 +102,7 @@ export function FlowRail(props: FlowRailProps) {
   const onDragStart = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', SECTION_TITLES[kind]);
+    setMenuFor(null);
     setDragging(kind);
   };
 
@@ -155,12 +180,15 @@ export function FlowRail(props: FlowRailProps) {
                     }
                   }}
                   aria-label={`Reorder ${title}`}
-                  title="Drag to reorder, or use the arrow keys"
+                  aria-haspopup="menu"
+                  aria-expanded={menuFor === kind}
+                  title="Move this section: open a menu to move it up or down, drag it, or use the arrow keys"
                   className={cn(
                     'ml-auto -mr-1 -my-1 flex items-center justify-center w-6 h-6 rounded text-text-secondary hover:text-text hover:bg-hover cursor-grab active:cursor-grabbing',
                     'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
-                    dragging === kind && 'opacity-100',
+                    (dragging === kind || menuFor === kind) && 'opacity-100',
                   )}
+                  onClick={() => onHandleClick(kind)}
                   onKeyDown={event => onHandleKeyDown(event, kind)}
                 >
                   <GripVerticalIcon aria-hidden="true" className="w-3.5 h-3.5" />
@@ -168,6 +196,19 @@ export function FlowRail(props: FlowRailProps) {
               </div>
             ) : (
               <div className={headingClass}>{title}</div>
+            )}
+            {menuFor === kind && (
+              <SectionMenu
+                title={title}
+                canMoveUp={shown.indexOf(kind) > 0}
+                canMoveDown={shown.indexOf(kind) < shown.length - 1}
+                handle={handles.current.get(kind) ?? null}
+                onMove={step => {
+                  setMenuFor(null);
+                  moveByOne(kind, step);
+                }}
+                onClose={restoreFocus => (restoreFocus ? closeMenu(kind) : setMenuFor(null))}
+              />
             )}
             {inSection.map((item, index) => {
               const current = item.key === currentKey;
@@ -227,5 +268,63 @@ export function FlowRail(props: FlowRailProps) {
       </button>
       <div aria-live="polite" className="sr-only">{announcement}</div>
     </nav>
+  );
+}
+
+interface SectionMenuProps {
+  title: string;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  /** The grip button that opened the menu: a click on it toggles the menu rather than counting as outside. */
+  handle: HTMLButtonElement | null;
+  onMove: (step: -1 | 1) => void;
+  /** `restoreFocus` is false for a click elsewhere, which leaves the focus where that click put it. */
+  onClose: (restoreFocus: boolean) => void;
+}
+
+/** Moving a section by clicks alone, for readers who cannot drag or use the arrow keys. */
+function SectionMenu(props: SectionMenuProps) {
+  const { title, canMoveUp, canMoveDown, handle, onMove, onClose } = props;
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target) && !handle?.contains(target)) {
+        onClose(false);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose(true);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [handle, onClose]);
+
+  return (
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label={`Move ${title}`}
+      className="absolute right-0 top-10 w-36 py-1 bg-bg-secondary rounded-md shadow-lg ring-1 ring-border z-50"
+    >
+      <button type="button" role="menuitem" className={moveItemClass} disabled={!canMoveUp} onClick={() => onMove(-1)}>
+        Move up
+      </button>
+      <button type="button" role="menuitem" className={moveItemClass} disabled={!canMoveDown} onClick={() => onMove(1)}>
+        Move down
+      </button>
+    </div>
   );
 }
