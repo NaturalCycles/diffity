@@ -13,8 +13,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # After `test`, the commit that passed it; `github.sha` would be develop's newest commit by then.
-  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   PROJECT: nc-innovation-496314
   REGION: europe-west1
   IMAGE: europe-west1-docker.pkg.dev/nc-innovation-496314/diffity/diffity
@@ -28,30 +26,38 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      checks: read
     outputs:
-      deploy: ${{ steps.fresh.outputs.deploy }}
+      sha: ${{ steps.pick.outputs.sha }}
     steps:
-      # Tests of an older push can finish after a newer one is live; only develop's head deploys
-      # by itself. A run by hand deploys what it was started on.
-      - id: fresh
+      # A run by hand deploys the commit it was started on. A run after `test` deploys develop's
+      # head as it is now, and only when `test` passed on it: runs are taken one at a time, so
+      # whichever run comes last deploys the newest tested commit, and an older push's late tests
+      # cannot put its commit back. A head still being tested is deployed by its own run.
+      - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          STARTED_ON: ${{ github.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "sha=$STARTED_ON" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          head=$(gh api "repos/${{ github.repository }}/commits/develop" --jq .sha)
-          if [ "$head" = "$SHA" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          head=$(gh api "repos/$REPO/commits/develop" --jq .sha)
+          tested=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=test" --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+          if [ "$tested" -gt 0 ]; then
+            echo "sha=$head" >> "$GITHUB_OUTPUT"
           else
-            echo "develop is at $head; not deploying the older $SHA"
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "develop is at $head, which has not passed test yet; its own run deploys it"
           fi
 
   build:
     needs: gate
-    if: needs.gate.outputs.deploy == 'true'
+    if: needs.gate.outputs.sha != ''
+    env:
+      SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -83,7 +89,9 @@ jobs:
           exit 1
 
   deploy:
-    needs: build
+    needs: [gate, build]
+    env:
+      SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     environment:
       name: prod
