@@ -525,6 +525,22 @@ describe('a decision', () => {
     expect(conversation.getByText('Why one more?')).toBeTruthy();
     expect(conversation.getByText('Callers count from one.')).toBeTruthy();
     expect(conversation.queryByText('Another file.')).toBeNull();
+    // The marker the unread answer alerts look for, so an answer read here counts as seen.
+    expect(document.querySelector('[data-thread-id="aside"]')?.textContent).toContain('Callers count from one.');
+  });
+
+  it('marks a finding\'s replies with their thread, so an answer read in the flow counts as seen', () => {
+    const asked = makeThread({
+      id: 'asked', sessionId: 's1', filePath: 'src/core.ts', startLine: 3, endLine: 3,
+      comments: [
+        makeComment({ id: 'c-finding', kind: 'review', body: 'P2: Check the sum.' }),
+        makeComment({ id: 'c-why', kind: 'aside', body: 'Why is it wrong?', author: { name: 'You', type: 'user' } }),
+        makeComment({ id: 'c-because', kind: 'aside', body: 'It is off by one.' }),
+      ],
+    });
+    mount({ threads: [asked], tours }, '/diff?mode=flow&at=finding%3Aasked');
+
+    expect(document.querySelector('[data-thread-id="asked"]')?.textContent).toContain('It is off by one.');
   });
 
   it('does not show a finding on the step\'s lines as a conversation', () => {

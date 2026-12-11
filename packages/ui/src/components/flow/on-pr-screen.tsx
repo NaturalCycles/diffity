@@ -96,7 +96,7 @@ function ThreadBlock(props: ThreadBlockProps) {
         <span className="font-mono break-all">{thread.filePath}:{lines}</span>
         <span>{whoWrote(finding)}</span>
       </div>
-      <div className="flex flex-col">
+      <div className="flex flex-col" data-thread-id={thread.id}>
         {thread.comments.map(comment => <CommentBubble key={comment.id} comment={comment} />)}
       </div>
       {showCode && (
