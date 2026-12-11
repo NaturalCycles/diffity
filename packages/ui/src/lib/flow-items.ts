@@ -42,9 +42,9 @@ export interface FlowSession {
 const PLAIN_SESSION: FlowSession = { updated: false };
 
 /**
- * The flow's queue: the findings to decide on in their order, the walkthrough's decisions and its
- * interface changes, as three sections in `order`. Threads already on the pull request are read on
- * a screen of their own.
+ * The flow's queue: the walkthrough's decisions and its interface changes, and the findings to
+ * decide on in their order, as three sections in `order`. Threads already on the pull request are
+ * read on a screen of their own.
  */
 export function buildFlowItems(
   findings: Finding[],

@@ -37,14 +37,14 @@ const walkthrough = tour([
 const items = buildFlowItems(findings, walkthrough);
 
 describe('buildFlowItems', () => {
-  it('queues the findings, then the decisions, then the interface changes, leaving out reading stops', () => {
-    expect(items.map(item => item.key)).toEqual(['finding:first', 'finding:late', 'step:d1', 'step:d2', 'step:i1']);
-    expect(items[0]).toMatchObject({ kind: 'finding', filePath: 'src/a.ts', side: 'new', startLine: 3, endLine: 5, title: 'first.' });
-    expect(items[2]).toMatchObject({ kind: 'decision', filePath: 'a.ts', startLine: 2, endLine: 3, title: 'd1' });
+  it('queues the decisions, then the interface changes, then the findings, leaving out reading stops', () => {
+    expect(items.map(item => item.key)).toEqual(['step:d1', 'step:d2', 'step:i1', 'finding:first', 'finding:late']);
+    expect(items[0]).toMatchObject({ kind: 'decision', filePath: 'a.ts', startLine: 2, endLine: 3, title: 'd1' });
+    expect(items[3]).toMatchObject({ kind: 'finding', filePath: 'src/a.ts', side: 'new', startLine: 3, endLine: 5, title: 'first.' });
   });
 
   it.each([
-    [['decision', 'interface', 'finding'], ['step:d1', 'step:d2', 'step:i1', 'finding:first', 'finding:late']],
+    [['finding', 'decision', 'interface'], ['finding:first', 'finding:late', 'step:d1', 'step:d2', 'step:i1']],
     [['interface', 'finding', 'decision'], ['step:i1', 'finding:first', 'finding:late', 'step:d1', 'step:d2']],
     [['finding', 'interface', 'decision'], ['finding:first', 'finding:late', 'step:i1', 'step:d1', 'step:d2']],
   ] satisfies [FlowItemKind[], string[]][])('queues the sections in the order %j', (order, keys) => {
@@ -84,11 +84,11 @@ describe('findings to decide on, and threads already on the pull request', () =>
 
 describe('moving through the queue', () => {
   it('goes forward and back, and stops at the ends', () => {
-    expect(nextItemKey(items, null)).toBe('finding:first');
-    expect(nextItemKey(items, 'finding:late')).toBe('step:d1');
-    expect(nextItemKey(items, 'step:i1')).toBeNull();
-    expect(previousItemKey(items, 'step:d1')).toBe('finding:late');
-    expect(previousItemKey(items, 'finding:first')).toBeNull();
+    expect(nextItemKey(items, null)).toBe('step:d1');
+    expect(nextItemKey(items, 'step:i1')).toBe('finding:first');
+    expect(nextItemKey(items, 'finding:late')).toBeNull();
+    expect(previousItemKey(items, 'finding:first')).toBe('step:i1');
+    expect(previousItemKey(items, 'step:d1')).toBeNull();
     expect(previousItemKey(items, 'missing')).toBeNull();
   });
 

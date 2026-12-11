@@ -84,8 +84,8 @@ describe('the flow items of an updated review', () => {
     const items = buildFlowItems(atLaterHead, tour([laterStep]), undefined, UPDATED);
 
     expect(items.map(item => [item.change, item.decidedKey])).toEqual([
-      [null, 'finding:kept@bbbbbbb'],
       [null, 'step:d2@bbbbbbb'],
+      [null, 'finding:kept@bbbbbbb'],
     ]);
     expect(findingDecidedKey(atLaterHead[0])).toBe('finding:kept@bbbbbbb');
     expect(countFlowItems(items, new Set(['finding:kept', 'step:d2'])).decided).toBe(0);
