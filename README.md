@@ -49,14 +49,14 @@ The first tool call opens the browser to sign in and allow the connection. Then:
 ### The review flow and the diff
 
 The review page has two modes, switched in the toolbar. **Diff** is the whole diff with the
-comments on their lines. **Flow** is a short queue: a brief of the change, then each open finding,
-decision and interface change with only the lines it is about, then a screen that posts to the pull
-request. On each item the reader keeps a finding for the pull request or agrees with a decision
+comments on their lines. **Flow** is a short queue: a brief of the change, then each decision,
+interface change and open finding with only the lines it is about, then a screen that posts to the
+pull request. On each item the reader keeps a finding for the pull request or agrees with a decision
 (`k`), marks a finding not a problem (`x`, which dismisses it), asks the agent or questions the
 author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept in
 the browser. On a decision or an interface change, **Ask the agent** (no key) asks the agent about
 the step's lines; the step stays shown and undecided, and lists that conversation under its code.
-The reader can reorder the findings, decisions and interface changes by dragging a section's
+The reader can reorder the decisions, interface changes and findings by dragging a section's
 heading in the left rail by its handle, or with the arrow keys on the handle; the queue follows that
 order in every review.
 

@@ -3,7 +3,7 @@ import { FieldError, member, optBool, optMember, parseWith, record, type ParseRe
 export const THEMES = ['light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
 
-/** The flow's three sections, in their default order. */
+/** The flow's three sections. The UI sets their default order; this list only names them. */
 export const FLOW_SECTIONS = ['finding', 'decision', 'interface'] as const;
 export type FlowSection = (typeof FLOW_SECTIONS)[number];
 

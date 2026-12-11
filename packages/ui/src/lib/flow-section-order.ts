@@ -1,8 +1,10 @@
-import { FLOW_SECTIONS } from '@diffity/api';
 import type { FlowItemKind } from './flow-items';
 
-/** The order of the flow's sections until the reader chooses another. */
-export const DEFAULT_SECTION_ORDER: readonly FlowItemKind[] = FLOW_SECTIONS;
+/**
+ * The order of the flow's sections until the reader chooses another: what the change does, and the
+ * choices in it, come before what is wrong with it.
+ */
+export const DEFAULT_SECTION_ORDER: readonly FlowItemKind[] = ['decision', 'interface', 'finding'];
 
 /**
  * Moves `kind` to index `to` among the `shown` sections. A section that is not shown keeps its
