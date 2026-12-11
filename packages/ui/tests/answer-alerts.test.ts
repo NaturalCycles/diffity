@@ -4,6 +4,7 @@ import {
   alertLabel,
   answeredThreads,
   dropSeenAlerts,
+  isThreadOnScreen,
   overlaps,
   type AnswerAlert,
 } from '../src/lib/answer-alerts';
@@ -163,5 +164,32 @@ describe('tab badge text', () => {
 
   it('makes a data href without raw quotes', () => {
     expect(toHref('<svg a="b"/>')).toMatch(/^data:image\/svg\+xml,[^"]+$/);
+  });
+});
+
+describe('isThreadOnScreen', () => {
+  const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+
+  function mountThread(scroller: { top: number; bottom: number }, thread: { top: number; bottom: number }) {
+    document.body.innerHTML = '<div id="scroller" style="overflow-y: auto"><main><div data-thread-id="t1"></div></main></div>';
+    const scrollerElement = document.getElementById('scroller') as HTMLElement;
+    const threadElement = document.querySelector('[data-thread-id="t1"]') as HTMLElement;
+    scrollerElement.getBoundingClientRect = () => rect(scroller.top, scroller.bottom);
+    threadElement.getBoundingClientRect = () => rect(thread.top, thread.bottom);
+  }
+
+  it('is false for a thread that is not rendered', () => {
+    document.body.innerHTML = '';
+    expect(isThreadOnScreen('t1')).toBe(false);
+  });
+
+  it('is true for a thread that shows inside its scrolling container', () => {
+    mountThread({ top: 100, bottom: 700 }, { top: 300, bottom: 400 });
+    expect(isThreadOnScreen('t1')).toBe(true);
+  });
+
+  it('is false for a thread scrolled out of its container, although it is inside the window', () => {
+    mountThread({ top: 100, bottom: 700 }, { top: 20, bottom: 90 });
+    expect(isThreadOnScreen('t1')).toBe(false);
   });
 });

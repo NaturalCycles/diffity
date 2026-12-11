@@ -89,7 +89,8 @@ export function overlaps(rect: VerticalSpan, viewport: VerticalSpan): boolean {
 
 /**
  * A thread far from the reader is not rendered at all, which answers the question as well as a
- * measurement would.
+ * measurement would. A rendered one is on screen when it shows inside the window and inside every
+ * container that scrolls it, since such a container clips what is scrolled out of it.
  */
 export function isThreadOnScreen(threadId: string): boolean {
   const element = document.querySelector(`[data-thread-id="${threadId}"]`);
@@ -97,10 +98,18 @@ export function isThreadOnScreen(threadId: string): boolean {
     return false;
   }
 
-  const scroller = element.closest('main')?.getBoundingClientRect();
-  const viewport = {
-    top: Math.max(0, scroller?.top ?? 0),
-    bottom: Math.min(window.innerHeight, scroller?.bottom ?? window.innerHeight),
-  };
+  const viewport = { top: 0, bottom: window.innerHeight };
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (clipsVertically(parent)) {
+      const rect = parent.getBoundingClientRect();
+      viewport.top = Math.max(viewport.top, rect.top);
+      viewport.bottom = Math.min(viewport.bottom, rect.bottom);
+    }
+  }
   return overlaps(element.getBoundingClientRect(), viewport);
+}
+
+function clipsVertically(element: Element): boolean {
+  const { overflowY } = getComputedStyle(element);
+  return overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden' || overflowY === 'clip';
 }
