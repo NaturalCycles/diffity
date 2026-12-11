@@ -69,6 +69,13 @@ export function isOpenAgentFinding(thread: CommentThread): boolean {
     && thread.comments.find(comment => comment.kind === 'review')?.author.type === 'agent';
 }
 
+/** A finding an agent wrote on this session, whatever became of it; the ones brought in from GitHub do not count. */
+export function isOwnAgentFinding(thread: CommentThread): boolean {
+  return originOf(thread) !== 'github'
+    && findingBody(thread) !== null
+    && thread.comments.find(comment => comment.kind === 'review')?.author.type === 'agent';
+}
+
 /** The open findings an agent wrote on this session, leaving out the ones brought in from GitHub. */
 export function countOwnAgentFindings(threads: CommentThread[]): number {
   return threads.filter(thread => isOpenAgentFinding(thread) && thread.githubCommentId == null).length;

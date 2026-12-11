@@ -20,6 +20,8 @@ interface BriefProps {
   onPr: number;
   /** The head the findings were carried from, while the agent has not updated them for this head yet. */
   carriedFrom: string | null;
+  /** No agent has reviewed the change and the session holds nothing to decide, so the counts would read as a result. */
+  unreviewed: boolean;
   /** The order the reader chose for the three parts, which the entry cards follow. */
   sectionOrder: readonly FlowItemKind[];
   groups: GroupSummary[];
@@ -33,9 +35,11 @@ interface BriefProps {
 
 export function Brief(props: BriefProps) {
   const {
-    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, sectionOrder, groups, filesByPath, theme,
+    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, unreviewed, sectionOrder, groups, filesByPath, theme,
     onStart, onOpenFile, onReviewFinding, onOpenOnPr,
   } = props;
+  // Without an agent's review the counts would read as its result, unless the reader has items of their own.
+  const showCounts = !unreviewed || findings + decisions + interfaces > 0;
   const rankOf = (severity: string | null) => (severity === null ? severities.length : severities.indexOf(severity));
 
   return (
@@ -52,57 +56,63 @@ export function Brief(props: BriefProps) {
             Findings carried from <code className="font-mono">{carriedFrom.slice(0, 7)}</code>. They are not checked against the new commits yet.
           </p>
         )}
+        {unreviewed && (
+          <p className="text-base text-text" data-testid="not-reviewed">No agent has reviewed this change yet.</p>
+        )}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
-        <div className="flex flex-wrap gap-3">
-          {sectionOrder.map((kind, index) => {
-            if (kind === 'finding') {
+      {!showCounts && onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
+      {showCounts && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
+          <div className="flex flex-wrap gap-3">
+            {sectionOrder.map((kind, index) => {
+              if (kind === 'finding') {
+                return (
+                  <EntryCard
+                    key={kind}
+                    step={index + 1}
+                    title={plural(findings, 'finding')}
+                    text="Each with the code it is about. Keep it for the PR or dismiss it."
+                    onStart={findings > 0 ? () => onStart('finding') : undefined}
+                  >
+                    {severityCounts.some(entry => entry.severity !== null) && (
+                      <span className="flex flex-wrap gap-1.5">
+                        {severityCounts.map(entry => (
+                          <SeverityChip key={entry.severity ?? ''} severity={entry.severity} rank={rankOf(entry.severity)}>
+                            {entry.count} {entry.severity}
+                          </SeverityChip>
+                        ))}
+                      </span>
+                    )}
+                  </EntryCard>
+                );
+              }
+              if (kind === 'decision') {
+                return (
+                  <EntryCard
+                    key={kind}
+                    step={index + 1}
+                    title={plural(decisions, 'decision')}
+                    text="Choices in the control flow that change behaviour. Agree, or question the author."
+                    onStart={decisions > 0 ? () => onStart('decision') : undefined}
+                  />
+                );
+              }
               return (
                 <EntryCard
                   key={kind}
                   step={index + 1}
-                  title={plural(findings, 'finding')}
-                  text="Each with the code it is about. Keep it for the PR or dismiss it."
-                  onStart={findings > 0 ? () => onStart('finding') : undefined}
-                >
-                  {severityCounts.some(entry => entry.severity !== null) && (
-                    <span className="flex flex-wrap gap-1.5">
-                      {severityCounts.map(entry => (
-                        <SeverityChip key={entry.severity ?? ''} severity={entry.severity} rank={rankOf(entry.severity)}>
-                          {entry.count} {entry.severity}
-                        </SeverityChip>
-                      ))}
-                    </span>
-                  )}
-                </EntryCard>
-              );
-            }
-            if (kind === 'decision') {
-              return (
-                <EntryCard
-                  key={kind}
-                  step={index + 1}
-                  title={plural(decisions, 'decision')}
-                  text="Choices in the control flow that change behaviour. Agree, or question the author."
-                  onStart={decisions > 0 ? () => onStart('decision') : undefined}
+                  title={plural(interfaces, 'interface change')}
+                  text="Exported signatures, API routes and shared types, shown before and after."
+                  onStart={interfaces > 0 ? () => onStart('interface') : undefined}
                 />
               );
-            }
-            return (
-              <EntryCard
-                key={kind}
-                step={index + 1}
-                title={plural(interfaces, 'interface change')}
-                text="Exported signatures, API routes and shared types, shown before and after."
-                onStart={interfaces > 0 ? () => onStart('interface') : undefined}
-              />
-            );
-          })}
-        </div>
-        {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
-      </section>
+            })}
+          </div>
+          {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
@@ -117,6 +127,7 @@ export function Brief(props: BriefProps) {
               filesByPath={filesByPath}
               theme={theme}
               rankOf={rankOf}
+              unreviewed={unreviewed}
               onOpenFile={onOpenFile}
               onReviewFinding={onReviewFinding}
             />

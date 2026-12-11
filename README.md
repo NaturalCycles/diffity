@@ -71,8 +71,8 @@ button that says what it does, such as "Approve with 2 comments". The posted com
 the list, and the screen stays open. In the diff, the toolbar's GitHub dialog posts the same way.
 
 The page opens in the mode named by `?mode=flow` or `?mode=diff`, else in the reader's last choice
-on that session, else in the flow when an agent's review is under way or the session has an open
-finding by an agent or a finished walkthrough, else in the diff. The mode and the flow's screen
+on that session, else in the flow, also when no agent has reviewed the session yet. Before an
+agent's review, the brief says so and lists the changed files. The mode and the flow's screen
 (`?at=` an item, or `post`) are in the URL, so the browser's Back returns to the screen the reader
 left. While the agent's review is queued or under way the flow shows a waiting screen, and the
 brief once the review is done. The browser tab shows the pull request's title and

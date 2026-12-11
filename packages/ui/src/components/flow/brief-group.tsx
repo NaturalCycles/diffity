@@ -16,6 +16,8 @@ interface BriefGroupProps {
   filesByPath: Map<string, DiffFile>;
   theme: 'light' | 'dark';
   rankOf: (severity: string | null) => number;
+  /** No agent has reviewed the change yet, so a group without findings is not reported as clean. */
+  unreviewed: boolean;
   onOpenFile: (path: string) => void;
   onReviewFinding: (key: string) => void;
 }
@@ -27,7 +29,7 @@ const PREVIEW_FILES = 3;
  * files, each with its findings, and a small file's change shows in place.
  */
 export function BriefGroup(props: BriefGroupProps) {
-  const { group, filesByPath, theme, rankOf, onOpenFile, onReviewFinding } = props;
+  const { group, filesByPath, theme, rankOf, unreviewed, onOpenFile, onReviewFinding } = props;
   const [expanded, setExpanded] = useState(group.hasFinding);
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? group.files : group.files.slice(0, PREVIEW_FILES);
@@ -52,7 +54,7 @@ export function BriefGroup(props: BriefGroupProps) {
             />
           ))
         ) : (
-          <span className="text-xs text-added">No findings</span>
+          !unreviewed && <span className="text-xs text-added">No findings</span>
         )}
         <span className="text-xs text-text-secondary">
           {plural(group.lines, 'line')} · {plural(group.files.length, 'file')}
