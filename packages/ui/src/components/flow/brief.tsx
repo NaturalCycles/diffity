@@ -38,6 +38,8 @@ export function Brief(props: BriefProps) {
     title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, unreviewed, sectionOrder, groups, filesByPath, theme,
     onStart, onOpenFile, onReviewFinding, onOpenOnPr,
   } = props;
+  // Without an agent's review the counts would read as its result, unless the reader has items of their own.
+  const showCounts = !unreviewed || findings + decisions + interfaces > 0;
   const rankOf = (severity: string | null) => (severity === null ? severities.length : severities.indexOf(severity));
 
   return (
@@ -59,8 +61,8 @@ export function Brief(props: BriefProps) {
         )}
       </section>
 
-      {unreviewed && onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
-      {!unreviewed && (
+      {!showCounts && onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
+      {showCounts && (
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
           <div className="flex flex-wrap gap-3">

@@ -795,6 +795,25 @@ describe('the brief before an agent has reviewed the change', () => {
     expect(screen.getByText('1 finding')).toBeTruthy();
   });
 
+  it('keeps saying so next to the count of the reader\'s own comment', () => {
+    const own = makeThread({
+      id: 'own', sessionId: 's1', filePath: 'src/view.ts', startLine: 2, endLine: 2,
+      comments: [makeComment({ id: 'c-own', body: 'Why this?', author: { name: 'Me', type: 'user' } })],
+    });
+    mount({ threads: [own], infoExtra: { review: none } });
+
+    expect(screen.getByTestId('not-reviewed')).toBeTruthy();
+    expect(screen.getByText('1 finding')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Groups' })).queryByText('No findings')).toBeNull();
+  });
+
+  it('counts a dismissed finding of an agent as a review', () => {
+    mount({ threads: [{ ...finding('one', 'src/view.ts', 2, 'P2: Check this.'), status: 'dismissed' }], infoExtra: { review: none } });
+
+    expect(screen.queryByTestId('not-reviewed')).toBeNull();
+    expect(screen.getByText('0 findings')).toBeTruthy();
+  });
+
   it('shows the counts for a review carried from an older head', () => {
     const update = { previousHead: 'a'.repeat(40), commits: [], moreCommits: 0, rewritten: false, stepsRemoved: 0 };
     mount({ threads: [], infoExtra: { review: { ...none, update: { previousHead: update.previousHead } }, update } });
