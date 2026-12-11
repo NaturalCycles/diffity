@@ -8,6 +8,12 @@ import {
   type AnswerAlert,
 } from '../lib/answer-alerts';
 
+/**
+ * How often a waiting alert is checked against the screen. The reader can reach the answer without
+ * scrolling, by opening another screen of the flow or a collapsed file, and no event tells of that.
+ */
+const SEEN_CHECK_MS = 1000;
+
 function tabHidden(): boolean {
   return document.visibilityState === 'hidden';
 }
@@ -58,7 +64,9 @@ export function useAnswerAlerts(
 
     document.addEventListener('scroll', schedule, { capture: true, passive: true });
     document.addEventListener('visibilitychange', schedule);
+    const timer = setInterval(schedule, SEEN_CHECK_MS);
     return () => {
+      clearInterval(timer);
       document.removeEventListener('scroll', schedule, { capture: true });
       document.removeEventListener('visibilitychange', schedule);
       if (frame) {

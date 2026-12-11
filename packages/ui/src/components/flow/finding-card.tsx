@@ -85,7 +85,7 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       {rest.length > 0 && (
-        <section className="flex flex-col gap-1 rounded-lg bg-bg-secondary" aria-label="Replies">
+        <section className="flex flex-col gap-1 rounded-lg bg-bg-secondary" aria-label="Replies" data-thread-id={thread.id}>
           {rest.map(comment => (
             <CommentBubble
               key={comment.id}

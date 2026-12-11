@@ -55,6 +55,20 @@ describe('useAnswerAlerts', () => {
     expect(result.current.alerts).toEqual([]);
   });
 
+  it('drops an alert once its thread is on screen, although the reader got there without scrolling', async () => {
+    const onScreen = { value: false };
+    const { result, rerender } = setup(onScreen);
+    visibility = 'hidden';
+    rerender({ threads: answered });
+    visibility = 'visible';
+    expect(result.current.unseenWhileHidden).toBe(1);
+
+    onScreen.value = true;
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 1100)));
+    await nextFrame();
+    expect(result.current.alerts).toEqual([]);
+  });
+
   it('marks the tab for an answer that lands while it is hidden, even on a thread in view', () => {
     const { result, rerender } = setup({ value: true });
     visibility = 'hidden';

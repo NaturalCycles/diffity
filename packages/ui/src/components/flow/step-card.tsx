@@ -69,7 +69,7 @@ export function StepCard(props: StepCardProps) {
       {conversation.length > 0 && (
         <section className="flex flex-col gap-3" aria-label="Conversation with the agent">
           {conversation.map(thread => (
-            <div key={thread.id} className="flex flex-col gap-1 rounded-lg bg-bg-secondary">
+            <div key={thread.id} className="flex flex-col gap-1 rounded-lg bg-bg-secondary" data-thread-id={thread.id}>
               {thread.comments.map(comment => <CommentBubble key={comment.id} comment={comment} />)}
             </div>
           ))}
