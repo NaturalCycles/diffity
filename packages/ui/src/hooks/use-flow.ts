@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { CommentThread, ReviewRun, ReviewState, Tour } from '@diffity/api';
+import type { ReviewRun } from '@diffity/api';
 import { firstItemKey, nextItemKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
 import { loadDecidedOrEarlier, onPrReadKey, saveDecided } from '../lib/flow-progress';
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
@@ -17,24 +17,21 @@ const REVEAL_ATTEMPTS = 60;
 
 /**
  * Which of the two modes the review page shows. The URL's `mode` holds it, so Back returns to the
- * mode the reader left; a URL without one is settled once, when the threads and the walkthroughs
- * are in, and is null until then. `reveal` puts the diff at a target and answers false while the
+ * mode the reader left; a URL without one is settled once, when the page is `ready`,
+ * and is null until then. `reveal` puts the diff at a target and answers false while the
  * diff is not mounted yet, so `openInDiff` keeps asking for a while.
  */
 export function useReviewMode(input: {
   sessionId: string | null;
   ready: boolean;
-  threads: CommentThread[];
-  tours: Tour[] | undefined;
-  reviewState?: ReviewState;
   reveal: (target: DiffTarget) => boolean;
 }) {
-  const { sessionId, ready, threads, tours, reviewState, reveal } = input;
+  const { sessionId, ready, reveal } = input;
   const [searchParams, setSearchParams] = useSearchParams();
   const fromUrl = searchParams.get('mode');
   const [settled, setSettled] = useState<ReviewMode | null>(null);
   if (settled === null && ready) {
-    setSettled(resolveMode(fromUrl, sessionId ? readStoredMode(sessionId) : null, threads, tours, reviewState));
+    setSettled(resolveMode(fromUrl, sessionId ? readStoredMode(sessionId) : null, sessionId !== null));
   }
   const mode = isReviewMode(fromUrl) ? fromUrl : settled;
 

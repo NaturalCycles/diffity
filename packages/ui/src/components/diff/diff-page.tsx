@@ -441,8 +441,10 @@ export function DiffPage() {
     return true;
   }, [showFile]);
 
+  // The mode does not depend on the threads or the walkthroughs. The page waits for them so that the
+  // flow does not show a brief without them first.
   const review = useReviewMode({
-    sessionId, threads, tours, reviewState: info?.review?.state, reveal: revealInDiff, ready: !reviewsEnabled || (threadsFetched && toursFetched),
+    sessionId, reveal: revealInDiff, ready: !reviewsEnabled || (threadsFetched && toursFetched),
   });
   const waitingFor = useReviewWaiting({ mode: review.mode, review: info?.review, arrival });
   const refreshThreads = useCallback(() => queryClient.invalidateQueries({ queryKey: ['threads'] }), [queryClient]);

@@ -1,7 +1,3 @@
-import type { CommentThread, ReviewState, Tour } from '@diffity/api';
-import { isReviewPending } from '../hooks/use-review-arrival';
-import { isOpenAgentFinding } from './findings';
-
 export const REVIEW_MODES = ['flow', 'diff'] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];
 
@@ -10,26 +6,17 @@ export function isReviewMode(value: unknown): value is ReviewMode {
 }
 
 /**
- * The URL's `mode` wins, then the reader's last choice on this session, then `flow` while an agent
- * is on its review or when there is something to walk through: an open finding by an agent, or a
- * finished walkthrough.
+ * The URL's `mode` wins, then the reader's last choice on this session, then `flow`: a session
+ * opens on its brief, also before an agent has reviewed it. A page without a session has no flow.
  */
-export function resolveMode(
-  fromUrl: string | null,
-  stored: string | null,
-  threads: CommentThread[],
-  tours: Tour[] | undefined,
-  reviewState: ReviewState | undefined,
-): ReviewMode {
+export function resolveMode(fromUrl: string | null, stored: string | null, hasSession: boolean): ReviewMode {
   if (isReviewMode(fromUrl)) {
     return fromUrl;
   }
   if (isReviewMode(stored)) {
     return stored;
   }
-  return isReviewPending(reviewState) || threads.some(isOpenAgentFinding) || !!tours?.some(tour => tour.status === 'ready')
-    ? 'flow'
-    : 'diff';
+  return hasSession ? 'flow' : 'diff';
 }
 
 function storageKey(sessionId: string): string {

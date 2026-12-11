@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { CommentThread, ReviewState, Tour, TourStep } from '@diffity/api';
+import type { Tour, TourStep } from '@diffity/api';
 import { buildFindings } from '../src/lib/findings';
 import {
   buildFlowItems,
@@ -108,29 +108,14 @@ describe('moving through the queue', () => {
 });
 
 describe('resolveMode', () => {
-  const agentFinding = makeThread({ comments: [makeComment({ body: 'P1: x' })] });
-  const ownNote = makeThread({ comments: [makeComment({ body: 'mine', author: { name: 'You', type: 'user' } })] });
-  const general = makeThread({ filePath: '__general__', comments: [makeComment({ body: 'No issues found.' })] });
-
   it.each([
-    ['the URL', 'diff', 'flow', [agentFinding], undefined, undefined, 'diff'],
-    ['the URL over nothing', 'flow', null, [], undefined, undefined, 'flow'],
-    ['the URL over a review under way', 'diff', null, [], undefined, 'reviewing', 'diff'],
-    ['the stored choice', null, 'diff', [agentFinding], undefined, undefined, 'diff'],
-    ['the stored choice over a review under way', null, 'diff', [], undefined, 'queued', 'diff'],
-    ['the stored choice over a bad URL value', 'weird', 'flow', [], undefined, undefined, 'flow'],
-    ['an open agent finding', null, null, [agentFinding], undefined, undefined, 'flow'],
-    ['a ready walkthrough', null, null, [], [tour([])], undefined, 'flow'],
-    ['a walkthrough still being built', null, null, [], [tour([], 'building')], undefined, 'diff'],
-    ['only the reader’s own notes', null, null, [ownNote], undefined, undefined, 'diff'],
-    ['only a general comment', null, null, [general], undefined, undefined, 'diff'],
-    ['a dismissed agent finding', null, null, [{ ...agentFinding, status: 'dismissed' as const }], undefined, undefined, 'diff'],
-    ['a queued review with nothing to walk through yet', null, null, [], undefined, 'queued', 'flow'],
-    ['a review the agent picked up', null, null, [], undefined, 'claimed', 'flow'],
-    ['a review under way', null, null, [ownNote], undefined, 'reviewing', 'flow'],
-    ['a review nobody picked up', null, null, [], undefined, 'stale', 'diff'],
-    ['a finished review with nothing to walk through', null, null, [], undefined, 'done', 'diff'],
-  ] satisfies [string, string | null, string | null, CommentThread[], Tour[] | undefined, ReviewState | undefined, string][])('follows %s', (_case, fromUrl, stored, threads, tours, reviewState, expected) => {
-    expect(resolveMode(fromUrl, stored, threads, tours, reviewState)).toBe(expected);
+    ['the URL', 'diff', 'flow', true, 'diff'],
+    ['the URL over nothing', 'flow', null, true, 'flow'],
+    ['the stored choice', null, 'diff', true, 'diff'],
+    ['the stored choice over a bad URL value', 'weird', 'diff', true, 'diff'],
+    ['the flow for a session with no choice made, reviewed or not', null, null, true, 'flow'],
+    ['the diff for a page without a session', null, null, false, 'diff'],
+  ] satisfies [string, string | null, string | null, boolean, string][])('follows %s', (_case, fromUrl, stored, hasSession, expected) => {
+    expect(resolveMode(fromUrl, stored, hasSession)).toBe(expected);
   });
 });

@@ -173,6 +173,38 @@ describe('the diff page, mounted whole', () => {
   });
 });
 
+describe('a session no agent has reviewed', () => {
+  it('opens in the flow on its brief, which says so, with the diff one click away', async () => {
+    const none: ReviewRun = { state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '' };
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/info') {
+        return Promise.resolve(Response.json({ ...info, review: none }));
+      }
+      if (pathname === '/api/threads') {
+        return Promise.resolve(Response.json([]));
+      }
+      return stubbedFetch(input);
+    });
+    try {
+      mountDiffPage('/diff');
+
+      await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
+      expect(screen.getByTestId('not-reviewed').textContent).toBe('No agent has reviewed this change yet.');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Diff' }));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('review-flow')).toBeNull();
+        expect(document.body.textContent).toContain('hello, reviewer');
+      }, { timeout: 4000 });
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
 describe('the browser tab title', () => {
   it('names the session and follows the review from running to done to posted', async () => {
     const review: ReviewRun = { state: 'reviewing', queuedAt: null, startedAt: null, doneAt: null, note: '' };

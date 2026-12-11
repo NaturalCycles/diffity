@@ -769,6 +769,49 @@ describe('the brief', () => {
   });
 });
 
+describe('the brief before an agent has reviewed the change', () => {
+  const none = { state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '' } as const;
+
+  it('says so, shows no counts, and does not call a group clean', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [], infoExtra: { review: none } });
+
+    expect(screen.getByTestId('not-reviewed').textContent).toBe('No agent has reviewed this change yet.');
+    expect(screen.queryByText('Look at these first')).toBeNull();
+    expect(screen.queryByText('0 findings')).toBeNull();
+    expect(screen.queryByText('0 decisions')).toBeNull();
+    expect(screen.queryByText('0 interface changes')).toBeNull();
+    const groups = within(screen.getByRole('list', { name: 'Groups' }));
+    expect(groups.queryByText('No findings')).toBeNull();
+
+    await user.click(groups.getByRole('button', { name: /^src/ }));
+    expect(groups.getByRole('button', { name: 'src/core.ts' })).toBeTruthy();
+  });
+
+  it('shows the counts once an agent has left a finding', () => {
+    mount({ threads: [finding('one', 'src/view.ts', 2, 'P2: Check this.')], infoExtra: { review: none } });
+
+    expect(screen.queryByTestId('not-reviewed')).toBeNull();
+    expect(screen.getByText('1 finding')).toBeTruthy();
+  });
+
+  it('shows the counts for a review carried from an older head', () => {
+    const update = { previousHead: 'a'.repeat(40), commits: [], moreCommits: 0, rewritten: false, stepsRemoved: 0 };
+    mount({ threads: [], infoExtra: { review: { ...none, update: { previousHead: update.previousHead } }, update } });
+
+    expect(screen.queryByTestId('not-reviewed')).toBeNull();
+    expect(screen.getByText('0 findings')).toBeTruthy();
+  });
+
+  it('shows the counts of a finished review that found nothing', () => {
+    mount({ threads: [], infoExtra: { review: { ...none, state: 'done' } } });
+
+    expect(screen.queryByTestId('not-reviewed')).toBeNull();
+    expect(screen.getByText('0 findings')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Groups' })).getAllByText('No findings').length).toBeGreaterThan(0);
+  });
+});
+
 function cells(row: Element): string[] {
   return [...row.querySelectorAll('td')].map(cell => cell.textContent?.trim() ?? '').filter(Boolean);
 }

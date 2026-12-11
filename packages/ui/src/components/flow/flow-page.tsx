@@ -9,7 +9,7 @@ import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow'
 import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import type { FlowReview } from '../../hooks/use-flow-review';
-import { buildFindings, countBySeverity } from '../../lib/findings';
+import { buildFindings, countBySeverity, isOpenAgentFinding } from '../../lib/findings';
 import {
   asidesAt,
   buildFlowItems,
@@ -105,6 +105,7 @@ export function FlowPage(props: FlowPageProps) {
     [update, info.headSha],
   );
   const carriedFrom = info.review?.state === 'none' ? info.update?.previousHead ?? null : null;
+  const unreviewed = info.review?.state === 'none' && !info.update && items.length === 0 && !threads.some(isOpenAgentFinding);
   const groups = useMemo(
     () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
@@ -292,6 +293,7 @@ export function FlowPage(props: FlowPageProps) {
               interfaces={items.filter(item => item.kind === 'interface').length}
               onPr={onPr.length}
               carriedFrom={carriedFrom}
+              unreviewed={unreviewed}
               sectionOrder={sectionOrder}
               groups={groups}
               filesByPath={filesByPath}
