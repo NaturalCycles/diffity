@@ -200,7 +200,8 @@ export function useFlow(
       setSearchParams(prev => withParam(prev, AT_PARAM, CHANGES_SCREEN), { replace: true });
     }
   }, [changesUnseen, at, setSearchParams]);
-  const lastShown = useRef<{ key: string; index: number } | null>(null);
+  /** The item last shown, with the keys of the items that came after it then. */
+  const lastShown = useRef<{ key: string; after: string[] } | null>(null);
 
   const current = useMemo((): FlowItem | null => {
     if (screen.kind !== 'item') {
@@ -211,14 +212,24 @@ export function useFlow(
       return found;
     }
     const left = lastShown.current;
-    // The item after the one that left; when that was the last one, nothing, so the reader goes on to posting
-    // and not back to an item they have read.
-    return left?.key === screen.key ? items[left.index] ?? null : null;
+    if (left?.key !== screen.key) {
+      return null;
+    }
+    // The first item after the one that left that is still in the queue; when none is, nothing, so the reader goes
+    // on to posting and not back to an item they have read.
+    const byKey = new Map(items.map(item => [item.key, item]));
+    for (const key of left.after) {
+      const successor = byKey.get(key);
+      if (successor) {
+        return successor;
+      }
+    }
+    return null;
   }, [screen, items]);
 
   useEffect(() => {
     if (current && screen.kind === 'item' && current.key === screen.key) {
-      lastShown.current = { key: current.key, index: items.indexOf(current) };
+      lastShown.current = { key: current.key, after: items.slice(items.indexOf(current) + 1).map(item => item.key) };
     }
   }, [current, screen, items]);
 
