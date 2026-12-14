@@ -173,7 +173,7 @@ export type ChangesScreen = { seenKey: string } | null;
  * The reader's place in the review flow, held in the URL's `at` (absent on the brief) so Back
  * steps through the screens, and what they have decided, which is kept in this browser per
  * session. An item that leaves the queue while it is shown, such as a finding resolved elsewhere,
- * gives way to the item that took its place; an `at` naming an item that is not in the queue
+ * gives way to the item that took its place, or to posting when it was the last one; an `at` naming an item that is not in the queue
  * shows the brief, or the threads already on the pull request when it names one of those.
  * `onPr.keys` are the item keys those threads would have, and `onPr.readKey` is kept among the
  * decided keys once their screen is shown (see `onPrReadKey`). From their screen, `next` goes to
@@ -200,7 +200,8 @@ export function useFlow(
       setSearchParams(prev => withParam(prev, AT_PARAM, CHANGES_SCREEN), { replace: true });
     }
   }, [changesUnseen, at, setSearchParams]);
-  const lastShown = useRef<{ key: string; index: number } | null>(null);
+  /** The item last shown, with the keys of the items that came after it then. */
+  const lastShown = useRef<{ key: string; after: string[] } | null>(null);
 
   const current = useMemo((): FlowItem | null => {
     if (screen.kind !== 'item') {
@@ -211,12 +212,24 @@ export function useFlow(
       return found;
     }
     const left = lastShown.current;
-    return left?.key === screen.key ? items[Math.min(left.index, items.length - 1)] ?? null : null;
+    if (left?.key !== screen.key) {
+      return null;
+    }
+    // The first item after the one that left that is still in the queue; when none is, nothing, so the reader goes
+    // on to posting and not back to an item they have read.
+    const byKey = new Map(items.map(item => [item.key, item]));
+    for (const key of left.after) {
+      const successor = byKey.get(key);
+      if (successor) {
+        return successor;
+      }
+    }
+    return null;
   }, [screen, items]);
 
   useEffect(() => {
     if (current && screen.kind === 'item' && current.key === screen.key) {
-      lastShown.current = { key: current.key, index: items.indexOf(current) };
+      lastShown.current = { key: current.key, after: items.slice(items.indexOf(current) + 1).map(item => item.key) };
     }
   }, [current, screen, items]);
 
