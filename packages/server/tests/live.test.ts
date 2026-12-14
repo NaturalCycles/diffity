@@ -649,11 +649,18 @@ describe('the attendant over HTTP', () => {
 
     expect((await poll((await userToken(bob)).token)).status).toBe(204);
     expect((await info(first.session)).review?.state).toBe('queued');
+    expect((await tool<{ next: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 })).next).toContain('queued for another agent');
     await server.db.query("UPDATE live_requests SET created_at = $1 WHERE session_id = $2 AND kind = 'review'", [
       new Date(Date.now() - REVIEW_STALE_MS - 1000).toISOString(),
       first.session,
     ]);
     expect((await info(first.session)).review?.state).toBe('stale');
+    const unclaimed = (await tool<{ next: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 })).next;
+    // An earlier test finished a review of this session, so it is not called empty.
+    expect(unclaimed).toContain('holds a finished review');
+    expect(unclaimed).toContain('no agent picked it up');
+    expect(unclaimed).toContain('call review_start before anything else');
+    expect(unclaimed).not.toContain('empty');
 
     const res = await poll((await userToken()).token);
     expect(await res.json()).toMatchObject({ kind: 'review', session: first.session });

@@ -15,7 +15,7 @@ import { GROUP_EXAMPLE_LINE_LIMIT, GROUP_NOTE_LIMIT, ServiceError, describeSessi
 import { clampToFile, readAnchor, splitLines } from './anchor.js';
 import { MAX_WAIT_SECONDS, awaitCommand, type Live } from './live.js';
 import type { AutomationTokens } from './automation.js';
-import { attendantMethod, reviewPromptMethod, reviewUpdateSteps } from './method.js';
+import { attendantMethod, methodCall, reviewPromptMethod, reviewUpdateSteps, serverInstructions } from './method.js';
 
 export interface McpContext {
   service: ReviewService;
@@ -125,7 +125,10 @@ export function createMcpServer(ctx: McpContext): McpServer {
   const { service, userId } = ctx;
   const reviews = service.reviews;
   const agent: CommentAuthor = { name: ctx.agentName, type: 'agent' };
-  const server = new McpServer({ name: 'diffity', version: ctx.version });
+  const server = new McpServer(
+    { name: 'diffity', version: ctx.version },
+    { instructions: serverInstructions(ctx.sessionScope !== undefined) },
+  );
 
   const session = async (id: string): Promise<ReviewSessionRecord> => {
     const record = await service.requireSession(userId, id);
@@ -191,7 +194,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
           + '`base` and `head` (full commit shas); or `base` and `patch` (a unified diff applied to base, for work that is not pushed). '
           + 'Returns the session id, the URL the user opens to read the review, and the changed files. '
           + 'With `review: true` the session is queued for the agent waiting on the user\'s queue (live_token {}) to review. '
-          + 'The `review` prompt of this server holds the method for reviewing through these tools.',
+          + 'The session is empty until an agent reviews it; review_method {} returns how to review it.',
         inputSchema: {
           repo: z.string().describe('"owner/name" on GitHub'),
           pr: z.number().int().positive().optional(),
@@ -209,6 +212,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
           ...(review ? { review: queued ? 'queued' : 'already queued' } : {}),
           created: created.created,
           carriedThreads: created.carried,
+          next: createSessionNext(review === true, created.session),
           files: created.files.map(file => ({
             status: file.status,
             path: file.newPath,
@@ -216,6 +220,19 @@ export function createMcpServer(ctx: McpContext): McpServer {
           })),
         });
       }),
+    );
+
+    server.registerTool(
+      'review_method',
+      {
+        description:
+          'The method for reviewing a session through these tools: the findings, the walkthrough with its decisions and '
+          + 'interface changes, the file groups, and the hand-over. Call it before the first review in a conversation and '
+          + 'follow it. The `review` prompt holds the same text.',
+        inputSchema: {},
+        annotations: { readOnlyHint: true },
+      },
+      guarded(async () => text(reviewPromptMethod())),
     );
 
     server.registerTool(
@@ -381,7 +398,11 @@ export function createMcpServer(ctx: McpContext): McpServer {
       await ctx.live.extendClaims(userId, record.id);
       const update = await service.agentUpdate(record);
       if (!update) {
-        return text('Review marked as in progress');
+        return text(
+          'Review marked as in progress. Before review_done, the review needs its findings (comment), a walkthrough '
+            + '(tour_start, tour_step with kind decision and interface, tour_done) and the file groups (set_groups). '
+            + `If you have not read the review method, ${methodCall(ctx.sessionScope !== undefined)} returns it.`,
+        );
       }
       return json({ review: 'Review marked as in progress', update, steps: reviewUpdateSteps() });
     }),
@@ -846,7 +867,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
         'Wait for work from the reader. Returns a shell command to run in the background: it exits when something arrives, '
         + 'printing it as JSON. With `session` it waits for questions on that session; without, for everything of yours: '
         + 'questions on any session (`kind: "ask"`) and sessions handed over for review (`kind: "review"`). '
-        + 'Answer a question with `reply`, review a session with the review prompt\'s method, then run the command again. '
+        + `Answer a question with \`reply\`, review a session with the method ${methodCall(ctx.sessionScope !== undefined)} returns, then run the command again. `
         + 'The token only waits and expires after 12 hours; the command exits non-zero once it is refused.',
       inputSchema: { session: sessionArg.optional() },
     },
@@ -910,4 +931,35 @@ export function createMcpServer(ctx: McpContext): McpServer {
   );
 
   return server;
+}
+
+/** What the caller of `create_session` does next; the call may have returned a session that was there already. */
+function createSessionNext(queued: boolean, record: ReviewSessionRecord): string {
+  if (queued) {
+    return 'The session is queued for review by the agent that waits on your queue (live_token {}). '
+      + 'That agent reviews it; do not review it yourself as well.';
+  }
+  const { state } = record.review;
+  if (state === 'done') {
+    return 'The session already holds a finished review. Give the user the URL; review it again only when the user asks for that.';
+  }
+  if (state !== 'none' && state !== 'stale') {
+    return `A review of this session is ${state === 'reviewing' ? 'under way' : 'queued for another agent'}. `
+      + 'Do not start a second one unless the user asks for that.';
+  }
+  if (record.review.doneAt !== null) {
+    return 'The session holds a finished review. Another review of it was queued, but no agent picked it up. '
+      + 'Review it again only when the user asks for that, and call review_start before anything else.';
+  }
+  // A request no agent picked up in time is open to this caller. The queue stops handing it out once review_start is called.
+  const unclaimed = state === 'stale'
+    ? 'The session was queued for review, but no agent picked it up. If you review it, call review_start before anything else, '
+      + 'so that the queue does not hand it to another agent as well. '
+    : '';
+  if (record.updateFromSha !== null) {
+    return unclaimed + 'The session holds a review carried from an older head, not yet updated for this head. Unless the user asked only '
+      + 'for the session, call review_method {} and then review_start, which returns the steps for updating it.';
+  }
+  return unclaimed + 'The session is empty: the page tells the reader that no agent has reviewed it yet. '
+    + 'Unless the user asked only for the session, call review_method {} and follow it from review_start to review_done.';
 }
