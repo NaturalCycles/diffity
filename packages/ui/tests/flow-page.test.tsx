@@ -883,6 +883,15 @@ describe('the place in the flow', () => {
     await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('post'));
   });
 
+  it('goes on to posting, not back to the item before, when the last of several items left the queue', async () => {
+    const router = mountChanging(threads, '/diff?mode=flow&at=finding%3Aminor');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+
+    act(() => setShownThreads([threads[1]]));
+    expect(current()).toBe('Post');
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('post'));
+  });
+
   it('opens the post screen from the URL', () => {
     mount({ threads }, '/diff?mode=flow&at=post');
     expect(current()).toBe('Post');
