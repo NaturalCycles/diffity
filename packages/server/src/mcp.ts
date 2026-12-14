@@ -867,7 +867,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
         'Wait for work from the reader. Returns a shell command to run in the background: it exits when something arrives, '
         + 'printing it as JSON. With `session` it waits for questions on that session; without, for everything of yours: '
         + 'questions on any session (`kind: "ask"`) and sessions handed over for review (`kind: "review"`). '
-        + 'Answer a question with `reply`, review a session with the method review_method {} returns, then run the command again. '
+        + `Answer a question with \`reply\`, review a session with the method ${methodCall(ctx.sessionScope !== undefined)} returns, then run the command again. `
         + 'The token only waits and expires after 12 hours; the command exits non-zero once it is refused.',
       inputSchema: { session: sessionArg.optional() },
     },
@@ -943,14 +943,16 @@ function createSessionNext(queued: boolean, record: ReviewSessionRecord): string
   if (state === 'done') {
     return 'The session already holds a finished review. Give the user the URL; review it again only when the user asks for that.';
   }
-  if (state !== 'none') {
+  if (state !== 'none' && state !== 'stale') {
     return `A review of this session is ${state === 'reviewing' ? 'under way' : 'queued for another agent'}. `
       + 'Do not start a second one unless the user asks for that.';
   }
+  // A request no agent picked up in time is open to this caller.
+  const unclaimed = state === 'stale' ? 'The session was queued for review, but no agent picked it up. ' : '';
   if (record.updateFromSha !== null) {
-    return 'The session holds a review carried from an older head, not yet updated for this head. Unless the user asked only '
+    return unclaimed + 'The session holds a review carried from an older head, not yet updated for this head. Unless the user asked only '
       + 'for the session, call review_method {} and then review_start, which returns the steps for updating it.';
   }
-  return 'The session is empty: the page tells the reader that no agent has reviewed it yet. '
+  return unclaimed + 'The session is empty: the page tells the reader that no agent has reviewed it yet. '
     + 'Unless the user asked only for the session, call review_method {} and follow it from review_start to review_done.';
 }

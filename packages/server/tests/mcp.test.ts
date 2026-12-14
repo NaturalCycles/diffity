@@ -515,6 +515,9 @@ describe('session tokens', () => {
       }
       expect(names).toEqual(expect.arrayContaining(['comment', 'list_comments', 'review_start', 'review_done', 'post_review', 'live_token']));
       expect(names).not.toContain('review_method');
+      const liveTokenDescription = (await attendant.listTools()).tools.find(tool => tool.name === 'live_token')?.description;
+      expect(liveTokenDescription).toContain('get_method { session }');
+      expect(liveTokenDescription).not.toContain('review_method');
       const instructions = attendant.getInstructions() ?? '';
       expect(instructions).toBe(serverInstructions(true));
       expect(instructions).toContain('`get_method { session }`');
