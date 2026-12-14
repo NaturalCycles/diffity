@@ -30,7 +30,9 @@ claude mcp add --transport http diffity https://diffity.prod.naturalcycles.net/m
 The first tool call opens the browser to sign in and allow the connection. Then:
 
 - **The `review` prompt** (arguments `repo`, `pr`) holds the review method, so nothing has to be
-  installed on the agent's side. In Claude Code it is `/mcp__diffity__review`.
+  installed on the agent's side. In Claude Code it is `/mcp__diffity__review`. The `review_method`
+  tool returns the same method, and the server instructions and the `create_session` result point to
+  it, because an agent does not read a prompt on its own and would otherwise stop at an empty session.
 - **Sessions.** `create_session` takes a pull request, two commits, or a base commit and a patch
   (for work that is not pushed). Its result carries the page's URL. A new session on a pull request
   that moved on carries the open findings over. A pull request session follows its head: the

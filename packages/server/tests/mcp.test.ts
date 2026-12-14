@@ -16,7 +16,7 @@ import {
   type Fixture,
   type TestServer,
 } from './helpers.js';
-import { reviewSteps, reviewUpdateSteps } from '../src/method.js';
+import { reviewPromptMethod, reviewSteps, reviewUpdateSteps, serverInstructions } from '../src/method.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -131,7 +131,8 @@ describe('a review through the tools', () => {
     expect(tools.map(tool => tool.name).sort()).toEqual([
       'amend', 'automation_token', 'automation_token_revoke', 'automation_tokens', 'comment', 'create_session', 'dismiss',
       'general_comment', 'get_diff', 'get_file', 'get_method', 'get_standards', 'list_comments', 'list_review_requests', 'list_sessions',
-      'list_tours', 'live_token', 'post_review', 'recheck', 'reply', 'resolve', 'review_done', 'review_start', 'set_groups', 'tour_delete',
+      'list_tours', 'live_token', 'post_review', 'recheck', 'reply', 'resolve', 'review_done', 'review_method', 'review_start', 'set_groups',
+      'tour_delete',
       'tour_done', 'tour_start', 'tour_step', 'tour_step_amend', 'tour_step_delete',
     ]);
   });
@@ -344,9 +345,54 @@ describe('the review prompt', () => {
     expect((prompt.messages[0].content as { text: string }).text).not.toContain('{{');
   });
 
-  it('is named in create_session\'s description', async () => {
+  it('is served by the review_method tool too', async () => {
+    const method = await ok<string>(alice, 'review_method', {});
+    expect(method).toBe(reviewPromptMethod());
+    expect(method).toContain('### Step 2');
+    expect(method).toContain('tour_step');
+    const tool = (await alice.listTools()).tools.find(t => t.name === 'review_method');
+    expect(tool?.annotations?.readOnlyHint).toBe(true);
+  });
+});
+
+describe('guidance toward a review', () => {
+  it('names review_method in the server instructions the client receives at initialize', () => {
+    const instructions = alice.getInstructions() ?? '';
+    expect(instructions).toBe(serverInstructions(false));
+    expect(instructions).toContain('`review_method {}`');
+    expect(instructions).toContain('`create_session` only opens a review session');
+    expect(instructions).toContain('`review_done` at the end, always');
+    expect(instructions).not.toContain('get_method');
+  });
+
+  it('names review_method in create_session\'s description', async () => {
     const { tools } = await alice.listTools();
-    expect(tools.find(tool => tool.name === 'create_session')?.description).toContain('`review` prompt');
+    expect(tools.find(tool => tool.name === 'create_session')?.description).toContain('review_method {}');
+  });
+
+  it('tells the caller of create_session to review the empty session with review_method', async () => {
+    const created = await ok<{ next: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    expect(created.next).toContain('The session is empty');
+    expect(created.next).toContain('review_method {}');
+    expect(created.next).toContain('from review_start to review_done');
+  });
+
+  it('tells the caller of create_session { review: true } that the session is queued, not to review it', async () => {
+    const created = await ok<{ next: string }>(
+      bob, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head2, review: true },
+    );
+    expect(created.next).toContain('queued');
+    expect(created.next).toContain('do not review it yourself');
+    expect(created.next).not.toContain('review_method');
+  });
+
+  it('names the method in review_start\'s plain result', async () => {
+    const { session } = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const started = await ok<string>(alice, 'review_start', { session });
+    expect(started).toMatch(/^Review marked as in progress\. /);
+    expect(started).toContain('set_groups');
+    expect(started).toContain('review_method {} returns it');
+    await ok(alice, 'review_done', { session });
   });
 });
 
@@ -455,8 +501,14 @@ describe('session tokens', () => {
         expect(names).not.toContain(removed);
       }
       expect(names).toEqual(expect.arrayContaining(['comment', 'list_comments', 'review_start', 'review_done', 'post_review', 'live_token']));
+      expect(names).not.toContain('review_method');
+      const instructions = attendant.getInstructions() ?? '';
+      expect(instructions).toBe(serverInstructions(true));
+      expect(instructions).toContain('`get_method { session }`');
+      expect(instructions).not.toContain('review_method');
+      expect(instructions).not.toContain('create_session');
 
-      await ok(attendant, 'review_start', { session: session.slice(0, 8) });
+      expect(await ok<string>(attendant, 'review_start', { session: session.slice(0, 8) })).toContain('get_method { session } returns it');
       const finding = await ok<{ thread: string }>(attendant, 'comment', { session, file: 'src.ts', line: 10, body: 'From the attendant' });
       const threads = await ok<{ id: string; comments: { author: { name: string; type: string } }[] }[]>(attendant, 'list_comments', { session });
       expect(threads.find(t => t.id === finding.thread)?.comments[0].author).toEqual({ name: 'Attendant', type: 'agent' });

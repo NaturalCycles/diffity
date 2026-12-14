@@ -15,6 +15,7 @@ The connector is usually added as `diffity`, so in Claude Code the tools are nam
 
 ```
 create_session  { repo: "owner/name", pr? , base?, head?, patch?, review? }  → { session, url, base, head, files }
+review_method   {}                            this method
 list_sessions   { repo? }
 list_review_requests {}                       open pull requests waiting for the user's review
 get_diff        { session, file?, since? }    unified diff; line numbers are in the @@ headers;
