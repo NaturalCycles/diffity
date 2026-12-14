@@ -658,6 +658,7 @@ describe('the attendant over HTTP', () => {
     const unclaimed = (await tool<{ next: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 })).next;
     expect(unclaimed).toContain('no agent picked it up');
     expect(unclaimed).toContain('review_method {}');
+    expect(unclaimed).toContain('call review_start before anything else');
 
     const res = await poll((await userToken()).token);
     expect(await res.json()).toMatchObject({ kind: 'review', session: first.session });

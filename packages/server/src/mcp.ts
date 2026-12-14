@@ -947,8 +947,11 @@ function createSessionNext(queued: boolean, record: ReviewSessionRecord): string
     return `A review of this session is ${state === 'reviewing' ? 'under way' : 'queued for another agent'}. `
       + 'Do not start a second one unless the user asks for that.';
   }
-  // A request no agent picked up in time is open to this caller.
-  const unclaimed = state === 'stale' ? 'The session was queued for review, but no agent picked it up. ' : '';
+  // A request no agent picked up in time is open to this caller. The queue stops handing it out once review_start is called.
+  const unclaimed = state === 'stale'
+    ? 'The session was queued for review, but no agent picked it up. If you review it, call review_start before anything else, '
+      + 'so that the queue does not hand it to another agent as well. '
+    : '';
   if (record.updateFromSha !== null) {
     return unclaimed + 'The session holds a review carried from an older head, not yet updated for this head. Unless the user asked only '
       + 'for the session, call review_method {} and then review_start, which returns the steps for updating it.';
