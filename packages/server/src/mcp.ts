@@ -212,7 +212,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
           ...(review ? { review: queued ? 'queued' : 'already queued' } : {}),
           created: created.created,
           carriedThreads: created.carried,
-          next: createSessionNext(review === true, created.carried),
+          next: createSessionNext(review === true, created.session),
           files: created.files.map(file => ({
             status: file.status,
             path: file.newPath,
@@ -933,15 +933,24 @@ export function createMcpServer(ctx: McpContext): McpServer {
   return server;
 }
 
-/** What the caller of `create_session` does next. */
-function createSessionNext(queued: boolean, carried: number): string {
+/** What the caller of `create_session` does next; the call may have returned a session that was there already. */
+function createSessionNext(queued: boolean, record: ReviewSessionRecord): string {
   if (queued) {
     return 'The session is queued for review by the agent that waits on your queue (live_token {}). '
       + 'That agent reviews it; do not review it yourself as well.';
   }
-  const next = 'The session is empty: the page tells the reader that no agent has reviewed it yet. '
+  const { state } = record.review;
+  if (state === 'done') {
+    return 'The session already holds a finished review. Give the user the URL; review it again only when the user asks for that.';
+  }
+  if (state !== 'none') {
+    return `A review of this session is ${state === 'reviewing' ? 'under way' : 'queued for another agent'}. `
+      + 'Do not start a second one unless the user asks for that.';
+  }
+  if (record.updateFromSha !== null) {
+    return 'The session holds a review carried from an older head, not yet updated for this head. Unless the user asked only '
+      + 'for the session, call review_method {} and then review_start, which returns the steps for updating it.';
+  }
+  return 'The session is empty: the page tells the reader that no agent has reviewed it yet. '
     + 'Unless the user asked only for the session, call review_method {} and follow it from review_start to review_done.';
-  return carried > 0
-    ? `${next} The session holds a review carried from an older head; review_start returns the steps for updating it.`
-    : next;
 }

@@ -371,7 +371,7 @@ describe('guidance toward a review', () => {
   });
 
   it('tells the caller of create_session to review the empty session with review_method', async () => {
-    const created = await ok<{ next: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
+    const created = await ok<{ next: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.head1, head: fixture.head2 });
     expect(created.next).toContain('The session is empty');
     expect(created.next).toContain('review_method {}');
     expect(created.next).toContain('from review_start to review_done');
@@ -384,6 +384,19 @@ describe('guidance toward a review', () => {
     expect(created.next).toContain('queued');
     expect(created.next).toContain('do not review it yourself');
     expect(created.next).not.toContain('review_method');
+  });
+
+  it('create_session on a session that has a review says so instead of calling it empty', async () => {
+    const input = { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 };
+    const first = await ok<{ session: string }>(alice, 'create_session', input);
+    await alice.callTool({ name: 'review_start', arguments: { session: first.session } });
+    expect((await ok<{ next: string }>(alice, 'create_session', input)).next).toContain('under way');
+
+    await alice.callTool({ name: 'review_done', arguments: { session: first.session } });
+    const again = await ok<{ session: string; next: string }>(alice, 'create_session', input);
+    expect(again.session).toBe(first.session);
+    expect(again.next).toContain('already holds a finished review');
+    expect(again.next).not.toContain('empty');
   });
 
   it('names the method in review_start\'s plain result', async () => {
