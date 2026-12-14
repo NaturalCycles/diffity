@@ -947,6 +947,10 @@ function createSessionNext(queued: boolean, record: ReviewSessionRecord): string
     return `A review of this session is ${state === 'reviewing' ? 'under way' : 'queued for another agent'}. `
       + 'Do not start a second one unless the user asks for that.';
   }
+  if (record.review.doneAt !== null) {
+    return 'The session holds a finished review. Another review of it was queued, but no agent picked it up. '
+      + 'Review it again only when the user asks for that, and call review_start before anything else.';
+  }
   // A request no agent picked up in time is open to this caller. The queue stops handing it out once review_start is called.
   const unclaimed = state === 'stale'
     ? 'The session was queued for review, but no agent picked it up. If you review it, call review_start before anything else, '
