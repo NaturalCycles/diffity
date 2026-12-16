@@ -705,7 +705,11 @@ export class ReviewService {
     if (session.prNumber === null) {
       throw new ServiceError('since works on a pull request session only');
     }
-    if (!isSha(since) || !(await this.reviews.isPrSessionHead(session.userId, session.repoId, session.prNumber, since))) {
+    // The head the session's own review was carried from counts too: a copied session names a head that only the
+    // session it was copied from has.
+    const known = since === session.updateFromSha
+      || (isSha(since) && await this.reviews.isPrSessionHead(session.userId, session.repoId, session.prNumber, since));
+    if (!known) {
       throw new ServiceError(`since must be the full head sha of one of your sessions of this pull request, such as the update's previousHead`);
     }
     if (options.path !== undefined && !isSafeRepoPath(options.path)) {

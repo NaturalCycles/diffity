@@ -457,12 +457,14 @@ export class Reviews {
     to: { userId: string; sessionId: string },
   ): Promise<boolean> {
     return this.db.transaction(async tx => {
-      const destination = await tx.one<{ id: string }>(
-        `SELECT s.id FROM sessions s WHERE s.id = $1 AND s.user_id = $2
+      // The lock comes first and the check after it, in its own statement, so that a second copy that waited for
+      // the lock sees what the first one wrote.
+      const locked = await tx.one<{ id: string }>('SELECT id FROM sessions WHERE id = $1 AND user_id = $2 FOR UPDATE', [to.sessionId, to.userId]);
+      const destination = locked && await tx.one<{ id: string }>(
+        `SELECT s.id FROM sessions s WHERE s.id = $1
            AND NOT EXISTS (SELECT 1 FROM threads WHERE session_id = s.id)
-           AND NOT EXISTS (SELECT 1 FROM tours WHERE session_id = s.id)
-         FOR UPDATE`,
-        [to.sessionId, to.userId],
+           AND NOT EXISTS (SELECT 1 FROM tours WHERE session_id = s.id)`,
+        [to.sessionId],
       );
       const source = await tx.one<SessionRow>('SELECT * FROM sessions WHERE id = $1 AND user_id = $2', [from.sessionId, from.userId]);
       if (!destination || !source || from.sessionId === to.sessionId) {
@@ -1068,7 +1070,7 @@ type SessionOf = { userId: string; sessionId: string };
 /** For `copySessionReview`: the threads and their comments, in their order, under new ids. */
 async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promise<void> {
   const threads = await tx.query<ThreadRow>(
-    'SELECT * FROM threads WHERE session_id = $1 AND user_id = $2 AND (submitted_at IS NULL OR github_comment_id IS NOT NULL) ORDER BY seq ASC',
+    'SELECT * FROM threads WHERE session_id = $1 AND user_id = $2 ORDER BY seq ASC',
     [from.sessionId, from.userId],
   );
   if (threads.length === 0) {
@@ -1082,7 +1084,9 @@ async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promi
   for (const thread of threads) {
     const id = randomUUID();
     newIds.set(thread.id, id);
-    const posted = thread.submitted_at !== null;
+    // A thread the owner posted whose GitHub comment is known is, for the copier, a comment on the pull request.
+    // One without a known comment, such as the general thread, stays marked as posted, so it is not posted again.
+    const posted = thread.submitted_at !== null && thread.github_comment_id !== null;
     await tx.query(
       `INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, status, anchor_content,
          submitted_at, submitted_review_url, submitted_head_sha, submitted_body, github_comment_id,

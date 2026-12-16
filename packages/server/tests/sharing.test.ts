@@ -28,7 +28,6 @@ let bobId: string;
 let carolId: string;
 let session: ReviewSessionRecord;
 let postedThread: CommentThread;
-let unpostedId: string;
 let askThread: CommentThread;
 
 async function api(
@@ -143,7 +142,6 @@ beforeAll(async () => {
     userId: aliceId, sessionId: session.id, filePath: 'src.ts', side: 'new', startLine: 8, endLine: 8,
     body: 'P2: posted without an id', author: agent,
   });
-  unpostedId = unposted.id;
   await reviews.markThreadsSubmitted(
     aliceId,
     [{ threadId: posted.id, body: 'P2: posted', githubCommentId: 4242 }, { threadId: unposted.id, body: 'P2: posted without an id' }],
@@ -273,7 +271,9 @@ describe('a session shared by its link', () => {
     });
 
     const threads = await reviews.threadsForSession(bobId, copy.id);
-    const kept = sourceThreads.filter(thread => thread.id !== unpostedId);
+    // The thread posted without a known GitHub comment comes along too, still marked as posted.
+    const kept = sourceThreads;
+    expect(threads.find(thread => thread.comments[0].body === 'P2: posted without an id')?.submittedAt).not.toBeNull();
     expect(threads).toHaveLength(kept.length);
     const strip = (thread: CommentThread) => ({
       ...thread,
@@ -286,13 +286,20 @@ describe('a session shared by its link', () => {
     expect(strip(posted)).toEqual({ ...strip(postedThread), submittedAt: null, submittedReviewUrl: null, submittedHeadSha: null, submittedBody: null });
     expect(threads.filter(thread => thread !== posted).map(strip))
       .toEqual(kept.filter(thread => thread.id !== postedThread.id).map(strip));
-    expect(threads.map(thread => thread.status).sort()).toEqual(['dismissed', 'open', 'open', 'open']);
+    expect(threads.map(thread => thread.status).sort()).toEqual(['dismissed', 'open', 'open', 'open', 'open']);
     expect(threads.every(thread => thread.sessionId === copy.id && !sourceThreads.some(source => source.id === thread.id))).toBe(true);
     // The question was pending for alice's agent; bob's copy holds it as a plain comment.
     const asked = threads.find(thread => thread.comments[0].body === 'Why line seven?')!;
     expect(sourceThreads.find(thread => thread.id === askThread.id)!.comments[0].ask).toBe('pending');
     expect(asked.comments[0].ask).toBeUndefined();
     expect(asked.comments[0].kind).toBe('aside');
+
+    // A copied carried review names a head only alice's sessions have; bob's agent can still diff from it.
+    await server.db.query('UPDATE sessions SET update_from_sha = $1 WHERE id = $2', [session.baseSha, copy.id]);
+    const carriedCopy = (await reviews.getSession(bobId, copy.id))!;
+    expect(await server.service.diffSince(carriedCopy, session.baseSha)).toContain('@@');
+    await expect(server.service.diffSince(carriedCopy, 'f'.repeat(40))).rejects.toThrow('since must be');
+    await server.db.query('UPDATE sessions SET update_from_sha = $1 WHERE id = $2', [session.updateFromSha, copy.id]);
 
     const tours = await reviews.toursForSession(bobId, copy.id);
     const stripTour = (tour: Tour) => ({
