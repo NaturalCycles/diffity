@@ -3,6 +3,7 @@ import type {
   Comment,
   CommentAuthor,
   CommentThread,
+  CopySessionResponse,
   CreateThreadRequest,
   DiffResponse,
   FileContentResponse,
@@ -168,6 +169,11 @@ export async function createReviewOnGitHub(review: ReviewSubmission): Promise<Re
 /** With `prepare` the session at the current head is made, but nothing is moved to it yet. */
 export function advanceSession(prepare = false): Promise<AdvanceResponse> {
   return apiFetch('/api/advance', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ prepare }) });
+}
+
+/** The caller's own session of this change, with this session's review copied in unless it already held work. */
+export function copySession(): Promise<CopySessionResponse> {
+  return apiFetch('/api/copy', { method: 'POST', headers: JSON_HEADERS, body: '{}' });
 }
 
 export function pullCommentsFromGitHub(sessionId: string): Promise<PullCommentsResult> {

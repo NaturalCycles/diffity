@@ -10,6 +10,7 @@ import {
   type ReviewResult,
   type ReviewSubmission,
   type ReviewUpdate,
+  type SessionAccess,
   type Suppressed,
   UPDATE_COMMIT_LIMIT,
 } from '@diffity/api';
@@ -103,6 +104,22 @@ const PULL_HEAD_TTL_MS = 60_000;
 const ADVANCE_CONCURRENCY = 4;
 const MOVED_ON_WAIT_MS = 2_000;
 const HEAD_LOOKUP_BUDGET_MS = 3_000;
+const REPO_ACCESS_TTL_MS = 5 * 60_000;
+const REPO_DENIED_TTL_MS = 30_000;
+
+/** A session and whether the user looking at it owns it or sees it through its link. */
+export interface SessionView {
+  session: ReviewSessionRecord;
+  access: SessionAccess;
+}
+
+interface RepoAccessEntry {
+  token: string;
+  at: number;
+  /** Null while GitHub has not answered. */
+  readable: boolean | null;
+  answer: Promise<boolean>;
+}
 
 interface PullHead {
   headSha: string;
@@ -200,6 +217,7 @@ export class ReviewService {
   private readonly githubLock = keyedSerializer();
   private readonly reviewRequestCache = new Map<string, { token: string; at: number; requests: Promise<ReviewRequest[]> }>();
   private readonly pullHeads = new Map<string, { at: number; head: Promise<PullHead | null> }>();
+  private readonly repoAccess = new Map<string, RepoAccessEntry>();
 
   constructor(
     readonly reviews: Reviews,
@@ -423,6 +441,88 @@ export class ReviewService {
     return newest && newest.id !== session.id && newest.createdAt > session.createdAt
       ? { headSha: newest.headSha, sessionId: newest.id }
       : null;
+  }
+
+  /**
+   * The session as this user may see it: their own session (by its id or a prefix) as its owner,
+   * or another user's session, named by its full id, as a guest when GitHub confirms that this
+   * user's token can read the session's repository. Null otherwise, also for a user without a
+   * GitHub connection.
+   */
+  async viewSession(userId: string, idOrPrefix: string, now = Date.now()): Promise<SessionView | null> {
+    const own = await this.reviews.getSession(userId, idOrPrefix);
+    if (own) {
+      return { session: own, access: 'owner' };
+    }
+    const shared = await this.reviews.sharedSession(idOrPrefix);
+    if (!shared || shared.userId === userId || !(await this.canReadRepo(userId, shared.owner, shared.repo, now))) {
+      return null;
+    }
+    return { session: shared, access: 'guest' };
+  }
+
+  /**
+   * GitHub's answer to whether the user's token can read the repository. A yes is kept for five
+   * minutes and a no for 30 seconds, per user and repository and only while the token is the same,
+   * so that a polling page does not ask GitHub on every request.
+   */
+  private async canReadRepo(userId: string, owner: string, repo: string, now: number): Promise<boolean> {
+    const token = await this.access.tokenFor(userId);
+    if (!token) {
+      return false;
+    }
+    for (const [key, entry] of this.repoAccess) {
+      if (entry.readable !== null && now - entry.at >= (entry.readable ? REPO_ACCESS_TTL_MS : REPO_DENIED_TTL_MS)) {
+        this.repoAccess.delete(key);
+      }
+    }
+    const key = `${userId}\0${owner.toLowerCase()}/${repo.toLowerCase()}`;
+    const cached = this.repoAccess.get(key);
+    if (cached && cached.token === token) {
+      return cached.answer;
+    }
+    const entry: RepoAccessEntry = {
+      token,
+      at: now,
+      readable: null,
+      answer: this.github.getRepo(token, owner, repo).then(found => found !== null),
+    };
+    this.repoAccess.set(key, entry);
+    try {
+      entry.readable = await entry.answer;
+      return entry.readable;
+    } catch (err) {
+      if (this.repoAccess.get(key) === entry) {
+        this.repoAccess.delete(key);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * The caller's own session of the same change as `source`, found or made without asking GitHub,
+   * with the source's review copied into it. A session of the caller's that already holds any
+   * thread or walkthrough is left as it is, so that the caller's own work is never overwritten.
+   */
+  async copySession(userId: string, source: ReviewSessionRecord): Promise<{ session: ReviewSessionRecord; copied: boolean }> {
+    const { session } = await this.reviews.findOrCreateSession({
+      userId,
+      owner: source.owner,
+      repo: source.repo,
+      kind: source.kind,
+      prNumber: source.prNumber,
+      prMeta: source.prMeta,
+      baseSha: source.baseSha,
+      headSha: source.headSha,
+    });
+    if (session.id === source.id || (await this.reviews.hasWork(userId, session.id))) {
+      return { session, copied: false };
+    }
+    const copied = await this.reviews.copySessionReview(
+      { userId: source.userId, sessionId: source.id },
+      { userId, sessionId: session.id },
+    );
+    return { session, copied };
   }
 
   async requireSession(userId: string, idOrPrefix: string): Promise<ReviewSessionRecord> {

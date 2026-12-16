@@ -6,6 +6,7 @@ import { CommentForm } from '../comments/comment-form';
 import { MarkdownContent } from '../layout/markdown-content';
 import { CodeExcerpt } from './code-excerpt';
 import { FlowButton } from './flow-button';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface StepCardProps {
   item: FlowItem;
@@ -34,6 +35,7 @@ export function StepCard(props: StepCardProps) {
   const {
     item, file, theme, questioning, onQuestioningChange, onQuestion, asking, onAskingChange, onAsk, conversation, onAgree, onLater, onOpenInDiff,
   } = props;
+  const readOnly = useReadOnly();
   const step = item.step;
   if (!step) {
     return null;
@@ -76,7 +78,7 @@ export function StepCard(props: StepCardProps) {
         </section>
       )}
 
-      {questioning && (
+      {questioning && !readOnly && (
         <CommentForm
           lineLabel={`Question the author on ${step.filePath}, ${lines}`}
           placeholder="What should the author explain or change?"
@@ -86,7 +88,7 @@ export function StepCard(props: StepCardProps) {
         />
       )}
 
-      {asking && (
+      {asking && !readOnly && (
         <CommentForm
           lineLabel="Ask the agent about this step; it answers here"
           placeholder="What do you want to know?"
@@ -97,8 +99,17 @@ export function StepCard(props: StepCardProps) {
 
       <div className="flex flex-wrap items-center gap-2.5">
         <FlowButton variant="primary" shortcut="K" onClick={onAgree}>Agree</FlowButton>
-        <FlowButton shortcut="Q" onClick={() => onQuestioningChange(true)} disabled={questioning}>Question the author</FlowButton>
-        <FlowButton onClick={() => onAskingChange(true)} disabled={asking}>Ask the agent</FlowButton>
+        <FlowButton
+          shortcut="Q"
+          onClick={() => onQuestioningChange(true)}
+          disabled={questioning || readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+        >
+          Question the author
+        </FlowButton>
+        <FlowButton onClick={() => onAskingChange(true)} disabled={asking || readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
+          Ask the agent
+        </FlowButton>
         <span className="grow" />
         <FlowButton variant="quiet" shortcut="J" onClick={onLater}>Decide later</FlowButton>
       </div>

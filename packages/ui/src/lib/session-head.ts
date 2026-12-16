@@ -14,6 +14,7 @@ export function sessionHref(
 /** Replaced in tests, where the page cannot leave. */
 export const navigation = {
   replace: (href: string) => window.location.replace(href),
+  assign: (href: string) => window.location.assign(href),
 };
 
 export function goToSession(sessionId: string): void {

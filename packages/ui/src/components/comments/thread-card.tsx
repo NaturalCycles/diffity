@@ -6,6 +6,7 @@ import { CommentBubble } from './comment-bubble';
 import { CommentForm } from './comment-form';
 import { TrashIcon } from '../icons/trash-icon';
 import { cn } from '../../lib/cn';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface ThreadCardProps {
   thread: CommentThreadType;
@@ -37,7 +38,9 @@ export function ThreadCard(props: ThreadCardProps) {
     className,
     children,
   } = props;
+  const readOnly = useReadOnly();
   const [showReply, setShowReply] = useState(false);
+  const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const resolved = isThreadResolved(thread);
   const sentLabel = submittedLabel(thread.submittedAt);
 
@@ -57,14 +60,18 @@ export function ThreadCard(props: ThreadCardProps) {
             resolved ? (
               <button
                 onClick={onUnresolve}
-                className="text-[11px] text-text-muted hover:text-text-secondary transition-colors cursor-pointer"
+                disabled={readOnly}
+                title={lockedTitle}
+                className="text-[11px] text-text-muted hover:text-text-secondary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Reopen
               </button>
             ) : (
               <button
                 onClick={onResolve}
-                className="text-[11px] text-text-muted hover:text-text-secondary transition-colors cursor-pointer"
+                disabled={readOnly}
+                title={lockedTitle}
+                className="text-[11px] text-text-muted hover:text-text-secondary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Resolve
               </button>
@@ -73,8 +80,9 @@ export function ThreadCard(props: ThreadCardProps) {
           {headerRight}
           <button
             onClick={onDeleteThread}
-            className="text-text-muted hover:text-deleted transition-colors cursor-pointer ml-1"
-            title="Delete thread"
+            disabled={readOnly}
+            className="text-text-muted hover:text-deleted transition-colors cursor-pointer ml-1 disabled:opacity-40 disabled:cursor-not-allowed"
+            title={lockedTitle ?? 'Delete thread'}
           >
             <TrashIcon className="w-3.5 h-3.5" />
           </button>
@@ -92,7 +100,7 @@ export function ThreadCard(props: ThreadCardProps) {
         ))}
       </div>
       {onReply && (
-        showReply ? (
+        showReply && !readOnly ? (
           <div className="px-3 pb-2">
             <CommentForm
               onSubmit={(body) => {
@@ -112,7 +120,9 @@ export function ThreadCard(props: ThreadCardProps) {
           <div className="px-4 pb-2">
             <button
               onClick={() => setShowReply(true)}
-              className="text-xs text-accent hover:text-accent-hover transition-colors cursor-pointer"
+              disabled={readOnly}
+              title={lockedTitle}
+              className="text-xs text-accent hover:text-accent-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Reply
             </button>

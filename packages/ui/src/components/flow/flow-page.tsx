@@ -27,6 +27,7 @@ import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress';
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
 import { pickActiveTour } from '../../lib/tour-order';
+import { useReadOnly } from '../../lib/read-only';
 import { Brief } from './brief';
 import { ChangesScreen } from './changes-screen';
 import { FindingCard } from './finding-card';
@@ -76,6 +77,7 @@ export function FlowPage(props: FlowPageProps) {
     diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff, flowReview,
   } = props;
   const severities = info.severities;
+  const readOnly = useReadOnly();
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
   const filesByPath = useMemo(() => new Map(diff.files.map(file => [getFilePath(file), file])), [diff]);
   const prAuthor = (info.github && githubDetails?.prAuthor) || null;
@@ -163,9 +165,9 @@ export function FlowPage(props: FlowPageProps) {
     }
   }, [edit, commentActions]);
 
-  /** Keeping a finding keeps it as the reader last worded it. */
+  /** Keeping a finding keeps it as the reader last worded it. Agreeing to a step is only marked in the browser. */
   const keep = useCallback(() => {
-    if (!current || formOpen) {
+    if (!current || formOpen || (readOnly && current.kind === 'finding')) {
       return;
     }
     if (!edit) {
@@ -178,10 +180,10 @@ export function FlowPage(props: FlowPageProps) {
         flow.decide();
       }
     });
-  }, [current, formOpen, edit, saveDraft, flow]);
+  }, [current, formOpen, readOnly, edit, saveDraft, flow]);
 
   const notAProblem = useCallback(async () => {
-    if (current?.finding?.origin !== 'local' || formOpen || saving.current) {
+    if (current?.finding?.origin !== 'local' || formOpen || saving.current || readOnly) {
       return;
     }
     saving.current = true;
@@ -195,7 +197,7 @@ export function FlowPage(props: FlowPageProps) {
     }
     setDraft(null);
     flow.decide();
-  }, [current, formOpen, commentActions, flow]);
+  }, [current, formOpen, readOnly, commentActions, flow]);
 
   /** The new-side lines an item covers, kept with a thread made on them. */
   const anchorOf = useCallback((item: FlowItem): string | undefined => {
@@ -235,7 +237,7 @@ export function FlowPage(props: FlowPageProps) {
     onKeep: keep,
     onNotAProblem: notAProblem,
     onQuestion: () => {
-      if (current) {
+      if (current && !readOnly) {
         setFormFor({ key: current.key, form: current.kind === 'finding' ? 'ask' : 'question' });
       }
     },

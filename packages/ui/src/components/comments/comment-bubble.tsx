@@ -5,6 +5,7 @@ import { TrashIcon } from '../icons/trash-icon';
 import { MarkdownContent } from '../layout/markdown-content';
 import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
 import { Spinner } from '../icons/spinner';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 type AskState = NonNullable<Comment['ask']>;
 
@@ -72,6 +73,7 @@ function AuthorAvatar(props: { name: string; avatarUrl?: string; type: 'user' | 
 
 export function CommentBubble(props: CommentBubbleProps) {
   const { comment, onEdit, onDelete } = props;
+  const readOnly = useReadOnly();
   const [isEditing, setIsEditing] = useState(false);
   const [editBody, setEditBody] = useState(comment.body);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -154,15 +156,17 @@ export function CommentBubble(props: CommentBubbleProps) {
             <div className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
                 onClick={() => setIsEditing(true)}
-                className="text-text-muted hover:text-text cursor-pointer"
-                title="Edit comment"
+                disabled={readOnly}
+                className="text-text-muted hover:text-text cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                title={readOnly ? READ_ONLY_TITLE : 'Edit comment'}
               >
                 <PencilIcon className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={onDelete}
-                className="text-text-muted hover:text-deleted cursor-pointer"
-                title="Delete comment"
+                disabled={readOnly}
+                className="text-text-muted hover:text-deleted cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                title={readOnly ? READ_ONLY_TITLE : 'Delete comment'}
               >
                 <TrashIcon className="w-3.5 h-3.5" />
               </button>
@@ -170,7 +174,7 @@ export function CommentBubble(props: CommentBubbleProps) {
           )}
         </div>
         <div className="text-sm text-text pl-7">
-        {isEditing ? (
+        {isEditing && !readOnly ? (
           <div>
             <textarea
               ref={textareaRef}

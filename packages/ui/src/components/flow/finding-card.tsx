@@ -11,6 +11,7 @@ import { EarlierWording } from './changes-screen';
 import { CodeExcerpt } from './code-excerpt';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface FindingCardProps {
   item: FlowItem;
@@ -33,6 +34,7 @@ export function FindingCard(props: FindingCardProps) {
   const {
     item, file, theme, commentActions, draft, onDraftChange, onSaveDraft, asking, onAskingChange, onKeep, onNotAProblem, onLater, onOpenInDiff,
   } = props;
+  const readOnly = useReadOnly();
   const finding = item.finding;
   if (!finding) {
     return null;
@@ -97,7 +99,7 @@ export function FindingCard(props: FindingCardProps) {
         </section>
       )}
 
-      {asking && (
+      {asking && !readOnly && (
         <CommentForm
           lineLabel="Ask the agent about this finding; it answers in the thread"
           placeholder="What do you want to know?"
@@ -109,9 +111,20 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <FlowButton variant="primary" shortcut="K" onClick={onKeep}>Keep for the PR</FlowButton>
-        <FlowButton shortcut="X" onClick={onNotAProblem}>Not a problem</FlowButton>
-        <FlowButton shortcut="Q" onClick={() => onAskingChange(true)} disabled={asking}>Ask the agent</FlowButton>
+        <FlowButton variant="primary" shortcut="K" onClick={onKeep} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
+          Keep for the PR
+        </FlowButton>
+        <FlowButton shortcut="X" onClick={onNotAProblem} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
+          Not a problem
+        </FlowButton>
+        <FlowButton
+          shortcut="Q"
+          onClick={() => onAskingChange(true)}
+          disabled={asking || readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+        >
+          Ask the agent
+        </FlowButton>
         <span className="grow" />
         <FlowButton variant="quiet" shortcut="J" onClick={onLater}>Decide later</FlowButton>
       </div>
@@ -129,6 +142,7 @@ interface CommentEditorProps {
 
 function CommentEditor(props: CommentEditorProps) {
   const { label, body, draft, onDraftChange, onSave } = props;
+  const readOnly = useReadOnly();
   const shown = draft ?? body;
   const changed = shown.trim() !== body.trim() && shown.trim() !== '';
 
@@ -140,7 +154,9 @@ function CommentEditor(props: CommentEditorProps) {
           value={shown}
           onChange={e => onDraftChange(e.target.value)}
           rows={3}
-          className="w-full px-3.5 py-3 text-sm leading-relaxed rounded-lg border border-border bg-bg text-text resize-y outline-none focus:border-accent"
+          readOnly={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+          className="w-full px-3.5 py-3 text-sm leading-relaxed rounded-lg border border-border bg-bg text-text resize-y outline-none focus:border-accent read-only:bg-bg-secondary read-only:text-text-secondary read-only:cursor-not-allowed"
         />
       </label>
       {changed && (

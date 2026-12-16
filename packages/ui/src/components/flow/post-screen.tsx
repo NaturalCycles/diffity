@@ -14,6 +14,7 @@ import { CheckIcon } from '../icons/check-icon';
 import { GitHubIcon } from '../icons/github-icon';
 import { FlowButton, flowButtonClass } from './flow-button';
 import { SeverityChip } from './severity-chip';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface PostScreenProps {
   /** The flow's findings not on the pull request yet, which give the rows their severity, title and order. */
@@ -46,6 +47,8 @@ interface PostRow {
 export function PostScreen(props: PostScreenProps) {
   const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, posted, onBack } = props;
   const { submittable, chosen, movedTo, submitting, updating } = review;
+  const readOnly = useReadOnly();
+  const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
   const allPosted = !!posted && submittable.length === 0;
@@ -129,10 +132,14 @@ export function PostScreen(props: PostScreenProps) {
             since as outdated.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <FlowButton onClick={() => void review.submit(true)} disabled={submitting || updating || leaving || !review.canSubmit}>
+            <FlowButton
+              onClick={() => void review.submit(true)}
+              disabled={readOnly || submitting || updating || leaving || !review.canSubmit}
+              title={lockedTitle}
+            >
               Post to {details.headSha.slice(0, 7)} anyway
             </FlowButton>
-            <FlowButton onClick={() => void review.update()} disabled={submitting || updating || leaving}>
+            <FlowButton onClick={() => void review.update()} disabled={readOnly || submitting || updating || leaving} title={lockedTitle}>
               Update to {movedTo.slice(0, 7)}
             </FlowButton>
           </div>
@@ -143,7 +150,8 @@ export function PostScreen(props: PostScreenProps) {
         <FlowButton
           variant={allPosted ? 'secondary' : 'primary'}
           onClick={() => void review.submit()}
-          disabled={submitting || leaving || !!movedTo || !review.canSubmit}
+          disabled={readOnly || submitting || leaving || !!movedTo || !review.canSubmit}
+          title={lockedTitle}
         >
           {review.submitLabel}
         </FlowButton>

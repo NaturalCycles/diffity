@@ -12,6 +12,7 @@ import { wasSubmitted } from '../../lib/review-submission';
 import { pullOutcome } from '../../lib/pull-outcome';
 import { useReviewSubmission } from '../../hooks/use-review-submission';
 import { ReviewEventButtons } from './review-event-buttons';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 dayjs.extend(relativeTime);
 
@@ -27,6 +28,8 @@ interface GitHubDialogProps {
 
 export function GitHubDialog(props: GitHubDialogProps) {
   const { details, threads, sessionId, reviewInProgress, onPulled, onClose } = props;
+  const readOnly = useReadOnly();
+  const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const [commentCount, setCommentCount] = useState(details.commentCount);
   const [pulling, setPulling] = useState(false);
   const review = useReviewSubmission({
@@ -57,7 +60,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
   }, [onClose]);
 
   const handlePull = async () => {
-    if (!sessionId || commentCount === 0) {
+    if (!sessionId || commentCount === 0 || readOnly) {
       return;
     }
     setPulling(true);
@@ -222,7 +225,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 <button
                   type="button"
                   onClick={() => void review.submit(true)}
-                  disabled={submitting || updating || !canSubmit}
+                  disabled={readOnly || submitting || updating || !canSubmit}
+                  title={lockedTitle}
                   className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-bg hover:bg-hover text-text-secondary cursor-pointer disabled:opacity-50"
                 >
                   Post to {details.headSha.slice(0, 7)} anyway
@@ -230,7 +234,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 <button
                   type="button"
                   onClick={() => void review.update()}
-                  disabled={submitting || updating || !sessionId}
+                  disabled={readOnly || submitting || updating || !sessionId}
+                  title={lockedTitle}
                   className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover cursor-pointer disabled:opacity-50"
                 >
                   Update to {movedTo.slice(0, 7)}
@@ -247,7 +252,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
               />
               <button
                 onClick={() => void review.submit()}
-                disabled={submitting || !canSubmit}
+                disabled={readOnly || submitting || !canSubmit}
+                title={lockedTitle}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 {submitting ? (
@@ -270,7 +276,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
             {commentCount > 0 && sessionId && (
               <button
                 onClick={handlePull}
-                disabled={pulling}
+                disabled={readOnly || pulling}
+                title={lockedTitle}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-bg-tertiary text-text-secondary hover:text-text transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 {pulling ? (

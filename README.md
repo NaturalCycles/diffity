@@ -120,6 +120,31 @@ On the first visit to the newer session, however it is opened, the flow takes th
 decisions from their newest earlier session of the pull request. A finding or step the agent
 reworded or amended is decided again, once per revision.
 
+### Sharing a session
+
+A session is shared by its link. The owner copies it with **Copy link to share** in the header
+menu (⋮); the link leaves out the flow position. Anyone who can sign in and whose GitHub
+connection can read the session's repository opens the link. diffity asks GitHub with that user's
+token, and keeps a yes for five minutes and a no for 30 seconds. A shortened id opens only the
+user's own sessions. There is no share switch and no invite list.
+
+A guest sees the session read-only, in its current state, as the owner sees it: the findings as
+the owner left them, the walkthrough, the file groups and the discussions with the agent. Every
+control that changes the session is shown greyed out, with the tooltip "Copy the session to do
+this", and the server refuses every request from a guest that is not a read. Navigation, the
+switch between Flow and Diff, and marking items decided in the browser keep working. A guest gets
+no answer alerts and no agent status, and the page does not pull comments from GitHub or move to a
+newer head for them.
+
+A banner, "Shared by <name> · read-only", offers **Copy session**. It makes the guest's own session
+of the same change, without asking GitHub again, copies the review into it (threads with their
+comments in every status, walkthroughs, file groups and the review's times and note) and opens it.
+A thread the owner posted to GitHub arrives as a comment that is already on the pull request. A
+question the owner asked the agent arrives as a plain comment. The owner's posted review, queued
+requests and live tokens stay with the owner. When the guest already has a session of the change
+with any thread or walkthrough in it, nothing is copied and that session opens. The guest then uses
+their own agent on the copy.
+
 ### Live questions and the attendant
 
 A reader can ask the agent that wrote the review about a finding: **Ask Claude** on a comment or
@@ -301,8 +326,11 @@ The deploy runs one instance (pending OAuth consents are held in memory), sets
 
 ## Access and isolation
 
-- Every session, thread, comment and walkthrough belongs to one user; another user's ids answer as
-  if they did not exist.
+- Every session, thread, comment and walkthrough belongs to one user. Another user's session opens
+  read-only, by its full id and only for a user whose GitHub token can read the session's
+  repository (see "Sharing a session"); to everyone else it answers as if it did not exist, also
+  for a user without a GitHub connection. MCP tools, live tokens and the queue reach only the
+  user's own sessions.
 - Behind IAP the user is whoever IAP's signed `x-goog-iap-jwt-assertion` names, verified on every
   request against Google's keys and `DIFFITY_IAP_AUDIENCE`; a request without it gets 401.
 - Before a session is created, GitHub is asked whether the user's token can read the repository.
