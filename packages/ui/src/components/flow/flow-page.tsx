@@ -122,6 +122,7 @@ export function FlowPage(props: FlowPageProps) {
   const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions);
   const { current, decided, undecide } = flow;
   const { review, showDraft, onDraftShown } = flowReview;
+  const { resetChoice } = review;
   // An agent's finding the reader has neither kept nor dismissed goes with the review only when they check it on the
   // post screen. A comment the reader wrote, such as a question to the author, goes without a decision.
   const undecided = useMemo(
@@ -237,8 +238,10 @@ export function FlowPage(props: FlowPageProps) {
       toast.error('Could not restore the finding', { description: err instanceof Error ? err.message : 'Unknown error' });
       return;
     }
+    // A check made on the post screen before the dismissal would still send the finding, though it is to decide again.
+    resetChoice(finding.thread.id);
     undecide(findingDecidedKey(finding));
-  }, [commentActions, undecide]);
+  }, [commentActions, undecide, resetChoice]);
 
   /** The new-side lines an item covers, kept with a thread made on them. */
   const anchorOf = useCallback((item: FlowItem): string | undefined => {
