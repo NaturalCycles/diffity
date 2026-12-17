@@ -153,9 +153,11 @@ describe('the diff page, mounted whole', () => {
     expect(screen.getByRole('button', { name: 'Unified' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Split' })).toBeTruthy();
     expect(screen.queryByTestId('threads-without-file')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Unstaged changes/);
+    expect(screen.getByRole('navigation', { name: 'Changed files' }).textContent).toContain('greeter.ts');
   });
 
-  it('says when the diff has nothing to show', async () => {
+  it('says when the diff has nothing to show, under the toolbar', async () => {
     const empty: DiffResponse = { ...parseDiff(''), suppressed: null };
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -168,6 +170,10 @@ describe('the diff page, mounted whole', () => {
       mountDiffPage();
 
       await screen.findByText(/no changes|nothing to/i, undefined, { timeout: 4000 });
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Unstaged changes/);
+      expect(screen.getByTitle('More options')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Flow' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Split' })).toBeNull();
     } finally {
       vi.stubGlobal('fetch', stubbedFetch);
     }

@@ -97,7 +97,7 @@ export function Sidebar(props: SidebarProps) {
   }
 
   return (
-    <aside className="w-72 min-w-72 border-r border-border bg-bg-secondary flex flex-col overflow-hidden">
+    <nav aria-label="Changed files" className="w-72 min-w-72 border-r border-border bg-bg-secondary flex flex-col overflow-hidden">
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-border">
         <span className="text-xs font-medium text-text-secondary flex items-center gap-2 uppercase tracking-wider">
           {inReviewOrder ? 'Review order' : 'Files'}
@@ -212,6 +212,6 @@ export function Sidebar(props: SidebarProps) {
           onExpandedStateChange={setAllExpanded}
         />
       )}
-    </aside>
+    </nav>
   );
 }

@@ -1,6 +1,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
 import { Toolbar } from '../src/components/layout/toolbar';
+import { ReadOnlyContext } from '../src/lib/read-only';
+import type { CommentThread } from '../src/components/comments/types';
+import type { ReviewMode } from '../src/lib/review-mode';
+import { makeComment, makeThread } from './helpers/wire';
 
 const served = vi.hoisted(() => ({ base: '' }));
 vi.mock('../src/lib/base', async original => ({
@@ -13,8 +17,24 @@ afterEach(() => {
   served.base = '';
 });
 
-function openMenu(props: { hideWhitespace?: boolean; onHideWhitespaceChange?: (hide: boolean) => void } = {}) {
+interface MenuProps {
+  hideWhitespace?: boolean;
+  onHideWhitespaceChange?: (hide: boolean) => void;
+  threads?: CommentThread[];
+  onDeleteAllComments?: () => void;
+  readOnly?: boolean;
+  mode?: ReviewMode;
+  description?: string | null;
+}
+
+function openMenu(props: MenuProps = {}) {
+  renderToolbar(props);
+  fireEvent.click(screen.getByTitle('More options'));
+}
+
+function renderToolbar(props: MenuProps = {}) {
   render(
+    <ReadOnlyContext.Provider value={props.readOnly ?? false}>
     <Toolbar
       viewMode="split"
       onViewModeChange={() => {}}
@@ -25,15 +45,17 @@ function openMenu(props: { hideWhitespace?: boolean; onHideWhitespaceChange?: (h
       wrapLines={false}
       onToggleWrapLines={() => {}}
       onShowHelp={() => {}}
-      threads={[]}
-      onDeleteAllComments={() => {}}
+      threads={props.threads ?? []}
+      onDeleteAllComments={props.onDeleteAllComments ?? (() => {})}
       onScrollToThread={() => {}}
       repoName="widgets"
       branch="main"
-      description={null}
-    />,
+      description={props.description ?? null}
+      mode={props.mode}
+      onModeChange={() => {}}
+    />
+    </ReadOnlyContext.Provider>,
   );
-  fireEvent.click(screen.getByTitle('More options'));
 }
 
 describe('the options menu', () => {
@@ -78,4 +100,55 @@ describe('the options menu', () => {
     const link = screen.getByRole('link', { name: 'diffity on GitHub' });
     expect(link.getAttribute('href')).toBe('https://github.com/NaturalCycles/diffity');
   });
+
+  it('ends with Delete all comments, which asks before it deletes the whole review', () => {
+    const onDelete = vi.fn();
+    openMenu({ threads: [thread()], onDeleteAllComments: onDelete });
+
+    const items = screen.getByTitle('More options').parentElement?.querySelectorAll('button, a') ?? [];
+    expect(items[items.length - 1]?.textContent).toBe('Delete all comments');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all comments' }));
+    expect(onDelete).not.toHaveBeenCalled();
+
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete all comments' })).getByRole('button', { name: 'Delete all' }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Delete all comments in both modes, and not in the toolbar itself', () => {
+    for (const mode of ['flow', 'diff'] as const) {
+      renderToolbar({ threads: [thread()], mode });
+      expect(screen.queryByTitle('Delete all comments')).toBeNull();
+      fireEvent.click(screen.getByTitle('More options'));
+      expect(screen.getByRole('button', { name: 'Delete all comments' })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('has no Delete all comments for a read-only reader, or with no comments', () => {
+    openMenu({ threads: [thread()], readOnly: true });
+    expect(screen.queryByRole('button', { name: 'Delete all comments' })).toBeNull();
+    cleanup();
+
+    openMenu();
+    expect(screen.queryByRole('button', { name: 'Delete all comments' })).toBeNull();
+  });
 });
+
+describe('the session title', () => {
+  it('is the page heading in the diff', () => {
+    renderToolbar({ mode: 'diff', description: '#7 Greet the reviewer' });
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('#7 Greet the reviewer');
+  });
+
+  it('is no heading in the flow, whose screens have their own', () => {
+    renderToolbar({ mode: 'flow', description: '#7 Greet the reviewer' });
+
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getByText('#7 Greet the reviewer')).toBeTruthy();
+  });
+});
+
+function thread(): CommentThread {
+  return makeThread({ id: 't1', comments: [makeComment({ body: 'P2: Check this.' })] });
+}

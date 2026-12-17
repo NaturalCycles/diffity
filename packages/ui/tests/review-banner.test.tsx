@@ -41,11 +41,12 @@ describe('the review banner', () => {
     expect(text).toContain('first pass');
   });
 
-  it('says nobody picked a stale one up, and how to get an agent', () => {
-    banner(run('stale'));
+  it('says nobody picked a stale one up, and how to ask an agent for the review in a chat', () => {
+    const prUrl = 'https://github.com/acme/widgets/pull/7';
+    render(<ReviewBanner review={run('stale')} findings={0} ready={false} unreviewed onOpenReview={() => {}} prUrl={prUrl} />);
     const text = screen.getByTestId('review-banner').textContent;
     expect(text).toContain('No agent picked this up');
-    expect(text).toContain('review prompt');
+    expect(text).toContain(`ask an agent that has the diffity connector, in a chat: “Review ${prUrl} with diffity”`);
   });
 
   it('offers a first review to a listening agent, and again on a stale one', () => {

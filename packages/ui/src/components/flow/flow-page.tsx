@@ -10,7 +10,7 @@ import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow'
 import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import type { FlowReview } from '../../hooks/use-flow-review';
-import { buildFindings, countBySeverity } from '../../lib/findings';
+import { buildFindings, countBySeverity, type Finding } from '../../lib/findings';
 import { isUnreviewed } from '../../lib/review-status';
 import {
   asidesAt,
@@ -120,8 +120,9 @@ export function FlowPage(props: FlowPageProps) {
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
   );
   const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions);
-  const { current, decided } = flow;
+  const { current, decided, undecide } = flow;
   const { review, showDraft, onDraftShown } = flowReview;
+  const { resetChoice } = review;
   // An agent's finding the reader has neither kept nor dismissed goes with the review only when they check it on the
   // post screen. A comment the reader wrote, such as a question to the author, goes without a decision.
   const undecided = useMemo(
@@ -229,6 +230,19 @@ export function FlowPage(props: FlowPageProps) {
     decideLeft();
   }, [current, formOpen, readOnly, commentActions, flow]);
 
+  /** Opens a dismissed finding again, and it is back among the ones to decide. */
+  const restore = useCallback(async (finding: Finding) => {
+    try {
+      await commentActions.unresolveThread(finding.thread.id);
+    } catch (err) {
+      toast.error('Could not restore the finding', { description: err instanceof Error ? err.message : 'Unknown error' });
+      return;
+    }
+    // A check made on the post screen before the dismissal would still send the finding, though it is to decide again.
+    resetChoice(finding.thread.id);
+    undecide(findingDecidedKey(finding));
+  }, [commentActions, undecide, resetChoice]);
+
   /** The new-side lines an item covers, kept with a thread made on them. */
   const anchorOf = useCallback((item: FlowItem): string | undefined => {
     const file = filesByPath.get(item.filePath);
@@ -328,6 +342,7 @@ export function FlowPage(props: FlowPageProps) {
               carriedFrom={carriedFrom}
               unreviewed={unreviewed}
               prUrl={githubDetails?.prUrl ?? null}
+              posted={info.postedReview ?? null}
               onRequestReview={onRequestReview}
               onOpenDiff={onOpenDiff}
               sectionOrder={sectionOrder}
@@ -390,6 +405,7 @@ export function FlowPage(props: FlowPageProps) {
             <PostScreen
               toPost={toDecide}
               dismissed={dismissed}
+              onRestore={readOnly ? undefined : restore}
               onPr={onPr.length}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               decided={decidedCounts}

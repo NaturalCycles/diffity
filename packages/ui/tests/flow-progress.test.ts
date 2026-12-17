@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { evictOldest, loadDecided, onPrReadKey, saveDecided } from '../src/lib/flow-progress';
+import { evictOldest, loadDecided, loadDecidedOrEarlier, onPrReadKey, saveDecided } from '../src/lib/flow-progress';
 import type { Finding } from '../src/lib/findings';
 import { makeComment, makeThread } from './helpers/wire';
 
@@ -24,12 +24,30 @@ describe('flow progress in localStorage', () => {
     expect(loadDecided('s3')).toEqual(new Set());
   });
 
-  it('drops a session’s entry once nothing is decided', () => {
+  it('keeps a session’s emptied entry, so that earlier decisions are not taken up again', () => {
+    saveDecided('old', ['finding:a']);
     saveDecided('s1', ['finding:a']);
     saveDecided('s1', []);
 
-    expect(loadDecided('s1')).toEqual(new Set());
-    expect(JSON.parse(store.get('diffity-flow') ?? '{}').entries).toEqual({});
+    expect(Object.keys(JSON.parse(store.get('diffity-flow') ?? '{}').entries)).toEqual(['old', 's1']);
+    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set());
+  });
+
+  it('keeps an empty set carried from an earlier session, whatever is decided there later', () => {
+    saveDecided('old', ['finding:a']);
+    saveDecided('old', []);
+    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set());
+
+    saveDecided('old', ['finding:a']);
+    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set());
+  });
+
+  it('writes nothing for a session that never had a decision', () => {
+    saveDecided('s1', []);
+
+    expect(store.has('diffity-flow')).toBe(false);
+    saveDecided('old', ['finding:a']);
+    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set(['finding:a']));
   });
 
   it('reads garbage, another version or a wrong shape as nothing decided', () => {

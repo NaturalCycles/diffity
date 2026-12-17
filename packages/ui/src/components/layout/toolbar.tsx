@@ -23,8 +23,11 @@ import { isThreadResolved } from '../comments/types';
 import { toast } from 'sonner';
 import { CopyIcon } from '../icons/copy-icon';
 import { RefreshIcon } from '../icons/refresh-icon';
+import { TrashIcon } from '../icons/trash-icon';
+import { ConfirmDialog } from '../ui/confirm-dialog';
 import { useReadOnly } from '../../lib/read-only';
 import { isFlowItemAddress } from '../../hooks/use-flow';
+import { cn } from '../../lib/cn';
 
 interface ToolbarProps {
   reviewInProgress?: boolean;
@@ -50,7 +53,7 @@ interface ToolbarProps {
   githubDetails?: GitHubDetails | null;
   sessionId?: string | null;
   onGitHubPulled?: () => void;
-  /** The review flow or the full diff; without it there is no switch between them. */
+  /** The review flow or the full diff; without `onModeChange` there is no switch between them. */
   mode?: ReviewMode;
   onModeChange?: (mode: ReviewMode) => void;
   /** Asks an agent to review the session's head again; set only when the session holds a review and one can be asked for. */
@@ -156,6 +159,8 @@ export function Toolbar(props: ToolbarProps) {
   // A review being posted when the reader moved to the pull request's current head picks up where it was.
   // In the flow, its post screen takes the draft up instead.
   const [showGitHub, setShowGitHub] = useState(() => mode !== 'flow' && !!sessionId && hasReviewDraft(sessionId));
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const hasFiles = !!diff && diff.files.length > 0;
 
   const formatForCopy = useCallback(() => {
     return formatThreadsForCopy(threads, diff);
@@ -181,7 +186,10 @@ export function Toolbar(props: ToolbarProps) {
             {branch}
           </span>
         )}
-        {description && <span className="text-text-muted truncate hidden lg:inline">{description}</span>}
+        {/* In the flow each screen has its own h1; on narrow screens the title is there for screen readers only. */}
+        {description && (mode === 'flow'
+          ? <span className="text-text-muted truncate hidden lg:inline">{description}</span>
+          : <h1 className="text-text-muted truncate max-lg:sr-only">{description}</h1>)}
         {diff && (
           <span className="inline-flex items-center bg-bg-tertiary rounded-md overflow-hidden text-text-muted shrink-0">
             <span className="px-2 py-0.5">{diff.stats.filesChanged} file{diff.stats.filesChanged !== 1 ? 's' : ''} changed</span>
@@ -224,11 +232,10 @@ export function Toolbar(props: ToolbarProps) {
         {mode && onModeChange && (
           <SegmentedToggle options={reviewModeOptions} value={mode} onChange={onModeChange} />
         )}
-        {mode !== 'flow' && <SegmentedToggle options={viewModeOptions} value={viewMode} onChange={onViewModeChange} />}
+        {mode !== 'flow' && hasFiles && <SegmentedToggle options={viewModeOptions} value={viewMode} onChange={onViewModeChange} />}
         <CommentToolbarActions
           threads={threads}
           onScrollToThread={onScrollToThread}
-          onDeleteAllComments={onDeleteAllComments}
           formatForCopy={formatForCopy}
         />
         <OptionsMenu
@@ -288,8 +295,32 @@ export function Toolbar(props: ToolbarProps) {
               </button>
             </>
           )}
+          renderLastItems={!readOnly && threads.length > 0 ? (close) => (
+            <button
+              className={cn(menuItemClass, 'hover:text-deleted')}
+              onClick={() => {
+                setShowDeleteConfirm(true);
+                close();
+              }}
+            >
+              <TrashIcon className="w-3.5 h-3.5" />
+              Delete all comments
+            </button>
+          ) : undefined}
         />
       </div>
+      {showDeleteConfirm && !readOnly && (
+        <ConfirmDialog
+          title="Delete all comments"
+          message="Are you sure you want to delete all comments? This action cannot be undone."
+          confirmLabel="Delete all"
+          onConfirm={() => {
+            onDeleteAllComments();
+            setShowDeleteConfirm(false);
+          }}
+          onCancel={() => setShowDeleteConfirm(false)}
+        />
+      )}
       {showGitHub && githubDetails && (
         <GitHubDialog
           details={githubDetails}

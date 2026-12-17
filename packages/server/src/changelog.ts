@@ -12,6 +12,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 38,
+    date: '2026-12-17',
+    title: 'Which repositories Settings lists',
+    text: 'Settings says that the repositories to skip are the ones with an open pull request in your lists, so a repository appears there once it has one.',
+  },
+  {
+    id: 37,
+    date: '2026-12-17',
+    title: 'Headings for screen readers',
+    text: 'The Sessions page and the diff have a main heading, and the diff’s file list is announced as navigation.',
+  },
+  {
+    id: 36,
+    date: '2026-12-17',
+    title: 'Tidier review page',
+    text: 'Delete all comments is the last item of the options menu, and Keyboard shortcuts lists the keys of the mode you are in first. A session with no changes keeps its toolbar, and a review nobody picked up says how to ask an agent for one in a chat.',
+  },
+  {
+    id: 35,
+    date: '2026-12-17',
+    title: 'Posted review on the brief',
+    text: 'The brief says when the review of this session is on GitHub, with a link to it.',
+  },
+  {
+    id: 34,
+    date: '2026-12-17',
+    title: 'Restore a dismissed finding',
+    text: 'On the post screen, Restore puts a finding you marked not a problem back among the findings to decide.',
+  },
+  {
     id: 33,
     date: '2026-12-17',
     title: 'Settings says what happened',

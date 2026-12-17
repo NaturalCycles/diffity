@@ -1,32 +1,22 @@
 import { useEffect, useRef } from 'react';
 import { XIcon } from '../icons/x-icon';
+import type { ReviewMode } from '../../lib/review-mode';
 
 interface ShortcutModalProps {
+  /** The mode the reader is in, whose keys come first. */
+  mode: ReviewMode;
   onClose: () => void;
 }
 
-const shortcuts = [
+interface ShortcutGroup {
+  title: string;
+  items: { key: string; description: string }[];
+}
+
+/** The flow and the diff give some letters different meanings, so each group names its mode. */
+const FLOW_GROUPS: ShortcutGroup[] = [
   {
-    category: 'Navigation',
-    items: [
-      { key: 'j', description: 'Next file' },
-      { key: 'k', description: 'Previous file' },
-      { key: 'n', description: 'Next changed hunk' },
-      { key: 'p', description: 'Previous changed hunk' },
-    ],
-  },
-  {
-    category: 'View',
-    items: [
-      { key: 'u', description: 'Unified view' },
-      { key: 's', description: 'Split view' },
-      { key: 'x', description: 'Collapse/expand file' },
-      { key: 'Shift+x', description: 'Collapse/expand all files' },
-      { key: 'r', description: 'Toggle file as viewed' },
-    ],
-  },
-  {
-    category: 'Review flow',
+    title: 'Flow',
     items: [
       { key: 'k', description: 'Keep the finding, or agree' },
       { key: 'x', description: 'Not a problem' },
@@ -35,18 +25,42 @@ const shortcuts = [
       { key: 'Shift+j / p', description: 'Previous item' },
     ],
   },
+];
+
+const DIFF_GROUPS: ShortcutGroup[] = [
   {
-    category: 'Other',
+    title: 'Diff · Navigation',
     items: [
+      { key: 'j', description: 'Next file' },
+      { key: 'k', description: 'Previous file' },
+      { key: 'n', description: 'Next changed hunk' },
+      { key: 'p', description: 'Previous changed hunk' },
       { key: '/', description: 'Focus search' },
-      { key: '?', description: 'Show shortcuts' },
-      { key: 'Esc', description: 'Close modal / clear' },
+    ],
+  },
+  {
+    title: 'Diff · View',
+    items: [
+      { key: 'u', description: 'Unified view' },
+      { key: 's', description: 'Split view' },
+      { key: 'x', description: 'Collapse/expand file' },
+      { key: 'Shift+x', description: 'Collapse/expand all files' },
+      { key: 'r', description: 'Toggle file as viewed' },
     ],
   },
 ];
 
+const BOTH_MODES: ShortcutGroup = {
+  title: 'Both modes',
+  items: [
+    { key: '?', description: 'Show shortcuts' },
+    { key: 'Esc', description: 'Close modal / clear' },
+  ],
+};
+
 export function ShortcutModal(props: ShortcutModalProps) {
-  const { onClose } = props;
+  const { mode, onClose } = props;
+  const groups = mode === 'flow' ? [...FLOW_GROUPS, ...DIFF_GROUPS, BOTH_MODES] : [...DIFF_GROUPS, ...FLOW_GROUPS, BOTH_MODES];
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -73,17 +87,19 @@ export function ShortcutModal(props: ShortcutModalProps) {
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
         <h2 className="text-sm font-semibold">Keyboard shortcuts</h2>
         <button
+          type="button"
           className="p-1 rounded-md text-text-muted hover:text-text hover:bg-hover cursor-pointer"
           onClick={onClose}
+          aria-label="Close"
         >
-          <XIcon className="w-4 h-4" />
+          <XIcon className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
       <div className="px-5 py-4">
-        {shortcuts.map(group => (
-          <div key={group.category} className="mb-5 last:mb-0">
+        {groups.map(group => (
+          <div key={group.title} className="mb-5 last:mb-0">
             <h3 className="text-[10px] font-semibold text-text-muted mb-2.5 uppercase tracking-widest">
-              {group.category}
+              {group.title}
             </h3>
             <div className="flex flex-col gap-1.5">
               {group.items.map(item => (

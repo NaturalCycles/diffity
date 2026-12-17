@@ -869,6 +869,28 @@ describe('the brief', () => {
     const groups = within(screen.getByRole('list', { name: 'Groups' }));
     expect(groups.getAllByRole('button').map(button => button.textContent?.replace(/No findings.*/, ''))).toEqual(['Running', 'Other']);
   });
+
+  it('says the review of the session is on GitHub, with a link to it', () => {
+    const details: GitHubDetails = {
+      prNumber: 7, prTitle: 'Make run return more', prUrl: 'https://github.com/acme/widgets/pull/7', prCreatedAt: '2026-12-01T00:00:00Z',
+      headSha: 'abc1234567', commentCount: 0, prAuthor: 'octo-author', viewerDidAuthor: false, prBody: '', reviews: [],
+    };
+    const review = 'https://github.com/acme/widgets/pull/7#pullrequestreview-9';
+    mount({ threads, details, posted: { url: review, event: 'APPROVE', at: '2026-12-10T00:00:00Z' } });
+
+    const line = screen.getByTestId('brief-posted');
+    expect(line.textContent).toContain('Approved on GitHub.');
+    expect(within(line).getByRole('link', { name: 'View the review on GitHub' }).getAttribute('href')).toBe(review);
+    cleanup();
+
+    mount({ threads, details, posted: { url: null, event: 'COMMENT', at: '2026-12-10T00:00:00Z' } });
+    expect(screen.getByTestId('brief-posted').textContent).toContain('Comments posted on GitHub.');
+    expect(screen.getByRole('link', { name: 'View the pull request on GitHub' }).getAttribute('href')).toBe(details.prUrl);
+    cleanup();
+
+    mount({ threads, details });
+    expect(screen.queryByTestId('brief-posted')).toBeNull();
+  });
 });
 
 describe('the brief before an agent has reviewed the change', () => {
@@ -1612,6 +1634,48 @@ describe('posting from the last screen', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post 2 comments' }).disabled).toBe(true);
     expect(screen.getByText('Posting needs a pull request session.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Review type' })).toBeNull();
+  });
+});
+
+describe('a finding marked not a problem', () => {
+  const dismissedMajor = { ...threads[1], status: 'dismissed' as const };
+
+  it('is restored from the post screen, and is back in the flow to decide', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveDecided('s1', ['finding:major']);
+    mountChanging([threads[0], dismissedMajor], '/diff?mode=flow&at=post');
+    const row = screen.getByText('marked not a problem').closest('li');
+    expect(row?.textContent).toContain('The flag is always true.');
+
+    await user.click(screen.getByRole('button', { name: 'Restore src/view.ts:2' }));
+
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1?.decided ?? []).not.toContain('finding:major'));
+    expect(requests.find(request => request.method === 'PATCH')).toEqual({
+      method: 'PATCH', path: '/api/threads/major/status', body: { status: 'open' },
+    });
+    act(() => setShownThreads(threads));
+    expect(screen.queryByText('marked not a problem')).toBeNull();
+    expect(rail().getAllByRole('button').map(button => button.textContent)).toContain('P1The flag is always true.');
+    expect(screen.getByRole('checkbox', { name: 'Include src/view.ts:2' }).closest('li')?.textContent).toContain('not decided');
+  });
+
+  it('stays dismissed when restoring it failed', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveDecided('s1', ['finding:major']);
+    answer = (method, path) => (method === 'PATCH' && path === '/api/threads/major/status' ? failure() : undefined);
+    mount({ threads: [threads[0], dismissedMajor] }, '/diff?mode=flow&at=post');
+
+    await user.click(screen.getByRole('button', { name: 'Restore src/view.ts:2' }));
+
+    expect(await screen.findByText('Could not restore the finding')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toContain('finding:major');
+  });
+
+  it('offers no Restore to a read-only reader', () => {
+    mount({ threads: [threads[0], dismissedMajor], readOnly: true }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByText('marked not a problem')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Restore/ })).toBeNull();
   });
 });
 

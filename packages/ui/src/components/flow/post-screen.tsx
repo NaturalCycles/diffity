@@ -11,7 +11,7 @@ import type { ReviewSubmission } from '../../hooks/use-review-submission';
 import { useLinkInReview, type LinkInReview } from '../../hooks/use-link-in-review';
 import { reviewLinkLine } from '../../lib/review-link';
 import { ReviewEventButtons } from '../layout/review-event-buttons';
-import { OnPrLink } from './brief';
+import { OnPrLink, postedWords } from './brief';
 import { CheckIcon } from '../icons/check-icon';
 import { GitHubIcon } from '../icons/github-icon';
 import { FlowButton, flowButtonClass } from './flow-button';
@@ -23,6 +23,8 @@ interface PostScreenProps {
   /** The flow's findings not on the pull request yet, which give the rows their severity and order. */
   toPost: Finding[];
   dismissed: Finding[];
+  /** Opens a dismissed finding again; absent where the reader may not. */
+  onRestore?: (finding: Finding) => void;
   /** How many threads are already on the pull request, read on their own screen. */
   onPr: number;
   onOpenOnPr: () => void;
@@ -50,7 +52,7 @@ interface PostRow {
 
 /** The flow's last screen, where the review is put together and posted to the pull request. */
 export function PostScreen(props: PostScreenProps) {
-  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, repoName, posted, onBack } = props;
+  const { toPost, dismissed, onRestore, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, repoName, posted, onBack } = props;
   const { submittable, chosen, movedTo, submitting, updating } = review;
   const readOnly = useReadOnly();
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
@@ -94,7 +96,9 @@ export function PostScreen(props: PostScreenProps) {
                   onToggle={() => review.toggle(row.thread.id)}
                 />
               ))}
-              {dismissed.map(finding => <DismissedRow key={finding.thread.id} finding={finding} />)}
+              {dismissed.map(finding => (
+                <DismissedRow key={finding.thread.id} finding={finding} onRestore={onRestore ? () => onRestore(finding) : undefined} />
+              ))}
             </ul>
           )}
           {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
@@ -214,17 +218,6 @@ function PostedNote(props: { posted: PostedReview; prUrl: string | null; promine
   );
 }
 
-function postedWords(event: PostedReview['event']): string {
-  switch (event) {
-    case 'APPROVE':
-      return 'Approved';
-    case 'REQUEST_CHANGES':
-      return 'Changes requested';
-    case 'COMMENT':
-      return 'Comments posted';
-  }
-}
-
 /** Guests do not get it: they cannot post. */
 function LinkInReviewOption(props: { link: LinkInReview; repo: string }) {
   const { link, repo } = props;
@@ -304,8 +297,9 @@ function PostRowItem(props: { row: PostRow; checked: boolean; undecided: boolean
   );
 }
 
-function DismissedRow(props: { finding: Finding }) {
-  const { finding } = props;
+/** `onRestore` absent: the reader may not restore it. */
+function DismissedRow(props: { finding: Finding; onRestore?: () => void }) {
+  const { finding, onRestore } = props;
 
   return (
     <li className="flex flex-col gap-1.5 px-5 py-4 min-w-0 text-text-muted">
@@ -313,6 +307,16 @@ function DismissedRow(props: { finding: Finding }) {
         <SeverityChip severity={finding.severity} rank={finding.rank} className="opacity-60" />
         <span className="font-mono text-xs text-text-secondary break-all">{placeOf(finding.thread)}</span>
         <span className="text-xs">marked not a problem</span>
+        {onRestore && (
+          <button
+            type="button"
+            className="ml-auto text-xs text-accent hover:text-accent-hover cursor-pointer"
+            onClick={onRestore}
+            aria-label={`Restore ${placeOf(finding.thread)}`}
+          >
+            Restore
+          </button>
+        )}
       </span>
       <span className="text-sm break-words">{finding.title}</span>
     </li>

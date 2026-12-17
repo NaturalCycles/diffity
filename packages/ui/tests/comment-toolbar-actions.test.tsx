@@ -25,7 +25,6 @@ function renderToolbar() {
     <CommentToolbarActions
       threads={[thread('a', 'a.ts'), thread('b', 'b.ts'), thread('c', 'c.ts')]}
       onScrollToThread={onScrollToThread}
-      onDeleteAllComments={vi.fn()}
       formatForCopy={() => ''}
     />,
   );

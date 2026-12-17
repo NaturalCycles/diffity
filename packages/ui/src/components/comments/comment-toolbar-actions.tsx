@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useCopy } from '../../hooks/use-copy';
 import { useThreadNavigation } from '../../hooks/use-thread-navigation';
 import type { CommentThread } from './types';
@@ -7,14 +6,10 @@ import { CheckIcon } from '../icons/check-icon';
 import { ChevronUpIcon } from '../icons/chevron-up-icon';
 import { ChevronDownIcon } from '../icons/chevron-down-icon';
 import { SkipToStartIcon } from '../icons/skip-to-start-icon';
-import { TrashIcon } from '../icons/trash-icon';
-import { ConfirmDialog } from '../ui/confirm-dialog';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface CommentToolbarActionsProps {
   threads: CommentThread[];
   onScrollToThread: (threadId: string, filePath: string) => void;
-  onDeleteAllComments: () => void;
   formatForCopy: () => string;
 }
 
@@ -22,12 +17,9 @@ export function CommentToolbarActions(props: CommentToolbarActionsProps) {
   const {
     threads,
     onScrollToThread,
-    onDeleteAllComments,
     formatForCopy,
   } = props;
 
-  const readOnly = useReadOnly();
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const { copied, copy } = useCopy();
   const { currentIndex, count: unresolvedCount, goToFirst, goToPrevious, goToNext } = useThreadNavigation(threads, onScrollToThread);
 
@@ -85,27 +77,7 @@ export function CommentToolbarActions(props: CommentToolbarActionsProps) {
             </>
           )}
         </button>
-        <button
-          onClick={() => setShowDeleteConfirm(true)}
-          disabled={readOnly}
-          className="flex items-center px-2 text-text-muted hover:bg-hover hover:text-red-500 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-muted"
-          title={readOnly ? READ_ONLY_TITLE : 'Delete all comments'}
-        >
-          <TrashIcon className="w-3.5 h-3.5" />
-        </button>
       </div>
-      {showDeleteConfirm && !readOnly && (
-        <ConfirmDialog
-          title="Delete all comments"
-          message="Are you sure you want to delete all comments? This action cannot be undone."
-          confirmLabel="Delete all"
-          onConfirm={() => {
-            onDeleteAllComments();
-            setShowDeleteConfirm(false);
-          }}
-          onCancel={() => setShowDeleteConfirm(false)}
-        />
-      )}
     </>
   );
 }

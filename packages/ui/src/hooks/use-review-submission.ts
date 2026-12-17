@@ -143,6 +143,20 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     });
   };
 
+  /** Forgets the reader's own check or uncheck of a comment, so that it goes or stays by the default again. */
+  const resetChoice = useCallback((id: string) => {
+    setSelected(prev => {
+      if (!prev.has(`+${id}`) && !prev.has(`-${id}`)) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.delete(`+${id}`);
+      next.delete(`-${id}`);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
   const toggleAll = () => {
     if (chosen.length === submittable.length) {
       setSelected(new Set(submittable.map(thread => `-${thread.id}`)));
@@ -266,6 +280,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     setEvent,
     toggle,
     toggleAll,
+    resetChoice,
     summary,
     setSummary,
     summaryOpen,

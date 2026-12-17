@@ -48,13 +48,12 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     });
   }, [enabled, invalidateThreads, queryClient, sessionId]);
 
-  const unresolveThread = useCallback((threadId: string) => {
+  /** Settles once the thread is open again and the threads show it. */
+  const unresolveThread = useCallback((threadId: string): Promise<void> => {
     if (!enabled) {
-      return;
+      return Promise.resolve();
     }
-    api.updateThreadStatus(threadId, 'open').then(() => {
-      invalidateThreads();
-    });
+    return api.updateThreadStatus(threadId, 'open').then(() => invalidateThreads());
   }, [enabled, invalidateThreads]);
 
   /** Settles once the thread is dismissed and the threads show it. */

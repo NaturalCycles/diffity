@@ -914,7 +914,7 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const body = await sessionsBody(user);
-    await sendPage(res, 200, 'Sessions', sessionsStatus(body.fetchedAt, Date.now())
+    await sendPage(res, 200, 'Sessions', '<h1>Sessions</h1>' + sessionsStatus(body.fetchedAt, Date.now())
       + `<div id="sessions" data-fetched-at="${new Date(body.fetchedAt).toISOString()}">${body.html}</div>`
       + '<script src="/version.js" data-poll="off"></script><script src="/sections.js"></script><script src="/sessions.js"></script>',
     user, { selfScripts: true, changelogUnread: body.changelogUnread });
@@ -1190,10 +1190,6 @@ function pullMenu(slug: string, number: number): string {
 }
 
 /**
- * A checkbox per repository in the user's pull request lists or skipped, checked where it is listed. An unchecked
- * box is not submitted, so each one also names its repository in `knownRepos`.
- */
-/**
  * Where a save on Settings returns to: the saved section, where the page says it was saved. settings.js
  * drops the flag from the address.
  */
@@ -1216,6 +1212,10 @@ function hiddenNote(filtered: number, drafts: number): string {
   return parts.length > 0 ? ` <span class="muted">(${parts.join(', ')})</span>` : '';
 }
 
+/**
+ * A checkbox per repository in the user's pull request lists or skipped, checked where it is listed. An unchecked
+ * box is not submitted, so each one also names its repository in `knownRepos`.
+ */
 function repositoryChoices(pullRepos: string[], skipRepos: string[]): string {
   const repos = new Map(pullRepos.map(slug => [slug.toLowerCase(), slug]));
   for (const slug of skipRepos) {
@@ -1224,12 +1224,14 @@ function repositoryChoices(pullRepos: string[], skipRepos: string[]): string {
     }
   }
   if (repos.size === 0) {
-    return '<p class="muted">No repositories yet. Use ⋯ on a row of the Sessions page to skip one.</p>';
+    return '<p class="muted">No repositories yet. One appears here once a pull request in it asks for your review or is your own.</p>';
   }
   const skipped = new Set(skipRepos);
   const items = [...repos].sort(([a], [b]) => a.localeCompare(b)).map(([key, slug]) => `
           <li><label><input type="checkbox" name="repos" value="${escapeHtml(key)}"${skipped.has(key) ? '' : ' checked'}> ${escapeHtml(slug)}</label><input type="hidden" name="knownRepos" value="${escapeHtml(key)}"></li>`).join('');
-  return `<p>Repositories, unchecked ones are skipped</p>
+  return `<p>Repositories with an open pull request in your lists. Uncheck one to leave its pull requests out.</p>
+        <p class="muted">A repository appears here once a pull request in it asks for your review or is your own.
+          The ones you unchecked stay listed.</p>
         <ul class="plain">${items}
         </ul>`;
 }

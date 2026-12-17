@@ -1,11 +1,12 @@
 import { useContext } from 'react';
 import type { DiffFile } from '@diffity/parser';
+import type { PostedReview } from '@diffity/api';
 import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
-import { appBase } from '../../lib/base';
-import { sessionFlowUrl } from '../../lib/review-link';
 import type { FlowItemKind } from '../../lib/flow-items';
 import type { GroupSummary } from '../../lib/file-groups';
 import { cn } from '../../lib/cn';
+import { CheckIcon } from '../icons/check-icon';
+import { AskInChatHint } from '../layout/review-banner';
 import { BriefGroup } from './brief-group';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
@@ -29,6 +30,8 @@ interface BriefProps {
   unreviewed: boolean;
   /** The pull request on GitHub; null for a session without one. */
   prUrl: string | null;
+  /** The last review posted from this session, or null when none was. */
+  posted: PostedReview | null;
   /** Absent where the reader may not ask for a review. */
   onRequestReview?: () => void;
   onOpenDiff: () => void;
@@ -45,7 +48,7 @@ interface BriefProps {
 
 export function Brief(props: BriefProps) {
   const {
-    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, unreviewed, prUrl, sectionOrder, groups,
+    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, unreviewed, prUrl, posted, sectionOrder, groups,
     filesByPath, theme, onRequestReview, onOpenDiff, onStart, onOpenFile, onReviewFinding, onOpenOnPr,
   } = props;
   // Without an agent's review the counts would read as its result, unless the reader has items of their own.
@@ -61,6 +64,7 @@ export function Brief(props: BriefProps) {
         <div className="text-sm text-text-secondary">
           {plural(files, 'file')} · {linesChanged.toLocaleString('en-US')} line{linesChanged === 1 ? '' : 's'} changed
         </div>
+        {posted && <PostedLine posted={posted} prUrl={prUrl} />}
         {carriedFrom && (
           <p className="text-sm text-text-secondary" data-testid="carried-from">
             Findings carried from <code className="font-mono">{carriedFrom.slice(0, 7)}</code>. They are not checked against the new commits yet.
@@ -159,10 +163,6 @@ function ReviewNextStep(props: { prUrl: string | null; onRequestReview?: () => v
   const { prUrl, onRequestReview, onOpenDiff } = props;
   const listening = useContext(AgentListeningContext);
   const reachable = useContext(AgentReachableContext) || listening;
-  // Only the hosted server serves a review under a base path, and only it has the Settings page.
-  const hosted = appBase() !== '';
-  // A session of commits or a patch has no pull request, so the agent is pointed at the session itself.
-  const subject = prUrl ?? sessionFlowUrl() ?? 'this change';
   return (
     <div className="flex flex-col gap-3" data-testid="review-next-step">
       {reachable && onRequestReview ? (
@@ -171,14 +171,30 @@ function ReviewNextStep(props: { prUrl: string | null; onRequestReview?: () => v
         </div>
       ) : (
         <p className="max-w-[64ch] text-sm text-text-secondary">
-          To get a review, ask an agent that has the diffity connector, in a chat: “Review {subject} with diffity”.
-          {hosted && <> <a href="/settings#connect-agent" className="text-accent underline">Settings</a> shows how to connect one.</>}
+          <AskInChatHint prUrl={prUrl} />
         </p>
       )}
       <div>
         <FlowButton variant="secondary" onClick={onOpenDiff}>Read the plain diff</FlowButton>
       </div>
     </div>
+  );
+}
+
+/** That the review of this session is on GitHub, with a link to it there. */
+function PostedLine(props: { posted: PostedReview; prUrl: string | null }) {
+  const { posted, prUrl } = props;
+  const href = posted.url ?? prUrl;
+  return (
+    <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text" data-testid="brief-posted">
+      <CheckIcon className="w-4 h-4 text-accent" aria-hidden="true" />
+      <span>{postedWords(posted.event)} on GitHub.</span>
+      {href && (
+        <a href={href} target="_blank" rel="noreferrer" className="text-accent underline">
+          {posted.url ? 'View the review on GitHub' : 'View the pull request on GitHub'}
+        </a>
+      )}
+    </p>
   );
 }
 
@@ -224,6 +240,18 @@ export function OnPrLink(props: { count: number; onOpen: () => void }) {
       {plural(props.count, 'comment')} already on the pull request
     </button>
   );
+}
+
+/** What a posted review did on GitHub, as the start of a sentence. */
+export function postedWords(event: PostedReview['event']): string {
+  switch (event) {
+    case 'APPROVE':
+      return 'Approved';
+    case 'REQUEST_CHANGES':
+      return 'Changes requested';
+    case 'COMMENT':
+      return 'Comments posted';
+  }
 }
 
 function plural(count: number, noun: string): string {
