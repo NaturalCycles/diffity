@@ -137,10 +137,17 @@ reworded or amended is decided again, once per revision.
 ### Sharing a session
 
 A session is shared by its link. The owner copies it with **Copy link to share** in the header
-menu (⋮); the link leaves out the flow position. Anyone who can sign in and whose GitHub
-connection can read the session's repository opens the link. diffity asks GitHub with that user's
-token, and keeps a yes for five minutes and a no for 30 seconds. A shortened id opens only the
-user's own sessions. There is no share switch and no invite list.
+menu (⋮); the link keeps the flow position, so it opens the step or finding the owner is on, with
+its discussion. Anyone who can sign in and whose GitHub connection can read the session's
+repository opens the link. diffity asks GitHub with that user's token, and keeps a yes for five
+minutes and a no for 30 seconds. A shortened id opens only the user's own sessions. There is no
+share switch and no invite list.
+
+A first-time visitor signs in, and then, without a GitHub connection, sees a page that asks them
+to connect GitHub, for any session link, whether the session exists or not. After they connect
+GitHub, or save a token on Settings on a server without the GitHub App, diffity returns them to
+the link they opened. A user who has a connection but cannot read the repository gets "No such
+session".
 
 A guest sees the session read-only, in its current state, as the owner sees it: the findings as
 the owner left them, the walkthrough, the file groups and the discussions with the agent. Every

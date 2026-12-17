@@ -183,11 +183,23 @@ describe('a session shared by its link', () => {
     }
     const page = await api(`/s/${session.id}/`, { cookie: carolCookie });
     expect(page.body).toContain('No such session, or you cannot read its repository. Connect GitHub on');
+    expect(page.body).not.toContain('Connect GitHub to open this session');
     const missing = await api('/s/00000000-0000-0000-0000-000000000000/', { cookie: bobCookie });
     expect(missing.status).toBe(404);
     expect(missing.body).toContain('No such session, or you cannot read its repository. Connect GitHub on');
     expect(await server.service.reviews.threadsForSession(aliceId, session.id)).toEqual(before);
     expect(await server.service.reviews.listSessions(carolId)).toEqual([]);
+  });
+
+  it('asks a user without a GitHub connection to connect it, for any session id, and returns to the page after', async () => {
+    for (const sid of [session.id, '00000000-0000-0000-0000-000000000000']) {
+      const path = `/s/${sid}/diff?mode=flow&at=finding%3Ax`;
+      const page = await api(path, { cookie: daveCookie });
+      expect(page.status).toBe(404);
+      expect(page.body).toContain('Connect GitHub to open this session');
+      expect(page.body).not.toContain('No such session');
+      expect(page.body).toContain(`href="/github/connect?next=${encodeURIComponent(path)}"`);
+    }
   });
 
   it('shows the owner’s data to a user who can read the repository', async () => {

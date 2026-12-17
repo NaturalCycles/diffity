@@ -89,6 +89,11 @@ const POST_SCREEN = 'post';
 const ON_PR_SCREEN = 'on-pr';
 const CHANGES_SCREEN = 'changes';
 
+/** Whether a review page's address opens the flow on one step or finding. */
+export function isFlowItemAddress(params: URLSearchParams): boolean {
+  return params.get('mode') === 'flow' && screenAt(params.get(AT_PARAM)).kind === 'item';
+}
+
 function withParam(params: URLSearchParams, name: string, value: string): URLSearchParams {
   const updated = new URLSearchParams(params);
   updated.set(name, value);

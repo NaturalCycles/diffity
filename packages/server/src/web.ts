@@ -95,6 +95,11 @@ export function requireSameOrigin(publicUrl: URL) {
   };
 }
 
+/** A session page on this server to return to after connecting GitHub, or null for anything else. */
+export function sessionPageNext(value: unknown): string | null {
+  return typeof value === 'string' && value.startsWith('/s/') && safeNext(value) === value ? value : null;
+}
+
 /** Only a path on this server: an absolute or protocol-relative URL would be an open redirect. */
 export function safeNext(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
