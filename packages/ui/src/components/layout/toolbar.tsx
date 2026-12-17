@@ -189,7 +189,7 @@ export function Toolbar(props: ToolbarProps) {
         {/* In the flow each screen has its own h1; on narrow screens the title is there for screen readers only. */}
         {description && (mode === 'flow'
           ? <span className="text-text-muted truncate hidden lg:inline">{description}</span>
-          : <h1 className="text-text-muted truncate sr-only lg:not-sr-only lg:inline">{description}</h1>)}
+          : <h1 className="text-text-muted truncate max-lg:sr-only">{description}</h1>)}
         {diff && (
           <span className="inline-flex items-center bg-bg-tertiary rounded-md overflow-hidden text-text-muted shrink-0">
             <span className="px-2 py-0.5">{diff.stats.filesChanged} file{diff.stats.filesChanged !== 1 ? 's' : ''} changed</span>
