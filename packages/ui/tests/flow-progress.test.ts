@@ -33,6 +33,15 @@ describe('flow progress in localStorage', () => {
     expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set());
   });
 
+  it('keeps an empty set carried from an earlier session, whatever is decided there later', () => {
+    saveDecided('old', ['finding:a']);
+    saveDecided('old', []);
+    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set());
+
+    saveDecided('old', ['finding:a']);
+    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set());
+  });
+
   it('writes nothing for a session that never had a decision', () => {
     saveDecided('s1', []);
 

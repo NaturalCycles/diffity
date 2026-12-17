@@ -63,7 +63,7 @@ export function loadDecidedOrEarlier(sessionId: string, earlierSessionIds: reado
     return new Set();
   }
   const decided = loadDecided(earlier);
-  saveDecided(sessionId, decided);
+  writeDecided(sessionId, decided, true);
   return decided;
 }
 
@@ -74,11 +74,18 @@ export function loadDecided(sessionId: string): Set<string> {
 }
 
 export function saveDecided(sessionId: string, decided: Iterable<string>): void {
+  writeDecided(sessionId, decided, false);
+}
+
+/**
+ * An emptied entry is kept, so that a session whose last decision was taken back is not read as a first visit.
+ * `always` writes an empty entry for a session that has none too, for decisions carried from an earlier session.
+ */
+function writeDecided(sessionId: string, decided: Iterable<string>, always: boolean): void {
   try {
     const store = readStore();
     const keys = [...decided];
-    // An emptied entry is kept, so that a session whose last decision was taken back is not read as a first visit.
-    if (keys.length === 0 && !store.entries[sessionId]) {
+    if (keys.length === 0 && !always && !store.entries[sessionId]) {
       return;
     }
     store.seq += 1;
