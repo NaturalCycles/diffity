@@ -23,7 +23,7 @@ export function ClampedMarkdown(props: { content: string; className?: string }) 
     <div className={cn('flex flex-col gap-1 min-w-0', className)}>
       <div
         id={regionId}
-        className="overflow-hidden"
+        className="overflow-x-auto overflow-y-hidden"
         style={collapsed ? COLLAPSED_STYLE : undefined}
         data-testid="post-comment-body"
       >

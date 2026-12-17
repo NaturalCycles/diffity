@@ -13,7 +13,7 @@ import { CodeExcerpt } from './code-excerpt';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
-import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
+import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
 
 interface FindingCardProps {
   item: FlowItem;
@@ -151,14 +151,31 @@ function CommentEditor(props: CommentEditorProps) {
   const changed = shown.trim() !== body.trim() && shown.trim() !== '';
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
-  // The box grows to the comment, so no part of what will be posted hides below a scroll.
+  // The box grows to the whole comment, so no part of what will be posted hides below a scroll.
+  // Wrapping depends on the width, so the height is measured again when the width changes.
   useEffect(() => {
     const box = boxRef.current;
     if (!box) {
       return;
     }
-    box.style.height = 'auto';
-    box.style.height = `${clampEditHeight(box.scrollHeight)}px`;
+    let width = box.clientWidth;
+    const fit = () => {
+      box.style.height = 'auto';
+      box.style.height = `${Math.max(MIN_EDIT_HEIGHT, box.scrollHeight)}px`;
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', fit);
+      return () => window.removeEventListener('resize', fit);
+    }
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth !== width) {
+        width = box.clientWidth;
+        fit();
+      }
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
   }, [shown]);
 
   return (
