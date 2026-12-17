@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readPreferences, type UserPreferences } from '@diffity/api';
-import type { Db } from './db.js';
+import type { Db, Queryable } from './db.js';
 import { decrypt, encrypt, randomToken, sha256 } from './crypto.js';
 
 export interface User {
@@ -10,12 +10,18 @@ export interface User {
   githubLogin: string | null;
 }
 
-/** What the Sessions page lists of the pull requests waiting for the user's review. */
+/** What the Sessions page lists of the pull requests waiting for the user's review and of their own. */
 export interface UserSettings {
-  /** A pull request whose title contains any of these, ignoring case, is not listed. */
+  /** A pull request awaiting review whose title contains any of these, ignoring case, is not listed. */
   skipTitles: string[];
   includeDrafts: boolean;
+  /** Repositories as lowercase `owner/name`, whose pull requests neither list shows. */
+  skipRepos: string[];
+  /** Pull requests as `owner/name#number`, repository lowercase, that neither list shows; newest last. */
+  hiddenPulls: string[];
 }
+
+export const MAX_HIDDEN_PULLS = 200;
 
 interface UserRow {
   id: string;
@@ -58,20 +64,44 @@ export class Users {
   }
 
   async settings(userId: string): Promise<UserSettings> {
-    const row = await this.db.one<{ settings: Partial<UserSettings> | null }>('SELECT settings FROM users WHERE id = $1', [userId]);
-    const stored = row?.settings ?? {};
-    return {
-      skipTitles: Array.isArray(stored.skipTitles) ? stored.skipTitles.filter((entry): entry is string => typeof entry === 'string') : [],
-      includeDrafts: stored.includeDrafts === true,
-    };
+    return readSettings(await this.db.one<SettingsRow>('SELECT settings FROM users WHERE id = $1', [userId]));
   }
 
-  /** Merged into what is stored, so the review UI's preferences in the same column are kept. */
-  async setSettings(userId: string, settings: UserSettings): Promise<void> {
-    await this.db.query(
-      'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
-      [JSON.stringify(settings), userId],
-    );
+  /**
+   * Merged into what is stored: only the keys given change, so the review UI's preferences in the same
+   * column are kept.
+   */
+  async setSettings(userId: string, settings: Partial<UserSettings>): Promise<void> {
+    await writeSettings(this.db, userId, settings);
+  }
+
+  /**
+   * Changes the settings from what is stored now, with the user's row locked between the read and the
+   * write, so two changes at once do not lose one of them.
+   */
+  async updateSettings(userId: string, change: (current: UserSettings) => Partial<UserSettings>): Promise<void> {
+    await this.db.transaction(async tx => {
+      const row = await tx.one<SettingsRow>('SELECT settings FROM users WHERE id = $1 FOR UPDATE', [userId]);
+      await writeSettings(tx, userId, change(readSettings(row)));
+    });
+  }
+
+  async skipRepo(userId: string, slug: string): Promise<void> {
+    const key = slug.toLowerCase();
+    await this.updateSettings(userId, ({ skipRepos }) => (skipRepos.includes(key) ? {} : { skipRepos: [...skipRepos, key] }));
+  }
+
+  /** Hiding a pull request again moves it to the newest end. Beyond MAX_HIDDEN_PULLS the oldest are dropped. */
+  async hidePull(userId: string, key: string): Promise<void> {
+    const normalised = key.toLowerCase();
+    await this.updateSettings(userId, ({ hiddenPulls }) => ({
+      hiddenPulls: [...hiddenPulls.filter(hidden => hidden !== normalised), normalised].slice(-MAX_HIDDEN_PULLS),
+    }));
+  }
+
+  async unhidePull(userId: string, key: string): Promise<void> {
+    const normalised = key.toLowerCase();
+    await this.updateSettings(userId, ({ hiddenPulls }) => ({ hiddenPulls: hiddenPulls.filter(hidden => hidden !== normalised) }));
   }
 
   /** The review UI's preferences, kept under `preferences` in the settings column. */
@@ -135,6 +165,31 @@ export class Users {
     );
     return { url: row?.routine_url ?? null, keySet: !!row?.routine_key };
   }
+}
+
+interface SettingsRow {
+  settings: Partial<UserSettings> | null;
+}
+
+function readSettings(row: SettingsRow | null | undefined): UserSettings {
+  const stored = row?.settings ?? {};
+  return {
+    skipTitles: strings(stored.skipTitles),
+    includeDrafts: stored.includeDrafts === true,
+    skipRepos: [...new Set(strings(stored.skipRepos).map(slug => slug.toLowerCase()))],
+    hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
+  };
+}
+
+async function writeSettings(db: Queryable, userId: string, settings: Partial<UserSettings>): Promise<void> {
+  await db.query(
+    'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
+    [JSON.stringify(settings), userId],
+  );
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
 export const WEB_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;

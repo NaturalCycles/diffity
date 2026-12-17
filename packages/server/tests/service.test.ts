@@ -8,10 +8,11 @@ import {
   ServiceError,
   describeSession,
   filterReviewRequests,
+  filterSkipped,
   gitHubDetailsFor,
   parseRepoSlug,
 } from '../src/service.js';
-import { Users } from '../src/users.js';
+import { MAX_HIDDEN_PULLS, Users } from '../src/users.js';
 import { git, makeFixture, memoryDb, removeDir, startFakeGitHub, tempDir, type FakeGitHub, type Fixture } from './helpers.js';
 import { randomBytes } from 'node:crypto';
 
@@ -255,24 +256,69 @@ describe('on a new instance, without the mirror', () => {
 });
 
 describe('review requests', () => {
-  const request = (title: string, draft = false): ReviewRequest => ({
-    owner: 'acme', repo: 'widgets', number: 1, title, author: 'octocat', draft, updatedAt: '2026-10-01T10:00:00Z', url: 'u',
+  const request = (title: string, draft = false, owner = 'acme', repo = 'widgets', number = 1): ReviewRequest => ({
+    owner, repo, number, title, author: 'octocat', draft, updatedAt: '2026-10-01T10:00:00Z', url: 'u',
   });
+  const noFilters = { skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] };
 
   it('leaves out drafts unless asked, and titles containing a pattern, ignoring case', () => {
     const all = [request('Bump lodash'), request('Fix the login'), request('WIP: sketch', true), request('Chore: deps')];
-    expect(filterReviewRequests(all, { skipTitles: [], includeDrafts: false }).map(r => r.title))
+    expect(filterReviewRequests(all, noFilters).map(r => r.title))
       .toEqual(['Bump lodash', 'Fix the login', 'Chore: deps']);
-    expect(filterReviewRequests(all, { skipTitles: ['bump', ' CHORE ', '  '], includeDrafts: true }).map(r => r.title))
+    expect(filterReviewRequests(all, { ...noFilters, skipTitles: ['bump', ' CHORE ', '  '], includeDrafts: true }).map(r => r.title))
       .toEqual(['Fix the login', 'WIP: sketch']);
   });
 
-  it('keeps each user’s filters, with defaults until they are set', async () => {
+  it('leaves out skipped repositories and hidden pull requests, ignoring case, and only those for own pull requests', () => {
+    const all = [
+      request('Kept', false, 'Acme', 'Widgets', 1),
+      request('Hidden', false, 'Acme', 'Widgets', 2),
+      request('Skipped', false, 'ACME', 'gadgets', 3),
+      request('Same number elsewhere', true, 'other', 'widgets', 2),
+      request('Bump kept', true, 'other', 'tools', 4),
+    ];
+    const settings = { ...noFilters, skipTitles: ['bump'], skipRepos: ['acme/gadgets'], hiddenPulls: ['acme/widgets#2'] };
+    expect(filterSkipped(all, settings).map(r => r.title)).toEqual(['Kept', 'Same number elsewhere', 'Bump kept']);
+    expect(filterReviewRequests(all, settings).map(r => r.title)).toEqual(['Kept']);
+    expect(filterSkipped(all, { skipRepos: ['ACME/Gadgets'], hiddenPulls: ['ACME/widgets#2'] })).toHaveLength(3);
+  });
+
+  it('keeps each user’s filters, with defaults until they are set, writing only the keys given', async () => {
     const carol = (await users.findOrCreate('carol@example.com')).id;
-    expect(await users.settings(carol)).toEqual({ skipTitles: [], includeDrafts: false });
+    expect(await users.settings(carol)).toEqual(noFilters);
     await users.setSettings(carol, { skipTitles: ['Bump', 'release'], includeDrafts: true });
-    expect(await users.settings(carol)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true });
-    expect(await users.settings(alice)).toEqual({ skipTitles: [], includeDrafts: false });
+    expect(await users.settings(carol)).toEqual({ ...noFilters, skipTitles: ['Bump', 'release'], includeDrafts: true });
+    await users.skipRepo(carol, 'Acme/Widgets');
+    await users.skipRepo(carol, 'acme/widgets');
+    await users.hidePull(carol, 'Acme/Gadgets#7');
+    expect(await users.settings(carol)).toEqual({
+      skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: ['acme/widgets'], hiddenPulls: ['acme/gadgets#7'],
+    });
+    await users.setSettings(carol, { skipTitles: [] });
+    expect((await users.settings(carol)).includeDrafts).toBe(true);
+
+    // Changes made at the same time are all kept.
+    await Promise.all([users.skipRepo(carol, 'a/one'), users.skipRepo(carol, 'a/two'), users.hidePull(carol, 'a/one#1'), users.hidePull(carol, 'a/one#2')]);
+    const together = await users.settings(carol);
+    expect([...together.skipRepos].sort()).toEqual(['a/one', 'a/two', 'acme/widgets']);
+    expect([...together.hiddenPulls].sort()).toEqual(['a/one#1', 'a/one#2', 'acme/gadgets#7']);
+    await users.setSettings(carol, { skipRepos: ['acme/widgets'], hiddenPulls: ['acme/gadgets#7'] });
+    expect(await users.settings(alice)).toEqual(noFilters);
+  });
+
+  it('keeps the newest hidden pull requests, moving one hidden again to the newest end', async () => {
+    const capped = (await users.findOrCreate('hidden-cap@example.com')).id;
+    for (let number = 1; number <= MAX_HIDDEN_PULLS; number++) {
+      await users.hidePull(capped, `acme/widgets#${number}`);
+    }
+    await users.hidePull(capped, 'acme/widgets#1');
+    await users.hidePull(capped, 'acme/widgets#999');
+    const { hiddenPulls } = await users.settings(capped);
+    expect(hiddenPulls).toHaveLength(MAX_HIDDEN_PULLS);
+    expect(hiddenPulls.slice(0, 2)).toEqual(['acme/widgets#3', 'acme/widgets#4']);
+    expect(hiddenPulls.slice(-2)).toEqual(['acme/widgets#1', 'acme/widgets#999']);
+    await users.unhidePull(capped, 'ACME/widgets#999');
+    expect((await users.settings(capped)).hiddenPulls.at(-1)).toBe('acme/widgets#1');
   });
 
   it('asks GitHub’s search for open pull requests requesting the token’s review, and maps what it finds', async () => {
@@ -395,6 +441,40 @@ describe('review requests', () => {
     const alices = (await reviews.listSessions(alice)).filter(s => s.prNumber === 1).map(s => s.id);
     const found = await service.reviewRequests(alice);
     expect(alices).toContain(found?.requests[0].session?.id);
+  });
+
+  it('counts what skipped repositories and hidden pull requests leave out of both lists, and names the repositories of both', async () => {
+    const skipper = (await users.findOrCreate('skipper@example.com')).id;
+    expect(await service.pullRepos(skipper)).toEqual([]);
+    await users.setGitHubToken(skipper, 'skipper-token');
+    github.reviewRequests['skipper-token'] = [
+      { owner: 'Acme', repo: 'widgets', number: 1, title: 'One', author: 'octocat', updatedAt: '2026-10-03T09:00:00Z' },
+      { owner: 'other', repo: 'tools', number: 2, title: 'Two', author: 'octocat', updatedAt: '2026-10-03T09:00:00Z' },
+    ];
+    github.ownPulls['skipper-token'] = [
+      { owner: 'acme', repo: 'widgets', number: 3, title: 'Three', author: 'skipper', draft: true, updatedAt: '2026-10-03T09:00:00Z' },
+      { owner: 'acme', repo: 'gadgets', number: 4, title: 'Four', author: 'skipper', updatedAt: '2026-10-03T09:00:00Z' },
+    ];
+    expect([...await service.pullRepos(skipper)].sort()).toEqual(['Acme/widgets', 'acme/gadgets', 'other/tools']);
+
+    await users.skipRepo(skipper, 'acme/widgets');
+    await users.hidePull(skipper, 'acme/gadgets#4');
+    const review = await service.reviewRequests(skipper);
+    expect(review?.requests.map(r => r.number)).toEqual([2]);
+    expect(review?.hidden).toBe(1);
+    const own = await service.ownPulls(skipper);
+    expect(own?.requests).toEqual([]);
+    expect(own?.hidden).toBe(2);
+    expect([...await service.pullRepos(skipper)].sort()).toEqual(['Acme/widgets', 'acme/gadgets', 'other/tools']);
+
+    github.failSearchWith = 500;
+    try {
+      expect(await service.pullRepos(skipper)).toEqual(['Acme/widgets', 'other/tools', 'acme/gadgets']);
+      await users.setGitHubToken(skipper, 'skipper-token-failing');
+      expect(await service.pullRepos(skipper)).toEqual([]);
+    } finally {
+      github.failSearchWith = null;
+    }
   });
 });
 

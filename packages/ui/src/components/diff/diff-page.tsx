@@ -30,6 +30,7 @@ import { DiffView, type DiffViewHandle } from './diff-view';
 import { Sidebar } from '../layout/sidebar';
 import { ShortcutModal } from '../layout/shortcut-modal';
 import { ReviewBanner } from '../layout/review-banner';
+import { canAskForReview, canReviewAgain, isUnreviewed } from '../../lib/review-status';
 import { MovedOnBanner } from '../layout/moved-on-banner';
 import { PullRequestPanel } from '../layout/pull-request-panel';
 import { AnswerBubble } from '../layout/answer-bubble';
@@ -138,6 +139,8 @@ export function DiffPage() {
   // A review's reading order arrives while it is written; it is applied when the reader reloads.
   const tours = useHeld(liveTours, arrival.watching);
   const activeTour = useMemo(() => pickActiveTour(readingOrderTours(tours)), [tours]);
+  const unreviewed = !!info && isUnreviewed(info, tours, threads);
+  const reviewAgain = !!info?.review && canAskForReview(agentListening, agentReachable) && canReviewAgain(info.review, unreviewed);
   const [reviewOrderEnabled, setReviewOrderEnabled] = useState(true);
   const [tourStepIndex, setTourStepIndex] = useState(TOUR_NOT_STARTED);
 
@@ -608,6 +611,7 @@ export function DiffPage() {
           onGitHubPulled={refreshAfterPost}
           mode={review.mode}
           onModeChange={review.setMode}
+          onReviewAgain={reviewAgain ? () => requestReview.mutate() : undefined}
         />
         {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
         {review.mode !== 'flow' && (
@@ -619,6 +623,7 @@ export function DiffPage() {
             review={info.review}
             findings={threads.length}
             ready={arrival.ready}
+            unreviewed={unreviewed}
             onOpenReview={() => {
               arrival.reload();
               review.setMode('flow', { brief: true });

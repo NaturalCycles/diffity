@@ -8,8 +8,8 @@ export function escapeHtml(value: string): string {
 }
 
 const STYLE = `
-  :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #fff; --line: #d1d9e0; --accent: #0969da; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #3d444d; --accent: #4493f8; } }
+  :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #fff; --line: #d1d9e0; --accent: #0969da; --hover: #f6f8fa; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #3d444d; --accent: #4493f8; --hover: #151b23; } }
   body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
   header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
   header .spacer { flex: 1; }
@@ -33,6 +33,17 @@ const STYLE = `
   .reload { display: inline-flex; padding: 4px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; }
   .reload svg { width: 16px; height: 16px; }
   .reload[aria-busy=true] svg { animation: spin 1s linear infinite; }
+  ul.plain { list-style: none; padding: 0; }
+  ul.plain li { padding: 2px 0; }
+  button.small { padding: 1px 8px; font-size: 12px; }
+  details.menu { position: relative; }
+  details.menu > summary { display: inline-block; list-style: none; padding: 7px 8px; line-height: 1; border-radius: 6px; color: var(--muted); font-weight: bold; }
+  details.menu > summary::-webkit-details-marker { display: none; }
+  details.menu > summary:hover, details.menu[open] > summary { color: var(--fg); background: var(--hover); }
+  .menu-items { position: absolute; right: 0; top: 100%; z-index: 1; margin-top: 4px; padding: 4px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px rgb(0 0 0 / 15%); white-space: nowrap; }
+  .menu-items form { margin: 0; }
+  .menu-items button { display: block; width: 100%; padding: 6px 12px; text-align: left; white-space: nowrap; color: inherit; background: none; border: 0; }
+  .menu-items button:hover, .menu-items button:focus-visible { background: var(--hover); }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .reload[aria-busy=true] svg { animation: none; } }
 `;
@@ -96,6 +107,7 @@ export function sessionsStatus(fetchedAt: number, now: number): string {
 /**
  * Keeps the sessions page current without reloading it: swaps in `/sessions/body` every minute while the tab
  * is visible, and from GitHub rather than the server's cache when the reload button asks. Needs SECTIONS_SCRIPT.
+ * Closes a row's open menu on a click outside it or on Escape.
  *
  * An expired IAP sign-in answers with a redirect to Google, which a fetch cannot follow; only reloading the page
  * signs in again. That happens on its own unless the reader is typing or away, and at most once per page load.
@@ -135,10 +147,24 @@ export const SESSIONS_SCRIPT = `(() => {
     if (!Number.isNaN(fetchedAt)) age.textContent = 'Updated ' + formatAge(Date.now() - fetchedAt);
   };
 
+  const openMenu = () => container.querySelector('details.menu[open]');
+  document.addEventListener('click', event => {
+    const menu = openMenu();
+    if (menu && !menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    const menu = openMenu();
+    if (event.key !== 'Escape' || !menu) return;
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  });
+
   const refresh = async fresh => {
     if (inFlight || signedOut) return;
-    // Swapping the content would take focus from the control a keyboard user is on; the next tick tries again.
-    if (!fresh && container.contains(document.activeElement)) return;
+    // Swapping the content would take focus from the control a keyboard user is on, or close an open menu;
+    // the next tick tries again. Asked again after the answer came, since either can happen while it loads.
+    const inUse = () => !fresh && (container.contains(document.activeElement) || !!openMenu());
+    if (inUse()) return;
     inFlight = true;
     reload.setAttribute('aria-busy', 'true');
     try {
@@ -150,6 +176,7 @@ export const SESSIONS_SCRIPT = `(() => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const template = document.createElement('template');
       template.innerHTML = await res.text();
+      if (inUse()) return;
       applySections(template.content);
       container.replaceChildren(template.content);
       const fetchedAt = res.headers.get('X-Fetched-At');
