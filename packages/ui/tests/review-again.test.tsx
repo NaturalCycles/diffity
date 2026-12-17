@@ -23,7 +23,7 @@ index 1111111..2222222 100644
  }
 `;
 
-const REVIEW_AGAIN = 'Review again at this head';
+const REVIEW_AGAIN = 'Review again';
 
 function run(state: ReviewState): ReviewRun {
   return { state, queuedAt: null, startedAt: null, doneAt: null, note: '' };

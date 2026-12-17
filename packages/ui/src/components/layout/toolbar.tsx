@@ -258,7 +258,7 @@ export function Toolbar(props: ToolbarProps) {
                   }}
                 >
                   <RefreshIcon className="w-3.5 h-3.5" />
-                  Review again at this head
+                  Review again
                 </button>
               )}
               <button

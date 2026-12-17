@@ -171,7 +171,7 @@ through *Reviewing… n findings so far* to **Review ready · Open the review**,
 findings and the reading order and opens the flow on its brief. An existing session that no agent
 has reviewed yet goes to the agent from its banner's **Ask your agent to review**, or from the
 **review** button beside it on the Sessions page. A session that already holds a review shows no
-such banner; its toolbar's options menu has **Review again at this head** instead. An agent hands a session
+such banner; its toolbar's options menu has **Review again** instead. An agent hands a session
 over with `create_session { …, review: true }`. While the agent works on requests, the Sessions
 page says **Agent working on n requests**. One review waits per session;
 `review_done` settles it, a review an agent has started is not handed to another, and one nobody
