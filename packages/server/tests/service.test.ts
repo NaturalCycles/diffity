@@ -285,15 +285,18 @@ describe('review requests', () => {
 
   it('keeps each user’s filters, with defaults until they are set, writing only the keys given', async () => {
     const carol = (await users.findOrCreate('carol@example.com')).id;
-    expect(await users.settings(carol)).toEqual(noFilters);
+    expect(await users.settings(carol)).toEqual({ ...noFilters, gettingStartedDismissed: false });
     await users.setSettings(carol, { skipTitles: ['Bump', 'release'], includeDrafts: true });
-    expect(await users.settings(carol)).toEqual({ ...noFilters, skipTitles: ['Bump', 'release'], includeDrafts: true });
+    expect(await users.settings(carol)).toEqual({ ...noFilters, skipTitles: ['Bump', 'release'], includeDrafts: true, gettingStartedDismissed: false });
     await users.skipRepo(carol, 'Acme/Widgets');
     await users.skipRepo(carol, 'acme/widgets');
     await users.hidePull(carol, 'Acme/Gadgets#7');
     expect(await users.settings(carol)).toEqual({
-      skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: ['acme/widgets'], hiddenPulls: ['acme/gadgets#7'],
+      skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: ['acme/widgets'], hiddenPulls: ['acme/gadgets#7'], gettingStartedDismissed: false,
     });
+    await users.setSettings(carol, { gettingStartedDismissed: true });
+    expect((await users.settings(carol)).gettingStartedDismissed).toBe(true);
+    expect((await users.settings(carol)).skipRepos).toEqual(['acme/widgets']);
     await users.setSettings(carol, { skipTitles: [] });
     expect((await users.settings(carol)).includeDrafts).toBe(true);
 
@@ -303,7 +306,7 @@ describe('review requests', () => {
     expect([...together.skipRepos].sort()).toEqual(['a/one', 'a/two', 'acme/widgets']);
     expect([...together.hiddenPulls].sort()).toEqual(['a/one#1', 'a/one#2', 'acme/gadgets#7']);
     await users.setSettings(carol, { skipRepos: ['acme/widgets'], hiddenPulls: ['acme/gadgets#7'] });
-    expect(await users.settings(alice)).toEqual(noFilters);
+    expect(await users.settings(alice)).toEqual({ ...noFilters, gettingStartedDismissed: false });
   });
 
   it('keeps the newest hidden pull requests, moving one hidden again to the newest end', async () => {
@@ -394,7 +397,7 @@ describe('review requests', () => {
     const found = await service.reviewRequests(bob, { now });
     expect(found?.hidden).toBe(1);
     expect(found?.requests.map(r => [r.number, r.session?.id ?? null])).toEqual([[1, newest.id], [2, null]]);
-    expect(found?.requests[0].session).toEqual({ id: newest.id, headSha: newest.headSha, createdAt: newest.createdAt });
+    expect(found?.requests[0].session).toEqual({ id: newest.id, headSha: newest.headSha, createdAt: newest.createdAt, review: 'none' });
 
     await users.setSettings(bob, { skipTitles: ['bump'], includeDrafts: true });
     expect((await service.reviewRequests(bob, { now: now + 30_000 }))?.requests.map(r => r.number)).toEqual([1, 3]);

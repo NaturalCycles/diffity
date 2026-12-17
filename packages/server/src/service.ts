@@ -17,7 +17,7 @@ import {
 import { isSha, isSafeRepoPath, isRepoName, keyedSerializer, MissingObjectError, type Mirrors, type NameStatus } from './git.js';
 import { GitHubApiError, type GitHubAccess, type GitHubApi, type ReviewCommentPayload, type ReviewRequest } from './github.js';
 import type { GitHubAppBot } from './github-app.js';
-import { prKey, type PrMeta, type ReviewSessionRecord, type Reviews } from './reviews.js';
+import { prKey, prSessionSummary, type PrMeta, type PrSessionSummary, type ReviewSessionRecord, type Reviews } from './reviews.js';
 import type { Users, UserSettings } from './users.js';
 import { followRename, reanchor, splitLines } from './anchor.js';
 import { DEFAULT_SEVERITIES, parseReviewConfig, REPO_CONFIG_FILE } from './repo-config.js';
@@ -70,7 +70,7 @@ export interface Standards {
 
 export interface ReviewRequestRow extends ReviewRequest {
   /** The user's newest session on this pull request, or their session at its current head. */
-  session: { id: string; headSha: string; createdAt: string } | null;
+  session: PrSessionSummary | null;
   /** The pull request's current head where the session is behind it; opening the session brings it there. */
   movedTo: string | null;
 }
@@ -137,7 +137,7 @@ async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Prom
   }));
 }
 
-export function filterReviewRequests(requests: ReviewRequest[], settings: UserSettings): ReviewRequest[] {
+export function filterReviewRequests(requests: ReviewRequest[], settings: Omit<UserSettings, 'gettingStartedDismissed'>): ReviewRequest[] {
   const skip = settings.skipTitles.map(pattern => pattern.trim().toLowerCase()).filter(Boolean);
   return filterSkipped(requests, settings).filter(request =>
     (settings.includeDrafts || !request.draft) && !skip.some(pattern => request.title.toLowerCase().includes(pattern)));
@@ -359,7 +359,7 @@ export class ReviewService {
         }
         const current = olderWork ? null : await this.reviews.prSessionAt(userId, row, head.headSha);
         if (current) {
-          row.session = { id: current.id, headSha: current.headSha, createdAt: current.createdAt };
+          row.session = prSessionSummary(current);
         } else {
           row.movedTo = head.headSha;
         }
@@ -409,7 +409,7 @@ export class ReviewService {
     }
   }
 
-  private async newestPrSession(session: ReviewSessionRecord): Promise<{ id: string; headSha: string; createdAt: string } | null> {
+  private async newestPrSession(session: ReviewSessionRecord): Promise<PrSessionSummary | null> {
     const pull = { owner: session.owner, repo: session.repo, number: session.prNumber! };
     return (await this.reviews.latestPrSessions(session.userId, [pull])).get(prKey(pull.owner, pull.repo, pull.number)) ?? null;
   }

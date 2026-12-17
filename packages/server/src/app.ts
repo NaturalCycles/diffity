@@ -6,7 +6,7 @@ import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middlew
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { AuthorizationParams } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { GENERAL_THREAD_FILE_PATH, type LiveStatusResponse } from '@diffity/api';
+import { GENERAL_THREAD_FILE_PATH, type LiveStatusResponse, type ReviewState } from '@diffity/api';
 import type { Config } from './config.js';
 import { WEB_SESSION_MAX_AGE_SECONDS, type Users, type User, type WebSessions } from './users.js';
 import { hashPresentedClientSecret, type OAuthProvider } from './oauth.js';
@@ -20,7 +20,7 @@ import { MAX_WAIT_SECONDS, type Live } from './live.js';
 import { routinePrompt, type Routine } from './routine.js';
 import { requestReview, requestUpdateIfDue } from './review-request.js';
 import { uiApiRouter } from './ui-api.js';
-import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, escapeHtml, page, sessionsStatus } from './html.js';
+import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, escapeHtml, page, relativeTime, sessionsStatus } from './html.js';
 import { randomToken } from './crypto.js';
 import {
   SESSION_COOKIE,
@@ -474,6 +474,9 @@ export function createApp(deps: AppDeps): express.Express {
     ]);
     sendPage(res, 200, 'Settings', `
       <h1>Settings</h1>
+      ${settings.gettingStartedDismissed
+        ? '<form method="post" action="/getting-started/show"><button type="submit">Show the getting-started guide on the Sessions page</button></form>'
+        : ''}
       <h2>GitHub access</h2>
       ${await gitHubSection(user)}
       <h2 id="review-requests">Pull request lists</h2>
@@ -488,9 +491,16 @@ export function createApp(deps: AppDeps): express.Express {
         <button type="submit">Save</button>
       </form>
       ${hiddenPullsList(settings.hiddenPulls)}
-      <h2>Call an agent</h2>
-      <p>When you ask for a review from this page, or ask a question while no agent is listening, diffity fires this Claude
-        routine with the session and a token that works on that session only.</p>
+      <h2 id="connect-agent">Connect an agent</h2>
+      <p>Add this server to Claude Code as an MCP connector; it signs you in through this page the first time.
+        Its <code>review</code> prompt holds the review method.</p>
+      <pre>claude mcp add --transport http diffity ${escapeHtml(mcpUrl.href)}</pre>
+      <p>Then ask in any agent chat, for example “Review &lt;pull request URL&gt; with diffity”. The agent reviews it and
+        gives you the session’s link.</p>
+      <h2 id="call-agent">Call an agent</h2>
+      <p>Optional: an agent chat with the connector above is all diffity needs. With this Claude routine, the attendant,
+        diffity calls an agent for you: when you ask for a review from the Sessions page, or ask a question while no agent
+        is listening, it fires the routine with the session and a token that works on that session only.</p>
       <details>
         <summary>Set up the routine</summary>
         <ol>
@@ -499,7 +509,7 @@ export function createApp(deps: AppDeps): express.Express {
             <code>${escapeHtml(publicUrl.host)}</code>; no diffity secret is needed, the token arrives in the payload.
             Prompt: the one below. Save, then copy the fire URL and the API key the trigger shows.</li>
           <li>Paste them in the form below and save. The key is never shown again; an empty key on a later save keeps it.</li>
-          <li>Try it: <strong>Create and review</strong> a pull request on the Sessions page. The session page says
+          <li>Try it: <strong>Review</strong> a pull request on the Sessions page. The session page says
             “Agent called, starting…” and then “Agent listening”.</li>
         </ol>
         <p>The routine’s prompt must be the one below. It rarely changes: each run fetches its review method from diffity,
@@ -519,10 +529,6 @@ export function createApp(deps: AppDeps): express.Express {
       ${routineSettings.url || routineSettings.keySet
         ? '<form method="post" action="/settings/routine"><input type="hidden" name="clear" value="1"><button type="submit">Remove</button></form>'
         : ''}
-      <h2>Connect an agent</h2>
-      <p>Add this server to Claude Code as an MCP connector; it signs you in through this page the first time.
-        Its <code>review</code> prompt holds the review method.</p>
-      <pre>claude mcp add --transport http diffity ${escapeHtml(mcpUrl.href)}</pre>
       <script src="/settings.js"></script>`, user, [], true);
   });
 
@@ -595,6 +601,18 @@ export function createApp(deps: AppDeps): express.Express {
     res.redirect(303, '/settings');
   });
 
+  for (const [path, dismissed] of [['/getting-started/dismiss', true], ['/getting-started/show', false]] as const) {
+    app.post(path, sameOrigin, forms, async (req, res) => {
+      const user = await userFor(req);
+      if (!user) {
+        notSignedIn(res, '/');
+        return;
+      }
+      await users.setSettings(user.id, { gettingStartedDismissed: dismissed });
+      res.redirect(303, '/');
+    });
+  }
+
   app.get('/github/connect', async (req, res) => {
     const user = await userFor(req);
     if (!user) {
@@ -649,11 +667,10 @@ export function createApp(deps: AppDeps): express.Express {
 
   /** Who one of the user's own pull requests is waiting on. */
   const ownStatus = (request: ReviewRequestRow): string => {
-    const parts = request.draft ? [draftBadge] : [];
     if (!request.requestedReviewers) {
-      parts.push('<span class="muted" title="GitHub did not let diffity read its reviews; is the diffity App installed on this repository?">Status unknown</span>');
-      return parts.join(' ');
+      return '<span class="muted" title="GitHub did not let diffity read its reviews; is the diffity App installed on this repository?">Status unknown</span>';
     }
+    const parts: string[] = [];
     const reviewers = request.requestedReviewers;
     const openThreads = request.openThreads ?? 0;
     if (openThreads === 0 && request.moreThreads) {
@@ -682,8 +699,9 @@ export function createApp(deps: AppDeps): express.Express {
     empty: string,
     list: () => Promise<{ rows: ReviewRequestRow[]; hidden: number; fetchedAt: number } | null>,
     reachable: boolean,
+    now: number,
     own = false,
-  ): Promise<{ html: string; fetchedAt: number | null; failed?: true }> => {
+  ): Promise<{ html: string; fetchedAt: number | null; failed?: true; rows: ReviewRequestRow[] | null }> => {
     let found: { rows: ReviewRequestRow[]; hidden: number; fetchedAt: number } | null;
     try {
       found = await list();
@@ -692,45 +710,36 @@ export function createApp(deps: AppDeps): express.Express {
         html: section(heading, `<p class="error">GitHub could not be asked: ${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`),
         fetchedAt: null,
         failed: true,
+        rows: [],
       };
     }
     if (!found) {
-      return { html: section(heading, `<p class="muted"><a href="/settings">Connect GitHub on Settings</a> to see ${connectFor}.</p>`), fetchedAt: null };
+      return { html: section(heading, `<p class="muted"><a href="/settings">Connect GitHub on Settings</a> to see ${connectFor}.</p>`), fetchedAt: null, rows: null };
     }
     const hidden = found.hidden > 0 ? ` <span class="muted">(${found.hidden} hidden by your <a href="/settings#review-requests">filters</a>)</span>` : '';
     if (found.rows.length === 0) {
-      return { html: section(heading, `<p>${empty}${hidden}</p>`, 0), fetchedAt: found.fetchedAt };
+      return { html: section(heading, `<p>${empty}${hidden}</p>`, 0), fetchedAt: found.fetchedAt, rows: [] };
     }
     const rows = found.rows.map(request => {
       const slug = `${request.owner}/${request.repo}`;
-      const action = request.session
-        ? `<a href="/s/${escapeHtml(request.session.id)}/" target="_blank" rel="noopener"${request.movedTo
-          ? ` title="${escapeHtml(`Reviewed at ${request.session.headSha.slice(0, 7)}; opens on the current head, ${request.movedTo.slice(0, 7)}`)}"`
-          : ''}>open · ${escapeHtml((request.movedTo ?? request.session.headSha).slice(0, 7))}</a>${reachable
-          ? ` <form class="inline" method="post" action="/sessions/${escapeHtml(request.session.id)}/review-request"><button type="submit">review</button></form>`
-          : ''}`
-        : `<form class="inline" method="post" action="/sessions" target="_blank">
-             <input type="hidden" name="repo" value="${escapeHtml(slug)}">
-             <input type="hidden" name="pr" value="${request.number}">
-             ${reachable
-               ? '<input type="hidden" name="review" value="1"><button type="submit">Create and review</button>'
-               : '<button type="submit">Create session</button>'}
-           </form>`;
+      const meta = [
+        `<a href="${escapeHtml(request.url)}">${escapeHtml(`${slug}#${request.number}`)}</a>`,
+        ...(own ? [] : [escapeHtml(request.author)]),
+        `<span class="nowrap">updated ${relativeTime(request.updatedAt, now)}</span>`,
+      ].join(' <span class="sep" aria-hidden="true">·</span> ');
       return `
       <tr>
-        <td><a href="${escapeHtml(request.url)}">${escapeHtml(`${slug}#${request.number}`)}</a></td>
-        <td>${escapeHtml(request.title)}${!own && request.draft ? ` ${draftBadge}` : ''}</td>
-        <td>${own ? ownStatus(request) : escapeHtml(request.author)}</td>
-        <td class="muted">${escapeHtml(request.updatedAt.slice(0, 16).replace('T', ' '))}</td>
-        <td>${action}</td>
-        <td>${pullMenu(slug, request.number)}</td>
+        <td><div class="row-title">${escapeHtml(request.title)}${request.draft ? draftBadge : ''}</div><div class="row-meta">${meta}</div></td>
+        ${own ? `<td class="row-status">${ownStatus(request)}</td>` : ''}
+        <td class="row-actions"><div class="actions">${pullActions(request, slug, reachable)}${pullMenu(slug, request.number)}</div></td>
       </tr>`;
     }).join('');
     return {
       html: section(heading, `
-      <table><tr><th>Pull request</th><th>Title</th><th>${own ? 'Status' : 'Author'}</th><th>Updated</th><th></th><th></th></tr>${rows}</table>
+      <table class="rows"><thead class="sr-only"><tr><th>Pull request</th>${own ? '<th>Status</th>' : ''}<th>Actions</th></tr></thead><tbody>${rows}</tbody></table>
       ${hidden ? `<p>${hidden}</p>` : ''}`, found.rows.length),
       fetchedAt: found.fetchedAt,
+      rows: found.rows,
     };
   };
 
@@ -742,33 +751,42 @@ export function createApp(deps: AppDeps): express.Express {
     const now = Date.now();
     const status = await live.userStatus(user.id);
     const listening = status.listening;
-    const reachable = listening || (await routine.configured(user.id));
+    const [routineConfigured, settings] = await Promise.all([routine.configured(user.id), users.settings(user.id)]);
+    const reachable = listening || routineConfigured;
     const [requests, own, sessions] = await Promise.all([
       pullsSection('Awaiting your review', 'pull requests waiting for your review', 'Nothing is waiting for your review.', async () => {
         const found = await service.reviewRequests(user.id, { now, fresh });
         return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt };
-      }, reachable),
+      }, reachable, now),
       pullsSection('Your open pull requests', 'your open pull requests', 'You have no open pull requests.', async () => {
         const found = await service.ownPulls(user.id, { now, fresh });
         return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt };
-      }, reachable, true),
+      }, reachable, now, true),
       reviews.listSessions(user.id),
     ]);
+    const guide = settings.gettingStartedDismissed ? '' : gettingStarted({
+      gitHub: requests.rows !== null,
+      agent: status.lastPollAt !== null || sessions.some(session => session.review.startedAt !== null || session.review.doneAt !== null),
+      routine: routineConfigured,
+      session: sessions.some(session => session.review.doneAt !== null),
+      examplePull: requests.rows?.[0]?.url ?? own.rows?.[0]?.url ?? null,
+      mcpUrl: mcpUrl.href,
+    });
     const rows = sessions.map(session => `
       <tr>
-        <td><a href="/s/${session.id}/" target="_blank" rel="noopener">${escapeHtml(`${session.owner}/${session.repo}`)}</a></td>
-        <td>${escapeHtml(describeSession(session))}</td>
-        <td class="muted">${escapeHtml(session.createdAt.slice(0, 16).replace('T', ' '))}</td>
+        <td><a class="row-title" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">${escapeHtml(describeSession(session))}</a>
+          <div class="row-meta">${escapeHtml(`${session.owner}/${session.repo}`)} <span class="sep" aria-hidden="true">·</span> <span class="nowrap">created ${relativeTime(session.createdAt, now)}</span></div></td>
       </tr>`).join('');
     const agent = status.working > 0
       ? `<p><strong>Agent working on ${status.working} request${status.working === 1 ? '' : 's'}</strong></p>`
       : listening
-        ? '<p><strong>Agent listening</strong> <span class="muted">· Create and review hands a pull request to it</span></p>'
+        ? '<p><strong>Agent listening</strong> <span class="muted">· Review hands a pull request to it</span></p>'
         : '';
-    const html = agent + requests.html + own.html + (sessions.length > 0
-      ? section('Your review sessions', `<table><tr><th>Repository</th><th>Change</th><th>Created</th></tr>${rows}</table>`, sessions.length)
-      : section('No review sessions yet', `<p>Ask your agent to <code>create_session</code> through the diffity MCP connector.
-         See <a href="/settings">settings</a> for how to add it.</p>`));
+    const html = guide + agent + requests.html + own.html + (sessions.length > 0
+      ? section('Your review sessions', `<table class="rows"><thead class="sr-only"><tr><th>Session</th></tr></thead><tbody>${rows}</tbody></table>`, sessions.length)
+      : section('No review sessions yet', settings.gettingStartedDismissed
+        ? '<p>Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.</p>'
+        : '<p class="muted">Your sessions show here once you follow the getting-started steps above.</p>'));
     const fetched = [requests.fetchedAt, own.fetchedAt].filter((at): at is number => at !== null);
     return { html, fetchedAt: fetched.length > 0 ? Math.min(...fetched) : now, failed: !!(requests.failed || own.failed) };
   };
@@ -928,6 +946,89 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   return app;
+}
+
+/**
+ * A pull request row's buttons, the same shape on every row: the state of the user's session as a badge, then a
+ * quiet button to ask for another review, then one primary button that opens the session or creates it.
+ */
+function pullActions(request: ReviewRequestRow, slug: string, reachable: boolean): string {
+  if (!request.session) {
+    return `<form method="post" action="/sessions" target="_blank">
+             <input type="hidden" name="repo" value="${escapeHtml(slug)}">
+             <input type="hidden" name="pr" value="${request.number}">
+             ${reachable
+               ? '<input type="hidden" name="review" value="1"><button type="submit" class="btn btn-primary" title="Creates a review session and asks your agent to review it">Review</button>'
+               : '<button type="submit" class="btn btn-primary" title="Creates a review session; your agent reviews it when you ask it to">Create session</button>'}
+           </form>`;
+  }
+  const session = request.session;
+  const reviewing = session.review === 'queued' || session.review === 'claimed' || session.review === 'reviewing';
+  const again = reachable && !reviewing
+    ? `<form method="post" action="/sessions/${escapeHtml(session.id)}/review-request"><button type="submit" class="btn btn-quiet" title="${request.movedTo
+      ? 'Asks your agent to update the review for the new commits'
+      : 'Asks your agent to review this session again'}">${session.review === 'none' && !request.movedTo ? 'Review' : 'Review again'}</button></form>`
+    : '';
+  const title = request.movedTo
+    ? `Reviewed at ${session.headSha.slice(0, 7)}; opens on the current head, ${request.movedTo.slice(0, 7)}`
+    : `Opens the session at ${session.headSha.slice(0, 7)}`;
+  return `${reviewBadge(session.review, request.movedTo !== null)}${again}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener" title="${escapeHtml(title)}">Open</a>`;
+}
+
+/** Where the user's session on a pull request stands; nothing for a session no agent was asked to review. */
+function reviewBadge(state: ReviewState, moved: boolean): string {
+  if (moved) {
+    return '<span class="badge badge-attention" title="The pull request has commits the session does not show yet">New commits</span>';
+  }
+  switch (state) {
+    case 'queued':
+    case 'claimed':
+    case 'reviewing':
+      return '<span class="badge badge-progress">Reviewing</span>';
+    case 'done':
+      return '<span class="badge badge-done">Reviewed</span>';
+    case 'stale':
+      return '<span class="badge badge-danger" title="No agent took the review request">Not picked up</span>';
+    case 'none':
+      return '';
+  }
+}
+
+/** The steps a new user takes, each marked done where the page can tell. */
+function gettingStarted(input: {
+  gitHub: boolean;
+  agent: boolean;
+  routine: boolean;
+  session: boolean;
+  examplePull: string | null;
+  mcpUrl: string;
+}): string {
+  const step = (done: boolean, number: number, title: string, body: string): string => `
+      <li${done ? ' class="done"' : ''}><span class="step-mark" aria-hidden="true">${done ? '✓' : number}</span>
+        <div><div class="step-title">${title}${done ? '<span class="sr-only"> (done)</span>' : ''}</div><p class="step-body">${body}</p></div></li>`;
+  const example = `Review ${input.examplePull ?? '<pull request URL>'} with diffity`;
+  return `<section class="getting-started" aria-labelledby="getting-started">
+    <form method="post" action="/getting-started/dismiss"><button type="submit" class="dismiss" aria-label="Dismiss" title="Hide this guide; Settings can show it again">×</button></form>
+    <h2 id="getting-started">Getting started</h2>
+    <p>An agent reviews a pull request, and you read its review here as a guided flow: a brief of the change, the
+      author’s decisions, interface changes and findings, and at the end you post what you keep to GitHub.</p>
+    <ol class="steps">${[
+      step(input.gitHub, 1, 'Connect GitHub', 'diffity reads pull requests and posts reviews with your GitHub access. Connect it on <a href="/settings">Settings</a>.'),
+      step(input.agent, 2, 'Connect your agent',
+        `Add diffity as an MCP connector, in Claude Code with <code>claude mcp add --transport http diffity ${escapeHtml(input.mcpUrl)}</code>
+        (<a href="/settings#connect-agent">Connect an agent</a> on Settings). Then ask in any agent chat:
+        <q>${escapeHtml(example)}</q>. The agent reviews it and gives you the session’s link.
+        <strong>That is all you need to use diffity.</strong>`),
+      step(input.routine, 3, 'Set up the attendant routine<span class="badge">Optional</span>',
+        `For convenience only: a Claude routine diffity calls for you, so <strong>Review</strong> on this page starts a
+        review without an agent chat open, and <strong>Ask the agent</strong> questions get an answer while no chat
+        listens. See <a href="/settings#call-agent">Call an agent</a> on Settings.`),
+      step(input.session, 4, 'Read a review',
+        'Open a session. The flow takes you through it: <kbd>K</kbd> keeps a finding or agrees with a decision, <kbd>X</kbd> dismisses a finding, '
+        + '<kbd>Q</kbd> asks the agent about a finding or writes a question to the author on a decision, <kbd>J</kbd> decides later. The last screen posts what you kept to the pull request.'),
+    ].join('')}
+    </ol>
+  </section>`;
 }
 
 /** The `⋯` menu at the end of a pull request row on the Sessions page; works without script. */

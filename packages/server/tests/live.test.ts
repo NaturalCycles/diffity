@@ -625,13 +625,13 @@ describe('the attendant over HTTP', () => {
       expect(await status()).toEqual({ listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false });
       const before = await (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text();
       expect(before).not.toContain('Agent listening');
-      expect(before).toContain('<button type="submit">Create session</button>');
+      expect(before).toContain('>Create session</button>');
 
       await poll((await userToken()).token);
       expect((await status()).listening).toBe(true);
       const after = await (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text();
       expect(after).toContain('<strong>Agent listening</strong>');
-      expect(after).toContain('<input type="hidden" name="review" value="1"><button type="submit">Create and review</button>');
+      expect(after).toContain('<input type="hidden" name="review" value="1"><button type="submit" class="btn btn-primary" title="Creates a review session and asks your agent to review it">Review</button>');
       expect((await fetch(`${server.base}/api/live/status`, { headers: { cookie: bobCookie } }).then(res => res.json())).listening).toBe(false);
     } finally {
       await server.users.setGitHubToken(aliceId, null);

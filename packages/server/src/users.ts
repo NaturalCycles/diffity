@@ -19,6 +19,8 @@ export interface UserSettings {
   skipRepos: string[];
   /** Pull requests as `owner/name#number`, repository lowercase, that neither list shows; newest last. */
   hiddenPulls: string[];
+  /** The user closed the getting-started guide on the Sessions page. */
+  gettingStartedDismissed: boolean;
 }
 
 export const MAX_HIDDEN_PULLS = 200;
@@ -178,6 +180,7 @@ function readSettings(row: SettingsRow | null | undefined): UserSettings {
     includeDrafts: stored.includeDrafts === true,
     skipRepos: [...new Set(strings(stored.skipRepos).map(slug => slug.toLowerCase()))],
     hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
+    gettingStartedDismissed: stored.gettingStartedDismissed === true,
   };
 }
 
