@@ -21,7 +21,7 @@ import {
   type SessionAccess,
   type UserPreferences,
 } from '@diffity/api';
-import type { ReviewSessionRecord } from './reviews.js';
+import { UnknownStepError, type ReviewSessionRecord } from './reviews.js';
 import { describeSession, ServiceError, type ReviewService } from './service.js';
 import { splitLines } from './anchor.js';
 import type { User, Users } from './users.js';
@@ -103,7 +103,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         if (!res.headersSent) {
           fail(
             res,
-            err instanceof ServiceError ? err.status : 500,
+            statusOf(err),
             err instanceof Error ? err.message : String(err),
             err instanceof ServiceError ? err.details : undefined,
           );
@@ -249,6 +249,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       author: author(user),
       anchorContent: body.anchorContent,
       kind: body.ask ? 'aside' : body.kind ?? 'review',
+      stepId: body.stepId,
     });
     if (body.ask) {
       await ask(scoped, thread.id, thread.comments[0].id);
@@ -369,4 +370,11 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.use((_req: Request, res: Response) => fail(res, 404, 'Not found'));
   return router;
+}
+
+function statusOf(err: unknown): number {
+  if (err instanceof ServiceError) {
+    return err.status;
+  }
+  return err instanceof UnknownStepError ? 400 : 500;
 }

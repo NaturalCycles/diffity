@@ -58,6 +58,7 @@ pull request. On each item the reader keeps a finding for the pull request or ag
 author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept in
 the browser. On a decision or an interface change, **Ask the agent** (no key) asks the agent about
 the step's lines; the step stays shown and undecided, and lists that conversation under its code.
+The conversation belongs to that step only, even where other steps cover the same lines.
 The reader can reorder the decisions, interface changes and findings by dragging a section's
 heading in the left rail by its handle, or with the arrow keys on the handle; the queue follows that
 order in every review.

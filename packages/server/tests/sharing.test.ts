@@ -148,14 +148,14 @@ beforeAll(async () => {
     { reviewUrl: 'https://github.com/acme/widgets/pull/1#pullrequestreview-1', headSha: session.headSha },
   );
   postedThread = (await reviews.getThread(aliceId, posted.id))!;
+  const tour = await reviews.createTour(aliceId, session.id, 'Reading order', 'Start at src.ts');
+  const decision = await reviews.addTourStep(aliceId, tour.id, { filePath: 'src.ts', startLine: 10, endLine: 10, body: 'The change', annotation: 'a', kind: 'decision' });
+  await reviews.addTourStep(aliceId, tour.id, { filePath: 'added.ts', startLine: 1, endLine: 1, body: 'The new file', annotation: 'b', kind: 'interface' }, { changedAt: session.headSha });
   askThread = await reviews.createThread({
     userId: aliceId, sessionId: session.id, filePath: 'src.ts', side: 'new', startLine: 7, endLine: 7,
-    body: 'Why line seven?', author: { name: 'alice', type: 'user' }, kind: 'aside',
+    body: 'Why line seven?', author: { name: 'alice', type: 'user' }, kind: 'aside', stepId: decision.id,
   });
   await server.live.ask(aliceId, session.id, askThread.id, askThread.comments[0].id);
-  const tour = await reviews.createTour(aliceId, session.id, 'Reading order', 'Start at src.ts');
-  await reviews.addTourStep(aliceId, tour.id, { filePath: 'src.ts', startLine: 10, endLine: 10, body: 'The change', annotation: 'a', kind: 'decision' });
-  await reviews.addTourStep(aliceId, tour.id, { filePath: 'added.ts', startLine: 1, endLine: 1, body: 'The new file', annotation: 'b', kind: 'interface' }, { changedAt: session.headSha });
   await reviews.updateTourStatus(aliceId, tour.id, 'ready');
   await reviews.setFileGroups(aliceId, session.id, [{ title: 'Widget', files: ['src.ts', 'added.ts'], note: 'Line ten.' }]);
   await reviews.recordPostedReview(aliceId, session.id, { url: 'https://github.com/acme/widgets/pull/1#pullrequestreview-1', event: 'COMMENT' });
@@ -252,6 +252,8 @@ describe('a session shared by its link', () => {
 
   it('copies the review into the guest’s own session, and copies nothing a second time', async () => {
     const reviews = server.service.reviews;
+    // A step that no longer exists has no copy, so a thread asked on it is copied without one.
+    await server.db.query('UPDATE threads SET tour_step_id = $1 WHERE id = $2', ['gone', postedThread.id]);
     const sourceThreads = await reviews.threadsForSession(aliceId, session.id);
     const sourceTours = await reviews.toursForSession(aliceId, session.id);
     const requests = github.requests.length;
@@ -279,6 +281,7 @@ describe('a session shared by its link', () => {
       ...thread,
       id: undefined,
       sessionId: undefined,
+      stepId: undefined,
       comments: thread.comments.map(comment => ({ ...comment, id: undefined, ask: undefined })),
     });
     const posted = threads.find(thread => thread.githubCommentId === 4242)!;
@@ -307,6 +310,10 @@ describe('a session shared by its link', () => {
     });
     expect(tours.map(stripTour)).toEqual(sourceTours.map(stripTour));
     expect(tours[0].steps.map(step => [step.kind, step.change])).toEqual([['decision', null], ['interface', 'new']]);
+    // A question keeps its step, as the copy's step; one on a step that is gone has none.
+    expect(sourceThreads.find(thread => thread.id === askThread.id)?.stepId).toBe(sourceTours[0].steps[0].id);
+    expect(asked.stepId).toBe(tours[0].steps[0].id);
+    expect(threads.filter(thread => thread.id !== asked.id).map(thread => thread.stepId)).toEqual([null, null, null, null]);
 
     // The source is unchanged.
     expect(await reviews.threadsForSession(aliceId, session.id)).toEqual(sourceThreads);

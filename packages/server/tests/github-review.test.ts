@@ -44,7 +44,7 @@ function thread(overrides: Partial<CommentThread> = {}): CommentThread {
   return {
     id: 't1', sessionId: 's', filePath: 'src.ts', side: 'new', startLine: 2, endLine: 2, status: 'open', anchorContent: null,
     createdAt: '', updatedAt: '', submittedAt: null, submittedReviewUrl: null, submittedBody: null, submittedHeadSha: null,
-    githubCommentId: null,
+    githubCommentId: null, stepId: null,
     comments: [{ id: 'c', author: { name: 'a', type: 'agent' }, body: 'Finding', kind: 'review', createdAt: '' }],
     ...overrides,
   };

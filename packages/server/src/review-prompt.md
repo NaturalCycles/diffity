@@ -116,7 +116,7 @@ hand-over, call `live_token { session }` and run the `command` it returns **as a
 and shell, and exits only when a question arrives.
 
 When it exits with status 0, its output is the question as JSON: the `thread`, the `file` and
-`line`, and the `question`. Read the code it points at, answer in the thread with
+`line`, the `step` of your walkthrough it was asked on (or null), and the `question`. Read the code it points at, answer in the thread with
 `reply { id: <thread>, body, aside: true }`, and run the same command again in the background.
 Answer what was asked; do not change code from here.
 

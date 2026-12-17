@@ -276,6 +276,13 @@ export const MIGRATIONS: Migration[] = [
         CONSTRAINT tour_steps_change_check CHECK (change IN ('new', 'changed'));
     `,
   },
+  {
+    version: 10,
+    // No foreign key: a conversation outlives the walkthrough step it was asked on.
+    sql: `
+      ALTER TABLE threads ADD COLUMN tour_step_id TEXT;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */
