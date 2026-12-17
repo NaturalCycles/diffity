@@ -833,11 +833,14 @@ export function createApp(deps: AppDeps): express.Express {
       notSignedIn(res, req.originalUrl);
       return;
     }
-    const session = await reviews.getSession(user.id, req.params.sid);
-    if (!session || session.id !== req.params.sid) {
-      sendPage(res, 404, 'Not found', '<h1>No such session</h1><p><a href="/">Your sessions</a></p>', user);
+    const view = await service.viewSession(user.id, req.params.sid);
+    if (!view || view.session.id !== req.params.sid) {
+      sendPage(res, 404, 'Not found', `<h1>No such session</h1>
+        <p>No such session, or you cannot read its repository. Connect GitHub on <a href="/settings">Settings</a> if you have not.</p>
+        <p><a href="/">Your sessions</a></p>`, user);
       return;
     }
+    const { session } = view;
     const html = indexHtml();
     if (!html) {
       sendPage(res, 503, 'Not built', '<h1>The review UI is not built</h1><p>Run <code>pnpm build</code> at the repository root.</p>', user);

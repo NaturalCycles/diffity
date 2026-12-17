@@ -12,6 +12,7 @@ import { wasSubmitted } from '../../lib/review-submission';
 import { pullOutcome } from '../../lib/pull-outcome';
 import { useReviewSubmission } from '../../hooks/use-review-submission';
 import { ReviewEventButtons } from './review-event-buttons';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 dayjs.extend(relativeTime);
 
@@ -27,6 +28,8 @@ interface GitHubDialogProps {
 
 export function GitHubDialog(props: GitHubDialogProps) {
   const { details, threads, sessionId, reviewInProgress, onPulled, onClose } = props;
+  const readOnly = useReadOnly();
+  const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const [commentCount, setCommentCount] = useState(details.commentCount);
   const [pulling, setPulling] = useState(false);
   const review = useReviewSubmission({
@@ -57,7 +60,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
   }, [onClose]);
 
   const handlePull = async () => {
-    if (!sessionId || commentCount === 0) {
+    if (!sessionId || commentCount === 0 || readOnly) {
       return;
     }
     setPulling(true);
@@ -121,6 +124,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 placeholder="What the reviewer should take away, beyond the comments on the lines."
                 value={review.summary}
                 onChange={e => review.setSummary(e.target.value)}
+                readOnly={readOnly}
+                title={lockedTitle}
                 autoFocus
               />
             ) : (
@@ -128,8 +133,10 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 <span className="flex-1 min-w-40">No summary. Each comment stands on its line.</span>
                 <button
                   type="button"
-                  className="px-2 py-1 rounded-md border border-border bg-bg text-text-secondary hover:bg-hover cursor-pointer"
+                  className="px-2 py-1 rounded-md border border-border bg-bg text-text-secondary hover:bg-hover cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   onClick={review.openSummary}
+                  disabled={readOnly}
+                  title={lockedTitle}
                 >
                   Write a summary
                 </button>
@@ -144,8 +151,10 @@ export function GitHubDialog(props: GitHubDialogProps) {
               </span>
               {submittable.length > 0 && (
                 <button
-                  className="text-[11px] text-accent hover:underline cursor-pointer"
+                  className="text-[11px] text-accent hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   onClick={review.toggleAll}
+                  disabled={readOnly}
+                  title={lockedTitle}
                 >
                   {chosen.length === submittable.length ? 'Deselect all' : 'Select all'}
                 </button>
@@ -163,12 +172,16 @@ export function GitHubDialog(props: GitHubDialogProps) {
                       type="checkbox"
                       checked={review.isChosen(thread.id)}
                       onChange={() => review.toggle(thread.id)}
-                      className="accent-accent cursor-pointer w-3 h-3 mt-0.5 shrink-0"
+                      disabled={readOnly}
+                      title={lockedTitle}
+                      className="accent-accent cursor-pointer w-3 h-3 mt-0.5 shrink-0 disabled:cursor-not-allowed"
                       aria-label={`Include ${thread.filePath}:${lineLabel(thread)}`}
                     />
                     <button
-                      className="min-w-0 flex-1 text-left cursor-pointer"
+                      className="min-w-0 flex-1 text-left cursor-pointer disabled:cursor-not-allowed"
                       onClick={() => review.toggle(thread.id)}
+                      disabled={readOnly}
+                      title={lockedTitle}
                     >
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-[11px] font-medium text-text truncate">
@@ -222,7 +235,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 <button
                   type="button"
                   onClick={() => void review.submit(true)}
-                  disabled={submitting || updating || !canSubmit}
+                  disabled={readOnly || submitting || updating || !canSubmit}
+                  title={lockedTitle}
                   className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-bg hover:bg-hover text-text-secondary cursor-pointer disabled:opacity-50"
                 >
                   Post to {details.headSha.slice(0, 7)} anyway
@@ -230,7 +244,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 <button
                   type="button"
                   onClick={() => void review.update()}
-                  disabled={submitting || updating || !sessionId}
+                  disabled={readOnly || submitting || updating || !sessionId}
+                  title={lockedTitle}
                   className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover cursor-pointer disabled:opacity-50"
                 >
                   Update to {movedTo.slice(0, 7)}
@@ -247,7 +262,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
               />
               <button
                 onClick={() => void review.submit()}
-                disabled={submitting || !canSubmit}
+                disabled={readOnly || submitting || !canSubmit}
+                title={lockedTitle}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 {submitting ? (
@@ -270,7 +286,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
             {commentCount > 0 && sessionId && (
               <button
                 onClick={handlePull}
-                disabled={pulling}
+                disabled={readOnly || pulling}
+                title={lockedTitle}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-bg-tertiary text-text-secondary hover:text-text transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 {pulling ? (

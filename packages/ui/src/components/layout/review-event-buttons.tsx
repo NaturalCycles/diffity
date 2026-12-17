@@ -1,6 +1,7 @@
 import type { ReviewEvent } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { REVIEW_EVENT_LABELS } from '../../lib/review-submission';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface ReviewEventButtonsProps {
   value: ReviewEvent;
@@ -15,6 +16,7 @@ interface ReviewEventButtonsProps {
 /** The review type, one pressed button of three. */
 export function ReviewEventButtons(props: ReviewEventButtonsProps) {
   const { value, onChange, ownPullRequest, buttonClassName, className } = props;
+  const readOnly = useReadOnly();
   return (
     <div role="group" aria-label="Review type" className={cn('flex flex-wrap items-center gap-1', className)}>
       {(Object.keys(REVIEW_EVENT_LABELS) as ReviewEvent[]).map(event => {
@@ -29,8 +31,8 @@ export function ReviewEventButtons(props: ReviewEventButtonsProps) {
               buttonClassName ?? 'px-2 py-1 text-[11px]',
             )}
             onClick={() => onChange(event)}
-            disabled={blocked}
-            title={blocked ? 'GitHub does not allow this on your own pull request' : undefined}
+            disabled={blocked || readOnly}
+            title={readOnly ? READ_ONLY_TITLE : blocked ? 'GitHub does not allow this on your own pull request' : undefined}
             aria-pressed={value === event}
           >
             {REVIEW_EVENT_LABELS[event]}

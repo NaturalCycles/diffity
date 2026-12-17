@@ -3,6 +3,7 @@ import { canAskForReview, reviewStatus } from '../../lib/review-status';
 import { Spinner } from '../icons/spinner';
 import { StaleReviewHint } from '../layout/review-banner';
 import { FlowButton } from './flow-button';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface ReviewWaitingProps {
   review: ReviewRun;
@@ -24,6 +25,7 @@ const MAX_FINDING_BARS = 12;
  */
 export function ReviewWaiting(props: ReviewWaitingProps) {
   const { review, findings, agentListening, agentCalled, agentReachable, onRequestReview, prUrl, onOpenDiff } = props;
+  const readOnly = useReadOnly();
   const stale = review.state === 'stale';
   const status = reviewStatus(review, { findings, agentCalled, ready: review.state === 'done' });
 
@@ -42,7 +44,9 @@ export function ReviewWaiting(props: ReviewWaitingProps) {
             <>
               <p className="max-w-[60ch] text-sm text-text-secondary"><StaleReviewHint /></p>
               {canAskForReview(agentListening, agentReachable) && (
-                <FlowButton variant="primary" onClick={onRequestReview}>Ask again</FlowButton>
+                <FlowButton variant="primary" onClick={onRequestReview} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
+                  Ask again
+                </FlowButton>
               )}
             </>
           )}

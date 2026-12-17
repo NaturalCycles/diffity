@@ -20,6 +20,9 @@ import type { ViewMode } from '../../lib/diff-utils';
 import type { ReviewMode } from '../../lib/review-mode';
 import type { CommentThread } from '../comments/types';
 import { isThreadResolved } from '../comments/types';
+import { toast } from 'sonner';
+import { CopyIcon } from '../icons/copy-icon';
+import { useReadOnly } from '../../lib/read-only';
 
 interface ToolbarProps {
   reviewInProgress?: boolean;
@@ -144,6 +147,7 @@ export function Toolbar(props: ToolbarProps) {
     mode,
     onModeChange,
   } = props;
+  const readOnly = useReadOnly();
   // A review being posted when the reader moved to the pull request's current head picks up where it was.
   // In the flow, its post screen takes the draft up instead.
   const [showGitHub, setShowGitHub] = useState(() => mode !== 'flow' && !!sessionId && hasReviewDraft(sessionId));
@@ -229,6 +233,18 @@ export function Toolbar(props: ToolbarProps) {
           onToggleWrapLines={onToggleWrapLines}
           renderExtraItems={(close) => (
             <>
+              {!readOnly && sessionId && (
+                <button
+                  className={menuItemClass}
+                  onClick={() => {
+                    copyShareLink(repoName);
+                    close();
+                  }}
+                >
+                  <CopyIcon className="w-3.5 h-3.5" />
+                  Copy link to share
+                </button>
+              )}
               <button
                 className={menuItemClass}
                 onClick={() => {
@@ -266,5 +282,19 @@ export function Toolbar(props: ToolbarProps) {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Puts the page's address on the clipboard without the flow position, which is the owner's own.
+ * Anyone signed in who can read the repository opens it read-only.
+ */
+function copyShareLink(repoName: string | null): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('at');
+  const repo = repoName ?? 'the repository';
+  navigator.clipboard.writeText(url.href).then(
+    () => toast.success(`Link copied. Anyone signed in who can read ${repo} can open it read-only.`),
+    () => toast.error('Could not copy the link', { description: url.href }),
   );
 }

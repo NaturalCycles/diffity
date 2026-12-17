@@ -14,6 +14,7 @@ import { CheckIcon } from '../icons/check-icon';
 import { GitHubIcon } from '../icons/github-icon';
 import { FlowButton, flowButtonClass } from './flow-button';
 import { SeverityChip } from './severity-chip';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface PostScreenProps {
   /** The flow's findings not on the pull request yet, which give the rows their severity, title and order. */
@@ -46,6 +47,8 @@ interface PostRow {
 export function PostScreen(props: PostScreenProps) {
   const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, posted, onBack } = props;
   const { submittable, chosen, movedTo, submitting, updating } = review;
+  const readOnly = useReadOnly();
+  const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
   const allPosted = !!posted && submittable.length === 0;
@@ -101,13 +104,17 @@ export function PostScreen(props: PostScreenProps) {
               placeholder="What the reviewer should take away, beyond the comments on the lines. Markdown."
               value={review.summary}
               onChange={e => review.setSummary(e.target.value)}
+              readOnly={readOnly}
+              title={lockedTitle}
               autoFocus
             />
           ) : (
             <button
               type="button"
-              className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer"
+              className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               onClick={review.openSummary}
+              disabled={readOnly}
+              title={lockedTitle}
             >
               Write a summary
             </button>
@@ -129,10 +136,14 @@ export function PostScreen(props: PostScreenProps) {
             since as outdated.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <FlowButton onClick={() => void review.submit(true)} disabled={submitting || updating || leaving || !review.canSubmit}>
+            <FlowButton
+              onClick={() => void review.submit(true)}
+              disabled={readOnly || submitting || updating || leaving || !review.canSubmit}
+              title={lockedTitle}
+            >
               Post to {details.headSha.slice(0, 7)} anyway
             </FlowButton>
-            <FlowButton onClick={() => void review.update()} disabled={submitting || updating || leaving}>
+            <FlowButton onClick={() => void review.update()} disabled={readOnly || submitting || updating || leaving} title={lockedTitle}>
               Update to {movedTo.slice(0, 7)}
             </FlowButton>
           </div>
@@ -143,7 +154,8 @@ export function PostScreen(props: PostScreenProps) {
         <FlowButton
           variant={allPosted ? 'secondary' : 'primary'}
           onClick={() => void review.submit()}
-          disabled={submitting || leaving || !!movedTo || !review.canSubmit}
+          disabled={readOnly || submitting || leaving || !!movedTo || !review.canSubmit}
+          title={lockedTitle}
         >
           {review.submitLabel}
         </FlowButton>
@@ -219,6 +231,7 @@ function postRows(submittable: CommentThread[], toPost: Finding[]): PostRow[] {
 
 function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => void }) {
   const { row, checked, onToggle } = props;
+  const readOnly = useReadOnly();
   const { thread, finding } = row;
   const place = placeOf(thread);
 
@@ -229,7 +242,9 @@ function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => vo
           type="checkbox"
           checked={checked}
           onChange={onToggle}
-          className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0"
+          disabled={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+          className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0 disabled:cursor-not-allowed"
           aria-label={`Include ${place}`}
         />
         <span className="flex flex-col gap-1.5 min-w-0">

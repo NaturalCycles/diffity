@@ -6,6 +6,7 @@ import { CommentForm } from './comment-form';
 import { CommentIcon } from '../icons/comment-icon';
 import { ThreadBadge } from '../ui/thread-badge';
 import { ThreadCard } from './thread-card';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface GeneralCommentsProps {
   threads: CommentThreadType[];
@@ -17,6 +18,7 @@ export function GeneralComments(props: GeneralCommentsProps) {
     threads: allThreads, commentActions,
   } = props;
 
+  const readOnly = useReadOnly();
   const threads = allThreads.filter(t => t.filePath === GENERAL_THREAD_FILE_PATH);
   const [isExpanded, setIsExpanded] = useState(threads.length > 0);
   const [showForm, setShowForm] = useState(false);
@@ -47,14 +49,16 @@ export function GeneralComments(props: GeneralCommentsProps) {
             setIsExpanded(true);
             setShowForm(true);
           }}
-          className="text-xs text-accent hover:text-accent-hover transition-colors cursor-pointer"
+          disabled={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+          className="text-xs text-accent hover:text-accent-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Add comment
         </button>
       </div>
       {isExpanded && (
         <div className="bg-bg rounded-md mx-1.5 mb-1.5">
-          {showForm && (
+          {showForm && !readOnly && (
             <div className="p-3">
               <CommentForm
                 onSubmit={(body) => {

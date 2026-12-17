@@ -8,6 +8,7 @@ import { CommentBubble } from '../comments/comment-bubble';
 import { CommentForm } from '../comments/comment-form';
 import { DEFAULT_AUTHOR } from '../comments/types';
 import { CodeExcerpt } from './code-excerpt';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface OnPrScreenProps {
   threads: Finding[];
@@ -88,6 +89,7 @@ function ThreadBlock(props: ThreadBlockProps) {
     toast.error('Could not save the reply', { description: err instanceof Error ? err.message : 'Unknown error' });
     throw err;
   });
+  const readOnly = useReadOnly();
   const action = 'text-text-secondary hover:text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 
   return (
@@ -113,7 +115,7 @@ function ThreadBlock(props: ThreadBlockProps) {
           />
         </div>
       )}
-      {asking && (
+      {asking && !readOnly && (
         <div className="px-3">
           <CommentForm
             lineLabel="Ask the agent about this comment; it answers in the thread"
@@ -129,7 +131,13 @@ function ThreadBlock(props: ThreadBlockProps) {
         <button type="button" className={action} aria-expanded={showCode} onClick={() => setShowCode(prev => !prev)}>
           Show the code
         </button>
-        <button type="button" className={action} disabled={asking} onClick={() => setAsking(true)}>
+        <button
+          type="button"
+          className={action}
+          disabled={asking || readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+          onClick={() => setAsking(true)}
+        >
           Ask the agent
         </button>
         <button type="button" className={action} onClick={openInDiff}>

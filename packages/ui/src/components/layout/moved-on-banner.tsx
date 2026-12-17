@@ -1,4 +1,5 @@
 import { Spinner } from '../icons/spinner';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface MovedOnBannerProps {
   headSha: string;
@@ -7,6 +8,7 @@ interface MovedOnBannerProps {
 }
 
 export function MovedOnBanner({ headSha, updating, onUpdate }: MovedOnBannerProps) {
+  const readOnly = useReadOnly();
   const short = headSha.slice(0, 7);
   return (
     <div
@@ -22,7 +24,9 @@ export function MovedOnBanner({ headSha, updating, onUpdate }: MovedOnBannerProp
         <button
           type="button"
           onClick={onUpdate}
-          className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer"
+          disabled={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+          className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Update
         </button>

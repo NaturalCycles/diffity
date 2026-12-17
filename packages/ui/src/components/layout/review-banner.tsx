@@ -1,6 +1,7 @@
 import type { ReviewRun } from '../../lib/api';
 import { canAskForReview, reviewStatus } from '../../lib/review-status';
 import { Spinner } from '../icons/spinner';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface ReviewBannerProps {
   review: ReviewRun;
@@ -26,13 +27,16 @@ const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
  */
 export function ReviewBanner(props: ReviewBannerProps) {
   const { review, findings, ready, onOpenReview, agentListening = false, agentCalled = false, agentReachable = false, onRequestReview } = props;
+  const readOnly = useReadOnly();
   const canRequest = canAskForReview(agentListening, agentReachable) && !!onRequestReview;
   const status = reviewStatus(review, { findings, agentCalled, ready });
   const requestButton = (label: string) => (
     <button
       type="button"
       onClick={onRequestReview}
-      className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer"
+      disabled={readOnly}
+      title={readOnly ? READ_ONLY_TITLE : undefined}
+      className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
     >
       {label}
     </button>

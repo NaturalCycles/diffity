@@ -421,6 +421,80 @@ export class Reviews {
     return row ? rowToSession(row) : null;
   }
 
+  /**
+   * Any user's session, by its full id only. This is the one read that does not name the user: it
+   * serves `ReviewService.viewSession`, which lets the caller see the session only after GitHub
+   * confirms that the caller can read the session's repository.
+   */
+  async sharedSession(sessionId: string): Promise<ReviewSessionRecord | null> {
+    const row = await this.db.one<SessionRow>(`${SESSION_SELECT} WHERE s.id = $1`, [sessionId]);
+    return row ? rowToSession(row) : null;
+  }
+
+  /** Whether the session holds any thread or any walkthrough. */
+  async hasWork(userId: string, sessionId: string): Promise<boolean> {
+    const row = await this.db.one(
+      `SELECT 1 FROM sessions s WHERE s.id = $1 AND s.user_id = $2
+         AND (EXISTS (SELECT 1 FROM threads WHERE session_id = s.id) OR EXISTS (SELECT 1 FROM tours WHERE session_id = s.id))`,
+      [sessionId, userId],
+    );
+    return row !== undefined;
+  }
+
+  /**
+   * Copies the review of one user's session into another user's session of the same change, with
+   * new ids, in one transaction: every thread with its comments in every status, every walkthrough
+   * with its steps, the file groups, the review run's times and note, and the carried-review fields.
+   * Posted reviews, live requests, live tokens and poll times stay with the source. An answered or
+   * pending question arrives as a plain comment, because its state is read from the source's live
+   * requests. A thread the source's user posted to GitHub arrives as a comment that is already on
+   * the pull request: its GitHub comment id stays and its submission fields are cleared. A posted
+   * thread without a GitHub comment id is copied as it is, still marked as posted, so it is not
+   * posted a second time.
+   * Copies nothing and answers false when the destination holds any thread or walkthrough.
+   */
+  async copySessionReview(
+    from: { userId: string; sessionId: string },
+    to: { userId: string; sessionId: string },
+  ): Promise<boolean> {
+    return this.db.transaction(async tx => {
+      // The lock comes first and the check after it, in its own statement, so that a second copy that waited for
+      // the lock sees what the first one wrote.
+      const locked = await tx.one<{ id: string }>('SELECT id FROM sessions WHERE id = $1 AND user_id = $2 FOR UPDATE', [to.sessionId, to.userId]);
+      const destination = locked && await tx.one<{ id: string }>(
+        `SELECT s.id FROM sessions s WHERE s.id = $1
+           AND NOT EXISTS (SELECT 1 FROM threads WHERE session_id = s.id)
+           AND NOT EXISTS (SELECT 1 FROM tours WHERE session_id = s.id)`,
+        [to.sessionId],
+      );
+      const source = await tx.one<SessionRow>('SELECT * FROM sessions WHERE id = $1 AND user_id = $2', [from.sessionId, from.userId]);
+      if (!destination || !source || from.sessionId === to.sessionId) {
+        return false;
+      }
+      // A review that is still running stays the owner's agent's work: the copy holds what it has left so far, with no
+      // review under way, so that the copier's own agent can be asked.
+      const finished = source.review_finished_at !== null;
+      await tx.query(
+        `UPDATE sessions SET file_groups = $1::jsonb, review_started_at = $2, review_finished_at = $3, review_note = $4,
+           update_from_sha = $5, steps_removed = $6
+         WHERE id = $7 AND user_id = $8`,
+        [
+          source.file_groups === null ? null : JSON.stringify(source.file_groups),
+          finished ? source.review_started_at : null,
+          source.review_finished_at,
+          finished ? source.review_note : '',
+          source.update_from_sha,
+          source.steps_removed,
+          to.sessionId,
+          to.userId,
+        ],
+      );
+      await copyThreads(tx, from, to);
+      await copyTours(tx, from, to);
+      return true;
+    });
+  }
+
   async listSessions(userId: string, filter: { owner?: string; repo?: string; limit?: number } = {}): Promise<ReviewSessionRecord[]> {
     const byRepo = filter.owner && filter.repo;
     const rows = await this.db.query<SessionRow>(
@@ -989,6 +1063,130 @@ export class Reviews {
 
   async deleteTour(userId: string, tourId: string): Promise<void> {
     await this.db.query('DELETE FROM tours WHERE id = $1 AND user_id = $2', [tourId, userId]);
+  }
+}
+
+type SessionOf = { userId: string; sessionId: string };
+
+/** For `copySessionReview`: the threads and their comments, in their order, under new ids. */
+async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promise<void> {
+  const threads = await tx.query<ThreadRow>(
+    'SELECT * FROM threads WHERE session_id = $1 AND user_id = $2 ORDER BY seq ASC',
+    [from.sessionId, from.userId],
+  );
+  if (threads.length === 0) {
+    return;
+  }
+  const comments = await tx.query<CommentRow>(
+    'SELECT * FROM comments WHERE thread_id = ANY($1) AND user_id = $2 ORDER BY seq ASC',
+    [threads.map(thread => thread.id), from.userId],
+  );
+  // The two reads are separate statements. A thread deleted or created between them has no comments here and is
+  // left out, so the copy never holds an empty thread.
+  const withComments = new Set(comments.map(comment => comment.thread_id));
+  const newIds = new Map<string, string>();
+  for (const thread of threads) {
+    if (!withComments.has(thread.id)) {
+      continue;
+    }
+    const id = randomUUID();
+    newIds.set(thread.id, id);
+    // A thread the owner posted whose GitHub comment is known is, for the copier, a comment on the pull request.
+    // One without a known comment, such as the general thread, stays marked as posted, so it is not posted again.
+    const posted = thread.submitted_at !== null && thread.github_comment_id !== null;
+    await tx.query(
+      `INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, status, anchor_content,
+         submitted_at, submitted_review_url, submitted_head_sha, submitted_body, github_comment_id,
+         carried_head_sha, recheck_verdict, recheck_note, recheck_previous_body, recheck_head_sha, revised_head_sha,
+         created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
+      [
+        id,
+        to.userId,
+        to.sessionId,
+        thread.file_path,
+        thread.side,
+        thread.start_line,
+        thread.end_line,
+        thread.status,
+        thread.anchor_content,
+        posted ? null : thread.submitted_at,
+        posted ? null : thread.submitted_review_url,
+        posted ? null : thread.submitted_head_sha,
+        posted ? null : thread.submitted_body,
+        thread.github_comment_id,
+        thread.carried_head_sha,
+        thread.recheck_verdict,
+        thread.recheck_note,
+        thread.recheck_previous_body,
+        thread.recheck_head_sha,
+        thread.revised_head_sha,
+        thread.created_at,
+        thread.updated_at,
+      ],
+    );
+  }
+  for (const comment of comments) {
+    const threadId = newIds.get(comment.thread_id);
+    if (threadId === undefined) {
+      continue;
+    }
+    await tx.query(
+      `INSERT INTO comments (id, user_id, thread_id, author_name, author_type, body, kind, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [randomUUID(), to.userId, threadId, comment.author_name, comment.author_type, comment.body, comment.kind, comment.created_at],
+    );
+  }
+}
+
+/** For `copySessionReview`: the walkthroughs and their steps, in their order, under new ids. */
+async function copyTours(tx: Queryable, from: SessionOf, to: SessionOf): Promise<void> {
+  const tours = await tx.query<TourRow>('SELECT * FROM tours WHERE session_id = $1 AND user_id = $2 ORDER BY seq ASC', [
+    from.sessionId,
+    from.userId,
+  ]);
+  if (tours.length === 0) {
+    return;
+  }
+  const steps = await tx.query<TourStepRow>(
+    'SELECT * FROM tour_steps WHERE tour_id = ANY($1) AND user_id = $2 ORDER BY sort_order ASC',
+    [tours.map(tour => tour.id), from.userId],
+  );
+  // A walkthrough without steps is copied too: leaving out the newest one would show an older one in its place.
+  const newIds = new Map<string, string>();
+  for (const tour of tours) {
+    const id = randomUUID();
+    newIds.set(tour.id, id);
+    await tx.query(
+      'INSERT INTO tours (id, user_id, session_id, topic, body, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [id, to.userId, to.sessionId, tour.topic, tour.body, tour.status, tour.created_at],
+    );
+  }
+  for (const step of steps) {
+    const tourId = newIds.get(step.tour_id);
+    if (tourId === undefined) {
+      continue;
+    }
+    await tx.query(
+      `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, body, annotation, kind,
+         created_at, changed_head_sha, change)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [
+        randomUUID(),
+        to.userId,
+        tourId,
+        step.sort_order,
+        step.file_path,
+        step.start_line,
+        step.end_line,
+        step.body,
+        step.annotation,
+        step.kind,
+        step.created_at,
+        step.changed_head_sha,
+        step.change,
+      ],
+    );
   }
 }
 
