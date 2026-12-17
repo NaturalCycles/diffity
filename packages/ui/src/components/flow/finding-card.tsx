@@ -161,7 +161,9 @@ function CommentEditor(props: CommentEditorProps) {
     let width = box.clientWidth;
     const fit = () => {
       box.style.height = 'auto';
-      box.style.height = `${Math.max(MIN_EDIT_HEIGHT, box.scrollHeight)}px`;
+      // The height is set on the border box, and `scrollHeight` leaves the borders out.
+      const borders = box.offsetHeight - box.clientHeight;
+      box.style.height = `${Math.max(MIN_EDIT_HEIGHT, box.scrollHeight + borders)}px`;
     };
     fit();
     if (typeof ResizeObserver === 'undefined') {

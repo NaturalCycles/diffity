@@ -25,6 +25,8 @@ export function ClampedMarkdown(props: { content: string; className?: string }) 
         id={regionId}
         className="overflow-x-auto overflow-y-hidden"
         style={collapsed ? COLLAPSED_STYLE : undefined}
+        // A link in the cut-off part can take keyboard focus, so focus inside shows the whole comment.
+        onFocus={() => setExpanded(true)}
         data-testid="post-comment-body"
       >
         <div ref={contentRef}>
