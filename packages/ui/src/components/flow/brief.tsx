@@ -2,6 +2,7 @@ import { useContext } from 'react';
 import type { DiffFile } from '@diffity/parser';
 import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 import { appBase } from '../../lib/base';
+import { sessionFlowUrl } from '../../lib/review-link';
 import type { FlowItemKind } from '../../lib/flow-items';
 import type { GroupSummary } from '../../lib/file-groups';
 import { cn } from '../../lib/cn';
@@ -160,6 +161,8 @@ function ReviewNextStep(props: { prUrl: string | null; onRequestReview?: () => v
   const reachable = useContext(AgentReachableContext) || listening;
   // Only the hosted server serves a review under a base path, and only it has the Settings page.
   const hosted = appBase() !== '';
+  // A session of commits or a patch has no pull request, so the agent is pointed at the session itself.
+  const subject = prUrl ?? sessionFlowUrl() ?? 'this change';
   return (
     <div className="flex flex-col gap-3" data-testid="review-next-step">
       {reachable && onRequestReview ? (
@@ -168,7 +171,7 @@ function ReviewNextStep(props: { prUrl: string | null; onRequestReview?: () => v
         </div>
       ) : (
         <p className="max-w-[64ch] text-sm text-text-secondary">
-          To get a review, ask an agent that has the diffity connector, in a chat: “Review {prUrl ?? 'this pull request'} with diffity”.
+          To get a review, ask an agent that has the diffity connector, in a chat: “Review {subject} with diffity”.
           {hosted && <> <a href="/settings#connect-agent" className="text-accent underline">Settings</a> shows how to connect one.</>}
         </p>
       )}

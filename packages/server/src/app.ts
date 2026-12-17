@@ -645,7 +645,8 @@ export function createApp(deps: AppDeps): express.Express {
     }
     await users.setGitHubToken(user.id, token, checked === 'unreachable' ? null : checked.login);
     if (checked === 'unreachable') {
-      await sendSettings(res, user, {
+      // The stored login was cleared with the unchecked token, so the page must not name the previous account.
+      await sendSettings(res, { ...user, githubLogin: null }, {
         next,
         notice: { kind: 'error', text: 'The token was saved, but GitHub could not be reached to check it.' },
       });

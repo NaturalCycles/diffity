@@ -908,8 +908,18 @@ describe('the brief before an agent has reviewed the change', () => {
 
     const next = screen.getByTestId('review-next-step');
     expect(within(next).queryByRole('button', { name: 'Ask your agent to review' })).toBeNull();
-    expect(next.textContent).toContain('ask an agent that has the diffity connector, in a chat: “Review this pull request with diffity”');
+    expect(next.textContent).toContain('ask an agent that has the diffity connector, in a chat: “Review this change with diffity”');
     expect(within(next).getByRole('button', { name: 'Read the plain diff' })).toBeTruthy();
+  });
+
+  it('names the session to review when it has no pull request and the server hosts it', () => {
+    served.base = '/s/s1';
+    try {
+      mount({ threads: [], agentReachable: false, infoExtra: { review: none }, onRequestReview: vi.fn() });
+      expect(screen.getByTestId('review-next-step').textContent).toContain(`“Review ${window.location.origin}/s/s1/diff?mode=flow with diffity”`);
+    } finally {
+      served.base = '';
+    }
   });
 
   it('shows the counts once an agent has left a finding', () => {

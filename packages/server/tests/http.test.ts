@@ -187,6 +187,25 @@ describe('web pages', () => {
     expect(await server.users.gitHubToken(aliceId)).toBeNull();
   });
 
+  it('does not name the previous account for a token saved while GitHub could not be reached', async () => {
+    await server.users.setGitHubToken(aliceId, 'ghp_old', 'old-login');
+    const check = vi.spyOn(server.service.github, 'checkToken').mockResolvedValue('unreachable');
+    try {
+      const saved = await api('/settings/github-token', {
+        method: 'POST',
+        cookie: aliceCookie,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token: 'ghp_unchecked' }).toString(),
+      });
+      expect(saved.body).toContain('The token was saved, but GitHub could not be reached to check it.');
+      expect(saved.body).toContain('Your own token is set.');
+      expect(saved.body).not.toContain('old-login');
+    } finally {
+      check.mockRestore();
+      await server.users.setGitHubToken(aliceId, null);
+    }
+  });
+
   it('does not store a token GitHub refuses, and says so on Settings, keeping where to return to', async () => {
     const refused = await api('/settings/github-token', {
       method: 'POST',
