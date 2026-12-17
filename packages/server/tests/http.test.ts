@@ -777,7 +777,7 @@ describe('the getting-started guide', () => {
       await server.db.query('UPDATE sessions SET review_started_at = $1 WHERE id = $2', ['2026-10-03T10:00:00Z', created.id]);
       expect(doneSteps(await page())).toEqual(['Connect GitHub', 'Connect your agent', 'Set up the attendant routine']);
 
-      await server.db.query('UPDATE sessions SET review_done_at = $1 WHERE id = $2', ['2026-10-03T10:05:00Z', created.id]);
+      await server.db.query('UPDATE sessions SET review_finished_at = $1 WHERE id = $2', ['2026-10-03T10:05:00Z', created.id]);
       expect(doneSteps(await page())).toEqual(['Connect GitHub', 'Connect your agent', 'Set up the attendant routine', 'Read a review']);
     } finally {
       await server.users.setRoutine(kate, null, null);
