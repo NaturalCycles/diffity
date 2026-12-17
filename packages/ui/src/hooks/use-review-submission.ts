@@ -111,12 +111,14 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     setRestored(true);
   };
 
+  // The session link the post screen adds to the summary; part of what is sent, not of the summary the reader edits.
+  const [link, setLink] = useState<string | null>(null);
   const isChosen = (id: string) => selected.has(`+${id}`) || (selected.has(id) && !undecided.has(id));
   const chosen = submittable.filter(thread => isChosen(thread.id));
   const canSubmit = !!details && canSubmitReview({
     event,
     comments: chosen.length,
-    summary,
+    summary: reviewBody(summary, link),
     reviewInProgress,
   });
 
@@ -157,9 +159,9 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
 
   /**
    * With `allowOutdated` the review goes to the reviewed commit although the pull request moved on.
-   * A `link` to the session is added to the summary in what is sent only, so posting again adds it once.
+   * The session link is added to the summary in what is sent only, so posting again adds it once.
    */
-  const submit = async (allowOutdated = false, link: string | null = null) => {
+  const submit = async (allowOutdated = false) => {
     if (!canSubmit || !details) {
       return;
     }
@@ -259,6 +261,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     undecided,
     setUndecided,
     canSubmit,
+    setLink,
     event,
     setEvent,
     toggle,

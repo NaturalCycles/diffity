@@ -1619,6 +1619,18 @@ describe('a link to the session in the posted review', () => {
     expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull();
   });
 
+  it('lets a review with no comments and no summary be posted once the link is added', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [], details }, '/diff?mode=flow&at=post');
+    const post = () => screen.getAllByRole<HTMLButtonElement>('button', { name: /^Post/ }).at(-1);
+    expect(post()?.disabled).toBe(true);
+
+    await user.click(screen.getByRole('checkbox', { name: LABEL }));
+    await waitFor(() => expect(post()?.disabled).toBe(false));
+    await user.click(post() as HTMLButtonElement);
+    await waitFor(() => expect(sentBodies()).toEqual([linkLine()]));
+  });
+
   it('is not offered to a reader who sees another user\'s session', () => {
     mount({ threads, details, readOnly: true }, '/diff?mode=flow&at=post');
     expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull();

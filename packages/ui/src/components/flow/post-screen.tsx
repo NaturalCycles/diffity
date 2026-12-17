@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import type { CommentThread } from '../comments/types';
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
 import type { PostedReview } from '@diffity/api';
@@ -56,6 +56,10 @@ export function PostScreen(props: PostScreenProps) {
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const linkInReview = useLinkInReview();
   const link = linkInReview?.checked && !readOnly ? linkInReview.url : null;
+  const { setLink } = review;
+  useEffect(() => {
+    setLink(link);
+  }, [setLink, link]);
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
   const allPosted = !!posted && submittable.length === 0;
@@ -146,7 +150,7 @@ export function PostScreen(props: PostScreenProps) {
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <FlowButton
-              onClick={() => void review.submit(true, link)}
+              onClick={() => void review.submit(true)}
               disabled={readOnly || submitting || updating || leaving || !review.canSubmit}
               title={lockedTitle}
             >
@@ -162,7 +166,7 @@ export function PostScreen(props: PostScreenProps) {
       <div className="flex flex-wrap items-center gap-3">
         <FlowButton
           variant={allPosted ? 'secondary' : 'primary'}
-          onClick={() => void review.submit(false, link)}
+          onClick={() => void review.submit()}
           disabled={readOnly || submitting || leaving || !!movedTo || !review.canSubmit}
           title={lockedTitle}
         >
