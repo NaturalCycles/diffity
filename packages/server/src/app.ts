@@ -1024,7 +1024,7 @@ function gettingStarted(input: {
         listens. See <a href="/settings#call-agent">Call an agent</a> on Settings.`),
       step(input.session, 4, 'Read a review',
         'Open a session. The flow takes you through it: <kbd>K</kbd> keeps a finding or agrees with a decision, <kbd>X</kbd> dismisses a finding, '
-        + '<kbd>Q</kbd> asks the agent, <kbd>J</kbd> decides later. The last screen posts what you kept to the pull request.'),
+        + '<kbd>Q</kbd> asks the agent about a finding or writes a question to the author on a decision, <kbd>J</kbd> decides later. The last screen posts what you kept to the pull request.'),
     ].join('')}
     </ol>
   </section>`;
