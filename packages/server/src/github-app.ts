@@ -57,23 +57,30 @@ export class GitHubAppAccess implements GitHubAccess {
     return this.app.slug ? `${this.options.githubUrl}/apps/${encodeURIComponent(this.app.slug)}/installations/new` : null;
   }
 
-  /** Where to send the user; the state is bound to them and good for one callback. */
-  async authorizeUrl(userId: string): Promise<string> {
+  /**
+   * Where to send the user; the state is bound to them and good for one callback, which hands back
+   * `next`, the page to return to.
+   */
+  async authorizeUrl(userId: string, next: string | null = null): Promise<string> {
     const state = randomToken();
     await this.db.query('DELETE FROM github_oauth_states WHERE expires_at < $1', [this.now()]);
-    await this.db.query('INSERT INTO github_oauth_states (state_hash, user_id, expires_at) VALUES ($1, $2, $3)', [
+    await this.db.query('INSERT INTO github_oauth_states (state_hash, user_id, expires_at, next) VALUES ($1, $2, $3, $4)', [
       sha256(state),
       userId,
       this.now() + STATE_TTL_MS,
+      next,
     ]);
     const query = new URLSearchParams({ client_id: this.app.clientId, redirect_uri: this.options.callbackUrl, state });
     return `${this.options.githubUrl}/login/oauth/authorize?${query}`;
   }
 
-  /** The callback: trades the code for tokens, for the user who started the flow and nobody else. */
-  async complete(userId: string, code: string, state: string): Promise<string> {
-    const row = await this.db.one<{ user_id: string; expires_at: number }>(
-      'DELETE FROM github_oauth_states WHERE state_hash = $1 RETURNING user_id, expires_at',
+  /**
+   * The callback: trades the code for tokens, for the user who started the flow and nobody else.
+   * Answers the `next` the flow was started with.
+   */
+  async complete(userId: string, code: string, state: string): Promise<{ login: string; next: string | null }> {
+    const row = await this.db.one<{ user_id: string; expires_at: number; next: string | null }>(
+      'DELETE FROM github_oauth_states WHERE state_hash = $1 RETURNING user_id, expires_at, next',
       [sha256(state)],
     );
     if (!row || row.user_id !== userId || row.expires_at < this.now()) {
@@ -85,7 +92,7 @@ export class GitHubAppAccess implements GitHubAccess {
     }
     const login = await this.options.api.viewerLogin(tokens.access_token);
     await this.store(this.db, userId, tokens, login);
-    return login ?? '';
+    return { login: login ?? '', next: row.next };
   }
 
   /** Null when not connected; empty when connected but GitHub did not say as whom. */

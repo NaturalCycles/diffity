@@ -30,6 +30,7 @@ import {
   requireSameOrigin,
   safeNext,
   sessionCookie,
+  sessionPageNext,
 } from './web.js';
 
 export interface AppDeps {
@@ -434,7 +435,8 @@ export function createApp(deps: AppDeps): express.Express {
     res.redirect(302, target.href);
   });
 
-  const gitHubSection = async (user: User): Promise<string> => {
+  /** `next` is the session page to return to once a token is saved. */
+  const gitHubSection = async (user: User, next: string | null): Promise<string> => {
     if (deps.githubApp) {
       const login = await deps.githubApp.connectedLogin(user.id);
       const install = deps.githubApp.installUrl
@@ -455,6 +457,7 @@ export function createApp(deps: AppDeps): express.Express {
     return `
       <p>${escapeHtml(status)} Every session is checked against GitHub with this token before anything is fetched.</p>
       <form method="post" action="/settings/github-token">
+        ${next ? `<input type="hidden" name="next" value="${escapeHtml(next)}">` : ''}
         <label>Personal access token <input type="password" name="token" autocomplete="off" required></label>
         <button type="submit">Save</button>
       </form>
@@ -475,7 +478,7 @@ export function createApp(deps: AppDeps): express.Express {
     sendPage(res, 200, 'Settings', `
       <h1>Settings</h1>
       <h2>GitHub access</h2>
-      ${await gitHubSection(user)}
+      ${await gitHubSection(user, sessionPageNext(req.query.next))}
       <h2 id="review-requests">Pull request lists</h2>
       <p>The Sessions page lists the open pull requests that ask for your review and your own open pull requests.
         Pull requests in a repository you skip, and the ones you hide, are left out of both lists. Drafts and titles
@@ -538,7 +541,7 @@ export function createApp(deps: AppDeps): express.Express {
     }
     const token = req.body?.clear === '1' ? null : (typeof req.body?.token === 'string' ? req.body.token.trim() : '') || null;
     await users.setGitHubToken(user.id, token, token ? await service.github.viewerLogin(token) : null);
-    res.redirect(303, '/settings');
+    res.redirect(303, (token ? sessionPageNext(req.body?.next) : null) ?? '/settings');
   });
 
   app.post('/settings/review-requests', sameOrigin, forms, async (req, res) => {
@@ -601,11 +604,12 @@ export function createApp(deps: AppDeps): express.Express {
       notSignedIn(res, req.originalUrl);
       return;
     }
+    const next = sessionPageNext(req.query.next);
     if (!deps.githubApp) {
-      res.redirect(302, '/settings');
+      res.redirect(302, next ? `/settings?next=${encodeURIComponent(next)}` : '/settings');
       return;
     }
-    res.redirect(302, await deps.githubApp.authorizeUrl(user.id));
+    res.redirect(302, await deps.githubApp.authorizeUrl(user.id, next));
   });
 
   app.get('/github/callback', async (req, res) => {
@@ -620,8 +624,9 @@ export function createApp(deps: AppDeps): express.Express {
       sendPage(res, 400, 'GitHub', '<p class="error">GitHub did not connect. Try again from <a href="/settings">Settings</a>.</p>', user);
       return;
     }
+    let next: string | null;
     try {
-      await deps.githubApp.complete(user.id, code, state);
+      ({ next } = await deps.githubApp.complete(user.id, code, state));
     } catch (err) {
       if (!(err instanceof GitHubConnectError)) {
         throw err;
@@ -629,7 +634,7 @@ export function createApp(deps: AppDeps): express.Express {
       sendPage(res, 400, 'GitHub', `<p class="error">${escapeHtml(err.message)}</p><p><a href="/settings">Settings</a></p>`, user);
       return;
     }
-    res.redirect(302, '/settings');
+    res.redirect(302, sessionPageNext(next) ?? '/settings');
   });
 
   app.post('/github/disconnect', sameOrigin, async (req, res) => {
@@ -886,6 +891,14 @@ export function createApp(deps: AppDeps): express.Express {
     next();
   }, uiApiRouter({ service, live, routine, users, userFor }));
 
+  /** Whether the user has a GitHub token of their own, or the server's development token stands in for one. */
+  const hasGitHubAccess = async (user: User): Promise<boolean> => {
+    if (deps.githubApp) {
+      return (await deps.githubApp.connectedLogin(user.id)) !== null;
+    }
+    return deps.gitHubTokenFallback || (await users.gitHubToken(user.id)) !== null;
+  };
+
   app.get('/s/:sid{/*rest}', async (req, res) => {
     const user = await userFor(req);
     if (!user) {
@@ -893,6 +906,16 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const view = await service.viewSession(user.id, req.params.sid);
+    if ((!view || view.session.id !== req.params.sid) && !(await hasGitHubAccess(user))) {
+      // The same page for every sid, so it does not tell whether the session exists.
+      const connect = `/github/connect?next=${encodeURIComponent(req.originalUrl)}`;
+      sendPage(res, 404, 'Connect GitHub', `<h1>Connect GitHub to open this session</h1>
+        <p>A session opens for you only when your GitHub account can read its repository, and you have not connected GitHub yet.
+          After you connect it, you return to this page.</p>
+        <p><a href="${escapeHtml(connect)}">Connect GitHub</a></p>
+        <p><a href="/">Your sessions</a></p>`, user);
+      return;
+    }
     if (!view || view.session.id !== req.params.sid) {
       sendPage(res, 404, 'Not found', `<h1>No such session</h1>
         <p>No such session, or you cannot read its repository. Connect GitHub on <a href="/settings">Settings</a> if you have not.</p>

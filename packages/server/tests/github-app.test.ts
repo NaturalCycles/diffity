@@ -18,8 +18,8 @@ async function get(path: string, cookie: string): Promise<Response> {
   return fetch(`${server.base}${path}`, { headers: { cookie }, redirect: 'manual' });
 }
 
-async function connect(cookie: string): Promise<string> {
-  const res = await get('/github/connect', cookie);
+async function connect(cookie: string, next?: string): Promise<string> {
+  const res = await get(next === undefined ? '/github/connect' : `/github/connect?next=${encodeURIComponent(next)}`, cookie);
   expect(res.status).toBe(302);
   const location = new URL(res.headers.get('location')!);
   expect(location.origin + location.pathname).toBe(`${github.url}/login/oauth/authorize`);
@@ -72,6 +72,13 @@ describe('connecting GitHub through the app', () => {
       body: 'token=ghp_x',
     });
     expect(paste.status).toBe(404);
+  });
+
+  it('asks a user who has not connected to connect, on any session page', async () => {
+    const path = '/s/00000000-0000-0000-0000-000000000000/';
+    const page = await get(path, bobCookie);
+    expect(page.status).toBe(404);
+    expect(await page.text()).toContain(`href="/github/connect?next=${encodeURIComponent(path)}"`);
   });
 
   it('completes only for the user who started it, once', async () => {
@@ -141,6 +148,17 @@ describe('connecting GitHub through the app', () => {
     expect(res.status).toBe(303);
     expect(await server.githubApp!.tokenFor(aliceId)).toBeNull();
     expect(await (await get('/settings', aliceCookie)).text()).toContain('Not connected');
+  });
+
+  it('returns to the session page the connection was started from, and to Settings for any other next', async () => {
+    const shared = '/s/00000000-0000-0000-0000-000000000000/diff?mode=flow&at=finding%3Ax';
+    const back = await get(`/github/callback?code=good-code&state=${await connect(aliceCookie, shared)}`, aliceCookie);
+    expect(back.status).toBe(302);
+    expect(back.headers.get('location')).toBe(shared);
+    for (const next of ['https://evil.io/s/x/', '//evil.io/s/x/', '/settings', 'not-a-path']) {
+      const done = await get(`/github/callback?code=good-code&state=${await connect(aliceCookie, next)}`, aliceCookie);
+      expect({ next, location: done.headers.get('location') }).toEqual({ next, location: '/settings' });
+    }
   });
 });
 

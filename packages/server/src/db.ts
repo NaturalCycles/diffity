@@ -283,6 +283,12 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE threads ADD COLUMN tour_step_id TEXT;
     `,
   },
+  {
+    version: 11,
+    sql: `
+      ALTER TABLE github_oauth_states ADD COLUMN next TEXT;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

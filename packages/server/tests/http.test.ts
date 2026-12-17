@@ -162,6 +162,34 @@ describe('web pages', () => {
     expect(await server.users.gitHubToken(aliceId)).toBeNull();
   });
 
+  it('returns to a session page after a token is saved, and to Settings for any other next', async () => {
+    const connect = await api('/github/connect?next=%2Fs%2Fabc%2Fdiff%3Fmode%3Dflow', { cookie: aliceCookie });
+    expect(connect.status).toBe(302);
+    expect(connect.headers.get('location')).toBe('/settings?next=%2Fs%2Fabc%2Fdiff%3Fmode%3Dflow');
+    for (const next of ['https://evil.io/s/abc/', '//evil.io/s/abc/', '/settings', '']) {
+      const other = await api(`/github/connect?next=${encodeURIComponent(next)}`, { cookie: aliceCookie });
+      expect({ next, location: other.headers.get('location') }).toEqual({ next, location: '/settings' });
+    }
+    expect((await api('/settings?next=%2Fs%2Fabc%2Fdiff%3Fmode%3Dflow', { cookie: aliceCookie })).body)
+      .toContain('<input type="hidden" name="next" value="/s/abc/diff?mode=flow">');
+    expect((await api('/settings?next=%2F%2Fevil.io', { cookie: aliceCookie })).body).not.toContain('name="next"');
+
+    const save = (next: string) => api('/settings/github-token', {
+      method: 'POST',
+      cookie: aliceCookie,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: 'ghp_pasted', next }).toString(),
+    });
+    try {
+      expect((await save('/s/abc/diff?mode=flow&at=finding%3Ax')).headers.get('location')).toBe('/s/abc/diff?mode=flow&at=finding%3Ax');
+      for (const next of ['https://evil.io/s/abc/', '//evil.io/s/abc/', '/\\evil.io/s/', 'not-a-path']) {
+        expect({ next, location: (await save(next)).headers.get('location') }).toEqual({ next, location: '/settings' });
+      }
+    } finally {
+      await server.users.setGitHubToken(aliceId, null, null);
+    }
+  });
+
   it('keeps the routine’s key encrypted and never shows it, keeps it on a save without one, and removes both on request', async () => {
     const save = (body: string) => api('/settings/routine', {
       method: 'POST',

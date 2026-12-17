@@ -196,6 +196,16 @@ describe('a session shared with a guest', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('opens a shared link on the finding it names, with its discussion', async () => {
+    mountPage('/diff?mode=flow&at=finding%3Afinding');
+
+    expect(await screen.findByText('Finding 1 of 1', undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByText('Why not by name?')).toBeTruthy();
+    await settle();
+    expect(screen.getByText('Finding 1 of 1')).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+
   it('greys out the post button on the post screen', async () => {
     mountPage('/diff?mode=flow&at=post');
 
@@ -267,14 +277,14 @@ describe('a session shared with a guest', () => {
 });
 
 describe('the owner’s own session', () => {
-  it('offers a link to share, without the flow position, and shows no banner', async () => {
+  it('offers a link to share the step shown, and shows no banner', async () => {
     info = ownerInfo;
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const before = window.location.href;
     window.history.replaceState(null, '', '/s/s1/diff?mode=flow&at=finding%3Afinding');
     try {
-      mountPage('/diff?mode=flow');
+      mountPage('/diff?mode=flow&at=finding%3Afinding');
       await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
       expect(screen.queryByTestId('shared-banner')).toBeNull();
       // The owner's page brings the pull request's threads in, which a guest's page never does.
@@ -283,7 +293,27 @@ describe('the owner’s own session', () => {
       fireEvent.click(screen.getByTitle('More options'));
       fireEvent.click(screen.getByRole('button', { name: 'Copy link to share' }));
 
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/s1/diff?mode=flow`));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/s1/diff?mode=flow&at=finding%3Afinding`));
+      expect(await screen.findByText('Link to this step copied. Anyone signed in who can read acme/widgets can open it read-only.')).toBeTruthy();
+    } finally {
+      window.history.replaceState(null, '', before);
+    }
+  });
+
+  it('offers a link to the brief when no step is shown', async () => {
+    info = ownerInfo;
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const before = window.location.href;
+    window.history.replaceState(null, '', '/s/s1/diff?mode=flow&at=post');
+    try {
+      mountPage('/diff?mode=flow&at=post');
+      await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
+
+      fireEvent.click(screen.getByTitle('More options'));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link to share' }));
+
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/s1/diff?mode=flow&at=post`));
       expect(await screen.findByText('Link copied. Anyone signed in who can read acme/widgets can open it read-only.')).toBeTruthy();
     } finally {
       window.history.replaceState(null, '', before);

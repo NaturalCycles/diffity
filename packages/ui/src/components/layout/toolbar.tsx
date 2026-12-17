@@ -24,6 +24,7 @@ import { toast } from 'sonner';
 import { CopyIcon } from '../icons/copy-icon';
 import { RefreshIcon } from '../icons/refresh-icon';
 import { useReadOnly } from '../../lib/read-only';
+import { isFlowItemAddress } from '../../hooks/use-flow';
 
 interface ToolbarProps {
   reviewInProgress?: boolean;
@@ -302,15 +303,15 @@ export function Toolbar(props: ToolbarProps) {
 }
 
 /**
- * Puts the page's address on the clipboard without the flow position, which is the owner's own.
+ * Puts the page's address on the clipboard as it is, so the link opens the step or finding shown.
  * Anyone signed in who can read the repository opens it read-only.
  */
 function copyShareLink(repoName: string | null): void {
   const url = new URL(window.location.href);
-  url.searchParams.delete('at');
   const repo = repoName ?? 'the repository';
+  const copied = isFlowItemAddress(url.searchParams) ? 'Link to this step copied' : 'Link copied';
   navigator.clipboard.writeText(url.href).then(
-    () => toast.success(`Link copied. Anyone signed in who can read ${repo} can open it read-only.`),
+    () => toast.success(`${copied}. Anyone signed in who can read ${repo} can open it read-only.`),
     () => toast.error('Could not copy the link', { description: url.href }),
   );
 }
