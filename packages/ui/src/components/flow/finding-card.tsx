@@ -98,14 +98,16 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       {asking && (
-        <CommentForm
-          lineLabel="Ask the agent about this finding; it answers in the thread"
-          placeholder="What do you want to know?"
-          submitLabel="Reply"
-          onSubmit={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR))}
-          onAsk={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true))}
-          onCancel={() => onAskingChange(false)}
-        />
+        <div className="max-w-4xl">
+          <CommentForm
+            lineLabel="Ask the agent about this finding; it answers in the thread"
+            placeholder="What do you want to know?"
+            submitLabel="Reply"
+            onSubmit={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR))}
+            onAsk={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true))}
+            onCancel={() => onAskingChange(false)}
+          />
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">

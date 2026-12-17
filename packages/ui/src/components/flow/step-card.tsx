@@ -67,7 +67,7 @@ export function StepCard(props: StepCardProps) {
       />
 
       {conversation.length > 0 && (
-        <section className="flex flex-col gap-3" aria-label="Conversation with the agent">
+        <section className="flex flex-col gap-3 max-w-4xl" aria-label="Conversation with the agent">
           {conversation.map(thread => (
             <div key={thread.id} className="flex flex-col gap-1 rounded-lg bg-bg-secondary" data-thread-id={thread.id}>
               {thread.comments.map(comment => <CommentBubble key={comment.id} comment={comment} />)}
@@ -77,22 +77,26 @@ export function StepCard(props: StepCardProps) {
       )}
 
       {questioning && (
-        <CommentForm
-          lineLabel={`Question the author on ${step.filePath}, ${lines}`}
-          placeholder="What should the author explain or change?"
-          submitLabel="Comment"
-          onSubmit={onQuestion}
-          onCancel={() => onQuestioningChange(false)}
-        />
+        <div className="max-w-4xl">
+          <CommentForm
+            lineLabel={`Question the author on ${step.filePath}, ${lines}`}
+            placeholder="What should the author explain or change?"
+            submitLabel="Comment"
+            onSubmit={onQuestion}
+            onCancel={() => onQuestioningChange(false)}
+          />
+        </div>
       )}
 
       {asking && (
-        <CommentForm
-          lineLabel="Ask the agent about this step; it answers here"
-          placeholder="What do you want to know?"
-          onAsk={onAsk}
-          onCancel={() => onAskingChange(false)}
-        />
+        <div className="max-w-4xl">
+          <CommentForm
+            lineLabel="Ask the agent about this step; it answers here"
+            placeholder="What do you want to know?"
+            onAsk={onAsk}
+            onCancel={() => onAskingChange(false)}
+          />
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
