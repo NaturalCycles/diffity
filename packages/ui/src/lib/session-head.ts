@@ -52,6 +52,8 @@ export interface ReviewDraft {
   summary: string | null;
   event: ReviewEvent;
   deselected: string[];
+  /** Comments the reader checked that do not go by default, such as findings not decided yet. */
+  included: string[];
 }
 
 const DRAFT_KEY = 'diffity:review-draft:';
@@ -84,9 +86,14 @@ export function takeReviewDraft(sessionId: string): ReviewDraft | null {
     return {
       summary: typeof draft.summary === 'string' ? draft.summary : null,
       event: draft.event === 'APPROVE' || draft.event === 'REQUEST_CHANGES' ? draft.event : 'COMMENT',
-      deselected: Array.isArray(draft.deselected) ? draft.deselected.filter((id): id is string => typeof id === 'string') : [],
+      deselected: stringIds(draft.deselected),
+      included: stringIds(draft.included),
     };
   } catch {
     return null;
   }
+}
+
+function stringIds(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
 }

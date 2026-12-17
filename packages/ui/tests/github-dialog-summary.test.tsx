@@ -68,7 +68,7 @@ describe('the review summary', () => {
   });
 
   it('comes back open with the edited text from a draft', () => {
-    saveReviewDraft('s1', { summary: 'Edited before the update.', event: 'COMMENT', deselected: [] });
+    saveReviewDraft('s1', { summary: 'Edited before the update.', event: 'COMMENT', deselected: [], included: [] });
     renderDialog();
 
     const box = screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement;
@@ -76,7 +76,7 @@ describe('the review summary', () => {
   });
 
   it('stays hidden when the draft had none', () => {
-    saveReviewDraft('s1', { summary: null, event: 'COMMENT', deselected: [] });
+    saveReviewDraft('s1', { summary: null, event: 'COMMENT', deselected: [], included: [] });
     renderDialog();
 
     expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull();

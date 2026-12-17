@@ -1480,7 +1480,7 @@ describe('posting from the last screen', () => {
   });
 
   it('takes up a draft from an update to a newer head on its post screen', () => {
-    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'], included: [] });
     mount({ threads, details }, '/diff?mode=flow');
 
     expect(current()).toBe('Post');
@@ -1515,7 +1515,7 @@ describe('posting from the last screen', () => {
 
   it('shows a taken-up draft on Post once, not again after a switch to the diff and back', async () => {
     const user = userEvent.setup({ delay: null });
-    saveReviewDraft('s1', { summary: null, event: 'REQUEST_CHANGES', deselected: [] });
+    saveReviewDraft('s1', { summary: null, event: 'REQUEST_CHANGES', deselected: [], included: [] });
     mount({ threads, details }, '/diff?mode=flow');
     expect(current()).toBe('Post');
 
@@ -1526,7 +1526,7 @@ describe('posting from the last screen', () => {
   });
 
   it('takes up a draft once the page settles on the flow, and leaves it to the dialog in the diff', () => {
-    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'], included: [] });
     mount({ threads, details, mode: 'diff' }, '/diff?mode=flow');
     act(() => setPageMode('flow'));
     expect(current()).not.toBe('Post');

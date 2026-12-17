@@ -47,7 +47,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
    * A thread's id when it goes by default, `+id` when the reader checked it, and `-id` when the
    * reader unchecked it.
    */
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(draft?.deselected.map(id => `-${id}`)));
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(draft ? draftMarkers(draft) : []));
   /** Threads that go only when the reader checks them: on the flow's post screen, the findings not decided yet. */
   const [undecided, setUndecided] = useState<ReadonlySet<string>>(NONE);
   const [summary, setSummary] = useState(draft?.summary ?? '');
@@ -96,6 +96,10 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         next.delete(id);
         next.delete(`+${id}`);
         next.add(`-${id}`);
+      }
+      for (const id of late.included) {
+        next.delete(`-${id}`);
+        next.add(`+${id}`);
       }
       return next;
     });
@@ -205,6 +209,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     summary: summaryOpen ? summary : null,
     event,
     deselected: deselectedIds(selected),
+    included: includedIds(selected),
   });
 
   // The review can still be edited while the move to the newer head is being prepared.
@@ -235,7 +240,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     /** Whether a saved draft was taken up. */
     restored,
     /** The reader changed the review from its defaults: the type, a summary, or an unchecked comment. */
-    dirty: event !== 'COMMENT' || summary.trim() !== '' || deselectedIds(selected).length > 0,
+    dirty: event !== 'COMMENT' || summary.trim() !== '' || deselectedIds(selected).length > 0 || includedIds(selected).some(id => undecided.has(id)),
     submittable,
     chosen,
     /** Whether a thread goes with the review. */
@@ -269,4 +274,13 @@ const NONE: ReadonlySet<string> = new Set();
  */
 function deselectedIds(selected: Set<string>): string[] {
   return [...selected].filter(key => key.startsWith('-')).map(key => key.slice(1));
+}
+
+/** The comments the reader checked, from the markers alone, as `deselectedIds`. A check matters only on one that does not go by default. */
+function includedIds(selected: Set<string>): string[] {
+  return [...selected].filter(key => key.startsWith('+')).map(key => key.slice(1));
+}
+
+function draftMarkers(draft: ReviewDraft): string[] {
+  return [...draft.deselected.map(id => `-${id}`), ...draft.included.map(id => `+${id}`)];
 }

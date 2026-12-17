@@ -14,13 +14,26 @@ afterEach(() => {
 
 describe('a restored review whose threads are not loaded', () => {
   it('counts its unchecked comments as changes and keeps them when saved again', () => {
-    saveReviewDraft('s1', { summary: null, event: 'COMMENT', deselected: ['minor'] });
+    saveReviewDraft('s1', { summary: null, event: 'COMMENT', deselected: ['minor'], included: [] });
     const { result } = renderHook(() => useReviewSubmission({ details: null, threads: [], sessionId: 's1', onSubmitted: vi.fn() }));
 
     expect(result.current.dirty).toBe(true);
 
     result.current.saveDraft('s2');
-    expect(takeReviewDraft('s2')).toEqual({ summary: null, event: 'COMMENT', deselected: ['minor'] });
+    expect(takeReviewDraft('s2')).toEqual({ summary: null, event: 'COMMENT', deselected: ['minor'], included: [] });
+  });
+
+  it('keeps a check on a finding not decided yet, and counts it as a change', () => {
+    saveReviewDraft('s1', { summary: null, event: 'COMMENT', deselected: [], included: ['minor'] });
+    const { result } = renderHook(() => useReviewSubmission({ details: null, threads: [], sessionId: 's1', onSubmitted: vi.fn() }));
+
+    expect(result.current.dirty).toBe(false);
+    act(() => result.current.setUndecided(new Set(['minor'])));
+    expect(result.current.isChosen('minor')).toBe(true);
+    expect(result.current.dirty).toBe(true);
+
+    result.current.saveDraft('s2');
+    expect(takeReviewDraft('s2')).toEqual({ summary: null, event: 'COMMENT', deselected: [], included: ['minor'] });
   });
 
   it('is unchanged without a draft', () => {
