@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { ReviewRun } from '@diffity/api';
-import { firstItemKey, nextItemKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
+import { firstItemKey, nextItemKey, nextToDecideKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
 import { loadDecidedOrEarlier, onPrReadKey, saveDecided } from '../lib/flow-progress';
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
 import { isReviewOutstanding } from '../lib/review-status';
@@ -173,7 +173,7 @@ export type ChangesScreen = { seenKey: string } | null;
  * The reader's place in the review flow, held in the URL's `at` (absent on the brief) so Back
  * steps through the screens, and what they have decided, which is kept in this browser per
  * session. An item that leaves the queue while it is shown, such as a finding resolved elsewhere,
- * gives way to the item that took its place, or to posting when it was the last one; an `at` naming an item that is not in the queue
+ * gives way to the next item after it that is still to decide, or to posting when there is none; an `at` naming an item that is not in the queue
  * shows the brief, or the threads already on the pull request when it names one of those.
  * `onPr.keys` are the item keys those threads would have, and `onPr.readKey` is kept among the
  * decided keys once their screen is shown (see `onPrReadKey`). From their screen, `next` goes to
@@ -215,17 +215,18 @@ export function useFlow(
     if (left?.key !== screen.key) {
       return null;
     }
-    // The first item after the one that left that is still in the queue; when none is, nothing, so the reader goes
-    // on to posting and not back to an item they have read.
+    // The first item after the one that left that is still in the queue and still to decide, as `decide` picks it, so
+    // a dismissal and the refetch that drops the finding lead to the same screen; when none is, nothing, so the reader
+    // goes on to posting and not back to an item they have read.
     const byKey = new Map(items.map(item => [item.key, item]));
     for (const key of left.after) {
       const successor = byKey.get(key);
-      if (successor) {
+      if (successor && !decided.has(successor.decidedKey)) {
         return successor;
       }
     }
     return null;
-  }, [screen, items]);
+  }, [screen, items, decided]);
 
   useEffect(() => {
     if (current && screen.kind === 'item' && current.key === screen.key) {
@@ -253,7 +254,7 @@ export function useFlow(
     }
   }, [tookPlace, setSearchParams]);
 
-  const setScreen = useCallback((next: FlowScreen) => {
+  const setScreen = useCallback((next: FlowScreen, options: { replace?: boolean } = {}) => {
     const value = atOf(next);
     if (value === at) {
       return;
@@ -266,7 +267,7 @@ export function useFlow(
         updated.set(AT_PARAM, value);
       }
       return updated;
-    });
+    }, { replace: options.replace ?? false });
   }, [at, setSearchParams]);
 
   const goToItem = useCallback((key: string | null) => {
@@ -320,13 +321,27 @@ export function useFlow(
     }
   }, [changesSeenKey, markDecided]);
 
-  /** Marks the shown item as decided and moves on. */
-  const decide = useCallback(() => {
-    if (current) {
-      markDecided(current.decidedKey);
-      next();
+  const decideShown = useCallback((replace: boolean) => {
+    if (!current) {
+      return;
     }
-  }, [current, markDecided, next]);
+    markDecided(current.decidedKey);
+    const key = nextToDecideKey(items, current.key, decided);
+    setScreen(key === null ? { kind: 'post' } : { kind: 'item', key }, { replace });
+  }, [current, items, decided, markDecided, setScreen]);
+
+  /**
+   * Marks the shown item as decided and goes on to the next item after it that is still to decide, or to posting
+   * when every item after it is decided.
+   */
+  const decide = useCallback(() => decideShown(false), [decideShown]);
+
+  /**
+   * As `decide`, for an item that has left the queue, such as a dismissed finding: its place in the history goes to
+   * the next screen, so Back does not return to it. Called from the render that showed the item, it counts the next
+   * item from the queue that still held it.
+   */
+  const decideLeft = useCallback(() => decideShown(true), [decideShown]);
 
   const start = useCallback((kind: FlowItemKind) => {
     const key = firstItemKey(items, kind);
@@ -335,5 +350,5 @@ export function useFlow(
     }
   }, [items, goToItem]);
 
-  return { screen: shown, current, decided, onPrRead: decided.has(readKey), setScreen, next, previous, decide, start };
+  return { screen: shown, current, decided, onPrRead: decided.has(readKey), setScreen, next, previous, decide, decideLeft, start };
 }

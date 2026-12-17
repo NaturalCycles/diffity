@@ -184,6 +184,8 @@ export function FlowPage(props: FlowPageProps) {
     if (current?.finding?.origin !== 'local' || formOpen || saving.current) {
       return;
     }
+    // Taken before the threads are refetched, while the queue still holds the finding to count the next item from.
+    const { decideLeft } = flow;
     saving.current = true;
     try {
       await commentActions.dismissThread(current.finding.thread.id);
@@ -194,7 +196,7 @@ export function FlowPage(props: FlowPageProps) {
       saving.current = false;
     }
     setDraft(null);
-    flow.decide();
+    decideLeft();
   }, [current, formOpen, commentActions, flow]);
 
   /** The new-side lines an item covers, kept with a thread made on them. */

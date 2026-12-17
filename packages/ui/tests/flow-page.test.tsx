@@ -305,6 +305,60 @@ describe('the findings', () => {
     expect(rail().queryByText(/decided/)).toBeNull();
   });
 
+  it('goes on to posting from the last finding still to decide, past the decided ones after it', async () => {
+    const user = userEvent.setup({ delay: null });
+    const third = finding('third', 'src/view.ts', 3, 'P3: Another one. More.');
+    saveDecided('s1', ['finding:third']);
+    mount({ threads: [...threads, third] }, '/diff?mode=flow&at=finding%3Aminor');
+    expect(screen.getByText('Finding 2 of 3')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }));
+    await waitFor(() => expect(current()).toBe('Post'));
+    cleanup();
+
+    saveDecided('s1', ['finding:minor']);
+    mount({ threads }, '/diff?mode=flow&at=finding%3Amajor');
+    await user.click(screen.getByRole('button', { name: /Keep for the PR/ }));
+    expect(current()).toBe('Post');
+  });
+
+  it('leaves no place in the history for a dismissed finding, so Back goes to the screen before it', async () => {
+    const user = userEvent.setup({ delay: null });
+    const router = mount({ threads });
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }));
+    await user.keyboard('j');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }));
+    await waitFor(() => expect(current()).toBe('Post'));
+    expect(router.state.historyAction).toBe('REPLACE');
+
+    await act(() => router.navigate(-1));
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+  });
+
+  it('goes on to posting from the last finding to decide when the threads without it arrive before the dismissal settles', async () => {
+    const user = userEvent.setup({ delay: null });
+    const third = finding('third', 'src/view.ts', 3, 'P3: Another one. More.');
+    saveDecided('s1', ['finding:third']);
+    let settle: () => void = () => {};
+    answer = (method, path) => (method === 'PATCH' && path === '/api/threads/minor/status'
+      ? new Promise<Response>(resolve => {
+        settle = () => resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      })
+      : undefined);
+    const router = mountChanging([...threads, third], '/diff?mode=flow&at=finding%3Aminor');
+
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }));
+    await waitFor(() => expect(requests.some(request => request.method === 'PATCH')).toBe(true));
+    act(() => setShownThreads([threads[1], third]));
+    expect(current()).toBe('Post');
+
+    await act(async () => settle());
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('post'));
+    expect(current()).toBe('Post');
+  });
+
   it('answers the keys: j moves on without deciding, k keeps, p goes back', async () => {
     const user = userEvent.setup({ delay: null });
     mount({ threads });
@@ -900,6 +954,17 @@ describe('the place in the flow', () => {
     act(() => setShownThreads([third]));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Another one.');
     await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('finding:third'));
+  });
+
+  it('goes on to posting, past the decided items after it, when the shown item left the queue', async () => {
+    const third = finding('third', 'src/view.ts', 3, 'P3: Another one. More.');
+    saveDecided('s1', ['finding:third']);
+    const router = mountChanging([...threads, third], '/diff?mode=flow&at=finding%3Aminor');
+    expect(screen.getByText('Finding 2 of 3')).toBeTruthy();
+
+    act(() => setShownThreads([threads[1], third]));
+    expect(current()).toBe('Post');
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('at')).toBe('post'));
   });
 
   it('opens the post screen from the URL', () => {
