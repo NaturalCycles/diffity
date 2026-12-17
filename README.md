@@ -166,6 +166,24 @@ requests and live tokens stay with the owner. When the guest already has a sessi
 with any thread or walkthrough in it, nothing is copied and that session opens. The guest then uses
 their own agent on the copy.
 
+### Changelog and new versions
+
+**Changelog**, the third link in the header, lists what changed for the user, newest first, from
+`packages/server/src/changelog.ts`. A pill after the link counts the entries newer than the last
+one the user saw; opening the page highlights those entries as new once and then counts them as
+seen. A user who never opened it is shown at most the entries of the last 14 days as new. The
+Sessions page's minute refresh updates the pill from its `X-Changelog-Unread` header.
+
+Every answer carries the server's version in `X-Version`, and `GET /version` returns it without a
+diffity sign-in. The deploy builds with `DIFFITY_COMMIT` set, so the version is
+`<package version>+<commit>` and changes with every deploy. A server-rendered page asks for it every
+minute while visible, or reads it from the Sessions refresh, and reloads once the version differs
+from the one that rendered it, but not while a form field holds a change or a menu is open. The
+review page reads it from its API polls and reloads in place when no comment form, editor or dialog
+is open and nothing is typed; otherwise it shows "A new version of diffity is available" with
+**Reload**, and reloads on its own once the form is closed. Both reload at most once per version per
+tab.
+
 ### Live questions and the attendant
 
 A reader can ask the agent that wrote the review about a finding: **Ask Claude** on a comment or
@@ -332,7 +350,8 @@ is behind IAP. The
 service accepts unauthenticated invocations for those open paths, so the deploy limits its ingress
 to the load balancer and disables the `run.app` URL.
 
-The deploy runs one instance (pending OAuth consents are held in memory), sets
+The image is built with the build argument `DIFFITY_COMMIT` set to the deployed commit, which the
+server's version names. The deploy runs one instance (pending OAuth consents are held in memory), sets
 `DIFFITY_PUBLIC_URL`, `DIFFITY_TRUST_PROXY=1` and `DIFFITY_IAP_AUDIENCE`, and mounts the secrets `diffity-database-url`
 (`DATABASE_URL`), `diffity-postgres-ca` (`DIFFITY_PG_CA`) and `diffity-secret-key`
 (`DIFFITY_SECRET_KEY`). It needs:

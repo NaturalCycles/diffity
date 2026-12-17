@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ReviewSessionRecord } from '../src/reviews.js';
 import { routinePrompt } from '../src/routine.js';
 import { escapeHtml } from '../src/html.js';
+import type { ChangelogEntry } from '../src/changelog.js';
 import {
   fakeUiDir,
   git,
@@ -32,6 +33,15 @@ let prSession: ReviewSessionRecord;
 let bobSession: ReviewSessionRecord;
 let pr2Head: string;
 let pulls: Record<number, { title: string; baseSha: string; headSha: string }>;
+
+const VERSION = '1.2.3+abc1234';
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+const CHANGELOG_FIXTURE: ChangelogEntry[] = [
+  { id: 4, date: daysAgo(0), title: 'Faster <b>pages</b> & more', text: 'Pages load "faster".' },
+  { id: 3, date: daysAgo(3), title: 'Third', text: 'The third change.' },
+  { id: 2, date: daysAgo(20), title: 'Second', text: 'The second change.' },
+  { id: 1, date: daysAgo(30), title: 'First', text: 'The first change.' },
+];
 
 async function api(
   path: string,
@@ -85,7 +95,12 @@ beforeAll(async () => {
     },
   ]);
   dataDir = tempDir('http');
-  server = await startTestServer(dataDir, github.url, { remoteUrl: fixture.remoteUrl, uiDir: fakeUiDir(dataDir) });
+  server = await startTestServer(dataDir, github.url, {
+    remoteUrl: fixture.remoteUrl,
+    uiDir: fakeUiDir(dataDir),
+    version: VERSION,
+    changelog: CHANGELOG_FIXTURE,
+  });
   aliceCookie = await login(server.base, 'alice@example.com');
   bobCookie = await login(server.base, 'bob@example.com');
   aliceId = (await server.users.findOrCreate('alice@example.com')).id;
@@ -537,19 +552,19 @@ describe('pull requests awaiting review', () => {
   it('saves the filters from the settings form, and only from this site', async () => {
     expect(await form('/settings/review-requests', { skipTitles: 'Bump ', includeDrafts: '1' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))
       .toMatchObject({ status: 403 });
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
 
     const saved = await form('/settings/review-requests', { skipTitles: 'Bump \r\n\r\n release\nBump', includeDrafts: '1' }, aliceCookie);
     expect(saved.status).toBe(303);
     expect(saved.headers.get('location')).toBe('/settings');
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
     expect(settings).toContain('>Bump\nrelease</textarea>');
     expect(settings).toContain('value="1" checked>');
 
     await form('/settings/review-requests', { skipTitles: '' }, aliceCookie);
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
-    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
+    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: null });
   });
 
   it('hides a pull request or skips its repository from the menu on each row, counting both as hidden', async () => {
@@ -848,11 +863,105 @@ describe('the getting-started guide', () => {
   });
 });
 
+describe('the changelog', () => {
+  const pill = (count: number) => `<a href="/changelog" id="changelog-link">Changelog<span class="pill" aria-label="${count} new" title="${count} new">${count}</span></a>`;
+  const noPill = '<a href="/changelog" id="changelog-link">Changelog</a>';
+  /** The titles of the entries marked new. */
+  const newEntries = (page: string) => [...page.matchAll(/<li class="new"><div class="entry-title">(.*?)<span class="badge badge-new">New<\/span>/g)].map(match => match[1]);
+
+  it('has a tab after Settings on every page, counting a new user’s entries of the last two weeks only', async () => {
+    const cookie = await login(server.base, 'nina@example.com');
+    const nina = (await server.users.findOrCreate('nina@example.com')).id;
+    expect((await server.users.settings(nina)).changelogSeenId).toBeNull();
+
+    const sessions = await api('/', { cookie });
+    expect(sessions.body).toContain(`<nav aria-label="Pages"><a href="/">Sessions</a><a href="/settings">Settings</a>${pill(2)}</nav>`);
+    expect((await server.users.settings(nina)).changelogSeenId).toBe(2);
+    expect((await api('/settings', { cookie })).body).toContain(pill(2));
+    expect((await api(`/s/${'0'.repeat(32)}/`, { cookie })).body).toContain(pill(2));
+
+    const body = await api('/sessions/body', { cookie });
+    expect(body.headers.get('x-changelog-unread')).toBe('2');
+    expect(body.headers.get('x-version')).toBe(VERSION);
+    expect(body.body).not.toContain('changelog-link');
+  });
+
+  it('highlights what is new, then counts it as seen, and never lowers what is stored', async () => {
+    const cookie = await login(server.base, 'omar@example.com');
+    const omar = (await server.users.findOrCreate('omar@example.com')).id;
+
+    const first = await api('/changelog', { cookie });
+    expect(first.status).toBe(200);
+    const page = first.body as string;
+    expect(newEntries(page)).toEqual(['Faster &lt;b&gt;pages&lt;/b&gt; &amp; more', 'Third']);
+    expect(page).toContain('<p class="entry-text">Pages load &quot;faster&quot;.</p>');
+    expect(page).toContain('<li><div class="entry-title">Second</div>');
+    expect(page).toContain(`<h2><time datetime="${daysAgo(30)}">`);
+    expect(page).toContain('2 new since you last looked.');
+    expect(page).toContain(noPill);
+    expect(page.indexOf('Faster')).toBeLessThan(page.indexOf('Third'));
+    expect(page.indexOf('Third')).toBeLessThan(page.indexOf('Second'));
+    expect((await server.users.settings(omar)).changelogSeenId).toBe(4);
+
+    expect((await api('/', { cookie })).body).toContain(noPill);
+    expect((await api('/sessions/body', { cookie })).headers.get('x-changelog-unread')).toBe('0');
+    const again = (await api('/changelog', { cookie })).body as string;
+    expect(newEntries(again)).toEqual([]);
+    expect(again).not.toContain('since you last looked');
+
+    await server.users.markChangelogSeen(omar, 1);
+    expect(await server.users.changelogSeen(omar, 0)).toBe(4);
+    expect((await server.users.settings(omar)).changelogSeenId).toBe(4);
+  });
+
+  it('counts from what a returning user saw, not from the first-visit rule', async () => {
+    const cookie = await login(server.base, 'pia@example.com');
+    const pia = (await server.users.findOrCreate('pia@example.com')).id;
+    await server.users.setSettings(pia, { changelogSeenId: 1 });
+    expect((await api('/', { cookie })).body).toContain(pill(3));
+    expect(newEntries((await api('/changelog', { cookie })).body)).toEqual(['Faster &lt;b&gt;pages&lt;/b&gt; &amp; more', 'Third', 'Second']);
+  });
+
+  it('asks a visitor to sign in first', async () => {
+    const res = await api('/changelog');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/login?next=%2Fchangelog');
+  });
+
+  it('serves the version to anyone, uncached, and the pages that check it', async () => {
+    const version = await api('/version');
+    expect(version).toMatchObject({ status: 200, body: { version: VERSION } });
+    expect(version.headers.get('cache-control')).toBe('no-store');
+    expect(version.headers.get('x-version')).toBe(VERSION);
+
+    const script = await api('/version.js');
+    expect(script.headers.get('content-type')).toContain('javascript');
+    expect(script.body).toContain("fetch('/version'");
+    expect(script.body).toContain("'diffity.reloaded-for-version'");
+    expect(script.body).toContain("details.menu[open]");
+    expect(script.body).toContain('window.diffityVersionSeen = seen');
+
+    const cookie = await login(server.base, 'quinn@example.com');
+    const changelog = await api('/changelog', { cookie });
+    expect(changelog.body).toContain(`<meta name="diffity-version" content="${VERSION}">`);
+    expect(changelog.body).toContain('<script src="/version.js"></script>');
+    const csp = changelog.headers.get('content-security-policy');
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("connect-src 'self'");
+    expect((await api('/settings', { cookie })).body).toContain('<script src="/version.js"></script>');
+    expect((await api('/', { cookie })).body).toContain('<script src="/version.js" data-poll="off"></script>');
+
+    const sessionsScript = (await api('/sessions.js')).body as string;
+    expect(sessionsScript).toContain("showUnread(res.headers.get('X-Changelog-Unread'))");
+    expect(sessionsScript).toContain("window.diffityVersionSeen(res.headers.get('X-Version'))");
+  });
+});
+
 describe('the review page', () => {
   it('serves the UI with its base injected, to its owner only', async () => {
     const page = await api(`/s/${session.id}/diff?ref=work`, { cookie: aliceCookie });
     expect(page.status).toBe(200);
-    expect(page.body).toContain(`<head><script>window.__DIFFITY_BASE__="/s/${session.id}"</script>`);
+    expect(page.body).toContain(`<head><script>window.__DIFFITY_BASE__="/s/${session.id}";window.__DIFFITY_VERSION__="${VERSION}"</script>`);
     expect(page.headers.get('content-security-policy')).toContain("connect-src 'self'");
     expect((await api(`/s/${session.id}`, { cookie: aliceCookie })).status).toBe(200);
 

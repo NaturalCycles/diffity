@@ -137,7 +137,7 @@ async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Prom
   }));
 }
 
-export function filterReviewRequests(requests: ReviewRequest[], settings: Omit<UserSettings, 'gettingStartedDismissed'>): ReviewRequest[] {
+export function filterReviewRequests(requests: ReviewRequest[], settings: Pick<UserSettings, 'skipTitles' | 'includeDrafts' | 'skipRepos' | 'hiddenPulls'>): ReviewRequest[] {
   const skip = settings.skipTitles.map(pattern => pattern.trim().toLowerCase()).filter(Boolean);
   return filterSkipped(requests, settings).filter(request =>
     (settings.includeDrafts || !request.draft) && !skip.some(pattern => request.title.toLowerCase().includes(pattern)));

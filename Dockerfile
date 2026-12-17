@@ -14,6 +14,8 @@ COPY packages/ui/package.json packages/ui/
 FROM base AS build
 RUN pnpm install --frozen-lockfile
 COPY . .
+# The commit being built, which the server's version names; the deploy passes it.
+ARG DIFFITY_COMMIT=""
 RUN pnpm build
 
 # The workspace packages are bundled into dist; only the server's own dependencies are installed.

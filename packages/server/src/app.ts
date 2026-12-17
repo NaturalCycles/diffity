@@ -8,7 +8,7 @@ import type { AuthorizationParams } from '@modelcontextprotocol/sdk/server/auth/
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { GENERAL_THREAD_FILE_PATH, type LiveStatusResponse, type ReviewState } from '@diffity/api';
 import type { Config } from './config.js';
-import { WEB_SESSION_MAX_AGE_SECONDS, type Users, type User, type WebSessions } from './users.js';
+import { WEB_SESSION_MAX_AGE_SECONDS, type Users, type User, type UserSettings, type WebSessions } from './users.js';
 import { hashPresentedClientSecret, type OAuthProvider } from './oauth.js';
 import type { AutomationTokens } from './automation.js';
 import { ServiceError, describeSession, parseRepoSlug, type ReviewRequestRow, type ReviewService } from './service.js';
@@ -20,7 +20,8 @@ import { MAX_WAIT_SECONDS, type Live } from './live.js';
 import { routinePrompt, type Routine } from './routine.js';
 import { requestReview, requestUpdateIfDue } from './review-request.js';
 import { uiApiRouter } from './ui-api.js';
-import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, escapeHtml, page, relativeTime, sessionsStatus } from './html.js';
+import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, VERSION_SCRIPT, changelogBody, escapeHtml, page, relativeTime, sessionsStatus } from './html.js';
+import { firstVisitSeenId, newestId, unreadCount, type ChangelogEntry } from './changelog.js';
 import { randomToken } from './crypto.js';
 import {
   SESSION_COOKIE,
@@ -50,6 +51,8 @@ export interface AppDeps {
   /** The built review UI; null serves a notice instead of the page. */
   uiDir: string | null;
   version: string;
+  /** What changed for the user, newest first. */
+  changelog: ChangelogEntry[];
   /** The SDK's per-IP limits on the OAuth endpoints; tests turn them off. */
   rateLimit?: boolean;
   /** How GitHub access is described on the settings page. */
@@ -123,18 +126,33 @@ export function createApp(deps: AppDeps): express.Express {
     return userId ? users.get(userId) : null;
   };
 
-  const sendPage = (res: Response, status: number, title: string, body: string, user: User | null, formTargets: string[] = [], selfScripts = false) => {
+  /** The changelog entry the user has seen, from `settings` when the caller already read them. */
+  const changelogSeen = async (user: User, settings?: UserSettings): Promise<number> => {
+    const stored = (settings ?? await users.settings(user.id)).changelogSeenId;
+    return stored ?? users.changelogSeen(user.id, firstVisitSeenId(deps.changelog, Date.now()));
+  };
+
+  const sendPage = async (
+    res: Response,
+    status: number,
+    title: string,
+    body: string,
+    user: User | null,
+    options: { formTargets?: string[]; selfScripts?: boolean; settings?: UserSettings; changelogUnread?: number } = {},
+  ): Promise<void> => {
+    const changelogUnread = options.changelogUnread
+      ?? (user ? unreadCount(deps.changelog, await changelogSeen(user, options.settings)) : 0);
     res.status(status)
-      .set('Content-Security-Policy', pageContentSecurityPolicy(formTargets, selfScripts))
+      .set('Content-Security-Policy', pageContentSecurityPolicy(options.formTargets, options.selfScripts))
       .set('Cache-Control', 'no-store')
       .type('html')
-      .send(page({ title, body, user }));
+      .send(page({ title, body, user, version: deps.version, changelogUnread }));
   };
 
   /** Behind IAP a request without a valid assertion did not come through IAP, so there is nowhere to send it. */
-  const notSignedIn = (res: Response, next: string) => {
+  const notSignedIn = async (res: Response, next: string): Promise<void> => {
     if (deps.iap) {
-      sendPage(res, 401, 'Not signed in', '<h1>Not signed in</h1><p>This request carried no valid Google sign-in.</p>', null);
+      await sendPage(res, 401, 'Not signed in', '<h1>Not signed in</h1><p>This request carried no valid Google sign-in.</p>', null);
       return;
     }
     res.redirect(302, `/login?next=${encodeURIComponent(next)}`);
@@ -143,11 +161,21 @@ export function createApp(deps: AppDeps): express.Express {
   app.use((_req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
+    res.set('X-Version', deps.version);
     next();
   });
 
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true, version: deps.version });
+  });
+
+  // Outside sign-in, so a page whose sign-in expired still learns that it is outdated.
+  app.get('/version', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ version: deps.version });
+  });
+
+  app.get('/version.js', (_req, res) => {
+    res.type('text/javascript').set('Cache-Control', 'no-cache').send(VERSION_SCRIPT);
   });
 
   app.get('/sections.js', (_req, res) => {
@@ -173,7 +201,7 @@ export function createApp(deps: AppDeps): express.Express {
   oauth.onAuthorize = async (client, params, res) => {
     const user = await userFor(res.req);
     if (!user) {
-      notSignedIn(res, authorizeUrl(client, params));
+      await notSignedIn(res, authorizeUrl(client, params));
       return;
     }
     const now = Date.now();
@@ -186,7 +214,7 @@ export function createApp(deps: AppDeps): express.Express {
     pending.set(id, { client, params, userId: user.id, expiresAt: now + CONSENT_TTL_MS });
     const clientName = client.client_name?.trim() || 'An MCP client';
     const target = new URL(params.redirectUri);
-    sendPage(res, 200, 'Connect an agent', `
+    await sendPage(res, 200, 'Connect an agent', `
       <h1>Connect ${escapeHtml(clientName)}?</h1>
       <p>${escapeHtml(clientName)} will be able to create review sessions and comment on them as
         <strong>${escapeHtml(user.email)}</strong>, with the GitHub access you have given this server.
@@ -196,7 +224,7 @@ export function createApp(deps: AppDeps): express.Express {
         <input type="hidden" name="request" value="${escapeHtml(id)}">
         <button type="submit" name="decision" value="allow">Allow</button>
         <button type="submit" name="decision" value="deny">Deny</button>
-      </form>`, user, [formTargetFor(params.redirectUri)]);
+      </form>`, user, { formTargets: [formTargetFor(params.redirectUri)] });
   };
 
   // The SDK compares client secrets as plain strings; see DbClientsStore for why this hashes them.
@@ -376,24 +404,24 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     if (deps.iap) {
-      notSignedIn(res, next);
+      await notSignedIn(res, next);
       return;
     }
     const form = deps.devLogin
       ? deps.devLogin.renderForm({ action: '/login', next })
       : '<p class="error">No sign-in method is configured on this server.</p>';
-    sendPage(res, 200, 'Sign in', `<h1>Sign in</h1>${form}`, null);
+    await sendPage(res, 200, 'Sign in', `<h1>Sign in</h1>${form}`, null);
   });
 
   app.post('/login', sameOrigin, forms, async (req, res) => {
     const next = safeNext(req.body?.next);
     if (!deps.devLogin) {
-      sendPage(res, 404, 'Sign in', '<p class="error">No sign-in form on this server.</p>', null);
+      await sendPage(res, 404, 'Sign in', '<p class="error">No sign-in form on this server.</p>', null);
       return;
     }
     const result = await deps.devLogin.handleLogin(req);
     if ('error' in result) {
-      sendPage(res, 403, 'Sign in', `<h1>Sign in</h1><p class="error">${escapeHtml(result.error)}</p>${deps.devLogin.renderForm({ action: '/login', next })}`, null);
+      await sendPage(res, 403, 'Sign in', `<h1>Sign in</h1><p class="error">${escapeHtml(result.error)}</p>${deps.devLogin.renderForm({ action: '/login', next })}`, null);
       return;
     }
     const user = await users.findOrCreate(result.email, result.name);
@@ -417,7 +445,7 @@ export function createApp(deps: AppDeps): express.Express {
     const id = typeof req.body?.request === 'string' ? req.body.request : '';
     const entry = pending.get(id);
     if (!user || !entry || entry.userId !== user.id || entry.expiresAt < Date.now()) {
-      sendPage(res, 400, 'Connect an agent', '<p class="error">This request has expired. Start connecting again from your agent.</p>', user);
+      await sendPage(res, 400, 'Connect an agent', '<p class="error">This request has expired. Start connecting again from your agent.</p>', user);
       return;
     }
     pending.delete(id);
@@ -467,7 +495,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.get('/settings', async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, req.originalUrl);
+      await notSignedIn(res, req.originalUrl);
       return;
     }
     const [settings, routineSettings, pullRepos] = await Promise.all([
@@ -475,7 +503,7 @@ export function createApp(deps: AppDeps): express.Express {
       users.routineSettings(user.id),
       service.pullRepos(user.id),
     ]);
-    sendPage(res, 200, 'Settings', `
+    await sendPage(res, 200, 'Settings', `
       <h1>Settings</h1>
       ${settings.gettingStartedDismissed
         ? '<form method="post" action="/getting-started/show"><button type="submit">Show the getting-started guide on the Sessions page</button></form>'
@@ -532,17 +560,30 @@ export function createApp(deps: AppDeps): express.Express {
       ${routineSettings.url || routineSettings.keySet
         ? '<form method="post" action="/settings/routine"><input type="hidden" name="clear" value="1"><button type="submit">Remove</button></form>'
         : ''}
-      <script src="/settings.js"></script>`, user, [], true);
+      <script src="/settings.js"></script><script src="/version.js"></script>`, user, { selfScripts: true, settings });
+  });
+
+  app.get('/changelog', async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      await notSignedIn(res, req.originalUrl);
+      return;
+    }
+    // Shows what was new before this visit, then counts all of it as seen.
+    const seen = await changelogSeen(user);
+    await users.markChangelogSeen(user.id, newestId(deps.changelog));
+    await sendPage(res, 200, 'Changelog', `${changelogBody(deps.changelog, seen)}
+      <script src="/version.js"></script>`, user, { selfScripts: true, changelogUnread: 0 });
   });
 
   app.post('/settings/github-token', sameOrigin, forms, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/settings');
+      await notSignedIn(res, '/settings');
       return;
     }
     if (deps.githubApp) {
-      sendPage(res, 404, 'Settings', '<p class="error">This server connects GitHub through its app; see <a href="/settings">Settings</a>.</p>', user);
+      await sendPage(res, 404, 'Settings', '<p class="error">This server connects GitHub through its app; see <a href="/settings">Settings</a>.</p>', user);
       return;
     }
     const token = req.body?.clear === '1' ? null : (typeof req.body?.token === 'string' ? req.body.token.trim() : '') || null;
@@ -553,7 +594,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.post('/settings/review-requests', sameOrigin, forms, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/settings');
+      await notSignedIn(res, '/settings');
       return;
     }
     const raw: string = typeof req.body?.skipTitles === 'string' ? req.body.skipTitles : '';
@@ -571,12 +612,12 @@ export function createApp(deps: AppDeps): express.Express {
   app.post('/settings/unhide-pull', sameOrigin, forms, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/settings');
+      await notSignedIn(res, '/settings');
       return;
     }
     const pull = pullFromForm(req.body);
     if (!pull) {
-      sendPage(res, 400, 'Settings', '<p class="error">That is not a pull request.</p><p><a href="/settings">Settings</a></p>', user);
+      await sendPage(res, 400, 'Settings', '<p class="error">That is not a pull request.</p><p><a href="/settings">Settings</a></p>', user);
       return;
     }
     await users.unhidePull(user.id, pull);
@@ -586,7 +627,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.post('/settings/routine', sameOrigin, forms, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/settings');
+      await notSignedIn(res, '/settings');
       return;
     }
     if (req.body?.clear === '1') {
@@ -596,7 +637,7 @@ export function createApp(deps: AppDeps): express.Express {
     }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!url.startsWith('https://')) {
-      sendPage(res, 400, 'Settings', '<p class="error">The fire URL must start with https://.</p><p><a href="/settings">Settings</a></p>', user);
+      await sendPage(res, 400, 'Settings', '<p class="error">The fire URL must start with https://.</p><p><a href="/settings">Settings</a></p>', user);
       return;
     }
     const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
@@ -608,7 +649,7 @@ export function createApp(deps: AppDeps): express.Express {
     app.post(path, sameOrigin, forms, async (req, res) => {
       const user = await userFor(req);
       if (!user) {
-        notSignedIn(res, '/');
+        await notSignedIn(res, '/');
         return;
       }
       await users.setSettings(user.id, { gettingStartedDismissed: dismissed });
@@ -619,7 +660,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.get('/github/connect', async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, req.originalUrl);
+      await notSignedIn(res, req.originalUrl);
       return;
     }
     const next = sessionPageNext(req.query.next);
@@ -633,13 +674,13 @@ export function createApp(deps: AppDeps): express.Express {
   app.get('/github/callback', async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/settings');
+      await notSignedIn(res, '/settings');
       return;
     }
     const code = typeof req.query.code === 'string' ? req.query.code : '';
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     if (!deps.githubApp || !code || !state) {
-      sendPage(res, 400, 'GitHub', '<p class="error">GitHub did not connect. Try again from <a href="/settings">Settings</a>.</p>', user);
+      await sendPage(res, 400, 'GitHub', '<p class="error">GitHub did not connect. Try again from <a href="/settings">Settings</a>.</p>', user);
       return;
     }
     let next: string | null;
@@ -649,7 +690,7 @@ export function createApp(deps: AppDeps): express.Express {
       if (!(err instanceof GitHubConnectError)) {
         throw err;
       }
-      sendPage(res, 400, 'GitHub', `<p class="error">${escapeHtml(err.message)}</p><p><a href="/settings">Settings</a></p>`, user);
+      await sendPage(res, 400, 'GitHub', `<p class="error">${escapeHtml(err.message)}</p><p><a href="/settings">Settings</a></p>`, user);
       return;
     }
     res.redirect(302, sessionPageNext(next) ?? '/settings');
@@ -752,13 +793,13 @@ export function createApp(deps: AppDeps): express.Express {
    * Everything on the sessions page below its status line. `fetchedAt` is when GitHub was last asked for the
    * oldest list shown, or now when no list came from GitHub.
    */
-  const sessionsBody = async (user: User, { fresh = false } = {}): Promise<{ html: string; fetchedAt: number; failed: boolean }> => {
+  const sessionsBody = async (user: User, { fresh = false } = {}): Promise<{ html: string; fetchedAt: number; failed: boolean; changelogUnread: number }> => {
     const now = Date.now();
     const status = await live.userStatus(user.id);
     const listening = status.listening;
     const [routineConfigured, settings] = await Promise.all([routine.configured(user.id), users.settings(user.id)]);
     const reachable = listening || routineConfigured;
-    const [requests, own, sessions] = await Promise.all([
+    const [requests, own, sessions, seen] = await Promise.all([
       pullsSection('Awaiting your review', 'pull requests waiting for your review', 'Nothing is waiting for your review.', async () => {
         const found = await service.reviewRequests(user.id, { now, fresh });
         return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt };
@@ -768,6 +809,7 @@ export function createApp(deps: AppDeps): express.Express {
         return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt };
       }, reachable, now, true),
       reviews.listSessions(user.id),
+      changelogSeen(user, settings),
     ]);
     const guide = settings.gettingStartedDismissed ? '' : gettingStarted({
       gitHub: requests.rows !== null,
@@ -793,19 +835,25 @@ export function createApp(deps: AppDeps): express.Express {
         ? '<p>Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.</p>'
         : '<p class="muted">Your sessions show here once you follow the getting-started steps above.</p>'));
     const fetched = [requests.fetchedAt, own.fetchedAt].filter((at): at is number => at !== null);
-    return { html, fetchedAt: fetched.length > 0 ? Math.min(...fetched) : now, failed: !!(requests.failed || own.failed) };
+    return {
+      html,
+      fetchedAt: fetched.length > 0 ? Math.min(...fetched) : now,
+      failed: !!(requests.failed || own.failed),
+      changelogUnread: unreadCount(deps.changelog, seen),
+    };
   };
 
   app.get('/', async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, req.originalUrl);
+      await notSignedIn(res, req.originalUrl);
       return;
     }
     const body = await sessionsBody(user);
-    sendPage(res, 200, 'Sessions', sessionsStatus(body.fetchedAt, Date.now())
+    await sendPage(res, 200, 'Sessions', sessionsStatus(body.fetchedAt, Date.now())
       + `<div id="sessions" data-fetched-at="${new Date(body.fetchedAt).toISOString()}">${body.html}</div>`
-      + '<script src="/sections.js"></script><script src="/sessions.js"></script>', user, [], true);
+      + '<script src="/version.js" data-poll="off"></script><script src="/sections.js"></script><script src="/sessions.js"></script>',
+    user, { selfScripts: true, changelogUnread: body.changelogUnread });
   });
 
   app.get('/sessions/body', async (req, res) => {
@@ -819,13 +867,15 @@ export function createApp(deps: AppDeps): express.Express {
     // A failed GitHub search is not swapped in over the lists the page already shows.
     res.status(body.failed ? 502 : 200)
       .set('Content-Security-Policy', pageContentSecurityPolicy())
-      .set('X-Fetched-At', new Date(body.fetchedAt).toISOString()).type('html').send(body.html);
+      .set('X-Fetched-At', new Date(body.fetchedAt).toISOString())
+      .set('X-Changelog-Unread', String(body.changelogUnread))
+      .type('html').send(body.html);
   });
 
   app.post('/sessions', sameOrigin, forms, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/');
+      await notSignedIn(res, '/');
       return;
     }
     const repo = typeof req.body?.repo === 'string' ? req.body.repo : '';
@@ -838,7 +888,7 @@ export function createApp(deps: AppDeps): express.Express {
       }
       res.redirect(303, `/s/${session.id}/`);
     } catch (err) {
-      sendPage(res, err instanceof ServiceError ? err.status : 500, 'No session', `
+      await sendPage(res, err instanceof ServiceError ? err.status : 500, 'No session', `
         <h1>No session was created</h1>
         <p class="error">${escapeHtml(err instanceof Error ? err.message : String(err))}</p>
         <p><a href="/">Back to your sessions</a></p>`, user);
@@ -848,13 +898,13 @@ export function createApp(deps: AppDeps): express.Express {
   app.post('/sessions/:id/review-request', sameOrigin, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/');
+      await notSignedIn(res, '/');
       return;
     }
     const id = String(req.params.id);
     const session = await reviews.getSession(user.id, id);
     if (!session || session.id !== id) {
-      sendPage(res, 404, 'Not found', '<h1>No such session</h1><p><a href="/">Your sessions</a></p>', user);
+      await sendPage(res, 404, 'Not found', '<h1>No such session</h1><p><a href="/">Your sessions</a></p>', user);
       return;
     }
     const current = await service.sessionToReview(session);
@@ -865,12 +915,12 @@ export function createApp(deps: AppDeps): express.Express {
   app.post('/sessions/skip-repo', sameOrigin, forms, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/');
+      await notSignedIn(res, '/');
       return;
     }
     const repo = typeof req.body?.repo === 'string' ? req.body.repo : '';
     if (!isRepoSlug(repo)) {
-      sendPage(res, 400, 'Sessions', '<p class="error">That is not a repository.</p><p><a href="/">Back to your sessions</a></p>', user);
+      await sendPage(res, 400, 'Sessions', '<p class="error">That is not a repository.</p><p><a href="/">Back to your sessions</a></p>', user);
       return;
     }
     const slug = parseRepoSlug(repo);
@@ -881,12 +931,12 @@ export function createApp(deps: AppDeps): express.Express {
   app.post('/sessions/hide-pull', sameOrigin, forms, async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, '/');
+      await notSignedIn(res, '/');
       return;
     }
     const pull = pullFromForm(req.body);
     if (!pull) {
-      sendPage(res, 400, 'Sessions', '<p class="error">That is not a pull request.</p><p><a href="/">Back to your sessions</a></p>', user);
+      await sendPage(res, 400, 'Sessions', '<p class="error">That is not a pull request.</p><p><a href="/">Back to your sessions</a></p>', user);
       return;
     }
     await users.hidePull(user.id, pull);
@@ -920,14 +970,14 @@ export function createApp(deps: AppDeps): express.Express {
   app.get('/s/:sid{/*rest}', async (req, res) => {
     const user = await userFor(req);
     if (!user) {
-      notSignedIn(res, req.originalUrl);
+      await notSignedIn(res, req.originalUrl);
       return;
     }
     const view = await service.viewSession(user.id, req.params.sid);
     if ((!view || view.session.id !== req.params.sid) && !(await hasGitHubAccess(user))) {
       // The same page for every sid, so it does not tell whether the session exists.
       const connect = `/github/connect?next=${encodeURIComponent(req.originalUrl)}`;
-      sendPage(res, 404, 'Connect GitHub', `<h1>Connect GitHub to open this session</h1>
+      await sendPage(res, 404, 'Connect GitHub', `<h1>Connect GitHub to open this session</h1>
         <p>A session opens for you only when your GitHub account can read its repository, and you have not connected GitHub yet.
           After you connect it, you return to this page.</p>
         <p><a href="${escapeHtml(connect)}">Connect GitHub</a></p>
@@ -935,7 +985,7 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     if (!view || view.session.id !== req.params.sid) {
-      sendPage(res, 404, 'Not found', `<h1>No such session</h1>
+      await sendPage(res, 404, 'Not found', `<h1>No such session</h1>
         <p>No such session, or you cannot read its repository. Connect GitHub on <a href="/settings">Settings</a> if you have not.</p>
         <p><a href="/">Your sessions</a></p>`, user);
       return;
@@ -943,16 +993,17 @@ export function createApp(deps: AppDeps): express.Express {
     const { session } = view;
     const html = indexHtml();
     if (!html) {
-      sendPage(res, 503, 'Not built', '<h1>The review UI is not built</h1><p>Run <code>pnpm build</code> at the repository root.</p>', user);
+      await sendPage(res, 503, 'Not built', '<h1>The review UI is not built</h1><p>Run <code>pnpm build</code> at the repository root.</p>', user);
       return;
     }
     // The UI reads its API and router base from this, so one build serves every session.
     const base = JSON.stringify(`/s/${session.id}`).replaceAll('<', '\\u003c');
+    const version = JSON.stringify(deps.version).replaceAll('<', '\\u003c');
     res.status(200)
       .set('Content-Security-Policy', UI_CONTENT_SECURITY_POLICY)
       .set('Cache-Control', 'no-store')
       .type('html')
-      .send(html.replace('<head>', `<head><script>window.__DIFFITY_BASE__=${base}</script>`));
+      .send(html.replace('<head>', `<head><script>window.__DIFFITY_BASE__=${base};window.__DIFFITY_VERSION__=${version}</script>`));
   });
 
   app.use((_req, res) => {

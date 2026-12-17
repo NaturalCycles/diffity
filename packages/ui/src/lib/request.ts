@@ -1,4 +1,5 @@
 import { markSignedOut, writeSettled, writeStarted } from './sign-in';
+import { noteServedVersion } from './version-check';
 
 /**
  * The server never redirects these requests; a redirect is IAP sending an expired sign-in to Google, which
@@ -16,6 +17,7 @@ export async function apiRequest(url: string, init?: RequestInit): Promise<Respo
       markSignedOut({ lostWrite: write });
       throw new Error('Signed out');
     }
+    noteServedVersion(res.headers?.get('X-Version') ?? null);
     return res;
   } finally {
     if (write) {

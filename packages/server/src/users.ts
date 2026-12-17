@@ -21,6 +21,8 @@ export interface UserSettings {
   hiddenPulls: string[];
   /** The user closed the getting-started guide on the Sessions page. */
   gettingStartedDismissed: boolean;
+  /** The newest changelog entry the user has seen; null until a page first counted it for them. */
+  changelogSeenId: number | null;
 }
 
 export const MAX_HIDDEN_PULLS = 200;
@@ -106,6 +108,27 @@ export class Users {
     await this.updateSettings(userId, ({ hiddenPulls }) => ({ hiddenPulls: hiddenPulls.filter(hidden => hidden !== normalised) }));
   }
 
+  /**
+   * The changelog entry the user has seen: the stored one, or else `firstVisit`, which is then stored. Answers
+   * the stored value when two first visits race.
+   */
+  async changelogSeen(userId: string, firstVisit: number): Promise<number> {
+    let seen = firstVisit;
+    await this.updateSettings(userId, ({ changelogSeenId }) => {
+      if (changelogSeenId !== null) {
+        seen = changelogSeenId;
+        return {};
+      }
+      return { changelogSeenId: firstVisit };
+    });
+    return seen;
+  }
+
+  /** Never lowers what is stored, so an older page or a race cannot mark read entries as new again. */
+  async markChangelogSeen(userId: string, id: number): Promise<void> {
+    await this.updateSettings(userId, ({ changelogSeenId }) => (changelogSeenId !== null && changelogSeenId >= id ? {} : { changelogSeenId: id }));
+  }
+
   /** The review UI's preferences, kept under `preferences` in the settings column. */
   async preferences(userId: string): Promise<UserPreferences> {
     const row = await this.db.one<{ preferences: unknown }>("SELECT settings -> 'preferences' AS preferences FROM users WHERE id = $1", [userId]);
@@ -181,6 +204,7 @@ function readSettings(row: SettingsRow | null | undefined): UserSettings {
     skipRepos: [...new Set(strings(stored.skipRepos).map(slug => slug.toLowerCase()))],
     hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
     gettingStartedDismissed: stored.gettingStartedDismissed === true,
+    changelogSeenId: entryId(stored.changelogSeenId),
   };
 }
 
@@ -189,6 +213,10 @@ async function writeSettings(db: Queryable, userId: string, settings: Partial<Us
     'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
     [JSON.stringify(settings), userId],
   );
+}
+
+function entryId(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function strings(value: unknown): string[] {

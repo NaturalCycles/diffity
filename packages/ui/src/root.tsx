@@ -6,6 +6,7 @@ import NProgress from "nprogress";
 import { queryClient } from "./lib/query-client";
 import { ErrorPage } from "./components/error-page";
 import { SignedOutBanner } from "./components/layout/signed-out-banner";
+import { NewVersionBar } from "./components/layout/new-version-bar";
 import { pagePath } from "./lib/base";
 import "nprogress/nprogress.css";
 import "./styles/app.css";
@@ -59,6 +60,7 @@ export default function App() {
       <NavigationProgress />
       <Outlet />
       <SignedOutBanner />
+      <NewVersionBar />
       <Toaster
         position="bottom-right"
         toastOptions={{

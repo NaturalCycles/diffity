@@ -1,3 +1,5 @@
+import type { ChangelogEntry } from './changelog.js';
+
 export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -9,9 +11,9 @@ export function escapeHtml(value: string): string {
 
 const STYLE = `
   :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #fff; --line: #d1d9e0; --accent: #0969da; --hover: #f6f8fa;
-    --button: #0969da; --button-hover: #0757ba; --done: #1a7f37; --attention: #9a6700; --danger: #cf222e; }
+    --button: #0969da; --button-hover: #0757ba; --done: #1a7f37; --attention: #9a6700; --danger: #cf222e; --new: #f3f8ff; }
   @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #3d444d; --accent: #4493f8; --hover: #151b23;
-    --button: #1f6feb; --button-hover: #1a62d4; --done: #3fb950; --attention: #d29922; --danger: #f85149; } }
+    --button: #1f6feb; --button-hover: #1a62d4; --done: #3fb950; --attention: #d29922; --danger: #f85149; --new: #111a27; } }
   body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
   header .spacer { flex: 1; }
@@ -91,6 +93,19 @@ const STYLE = `
   .step-body { overflow-wrap: anywhere; }
   .nowrap { white-space: nowrap; }
   kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; }
+  header nav { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .pill { display: inline-block; position: relative; top: -0.45em; min-width: 16px; box-sizing: border-box; margin-left: 3px; padding: 0 5px;
+    font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; color: #fff; background: var(--button); border-radius: 8px; }
+  .changelog-intro { margin-top: -8px; }
+  .changelog h2 { margin: 24px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }
+  ol.changelog { list-style: none; margin: 0; padding: 0; }
+  ul.entries { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  ul.entries > li { padding: 10px 12px 10px 13px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
+  ul.entries > li.new { border-left-color: var(--accent); background: var(--new); }
+  .entry-title { font-weight: 600; }
+  .entry-title .badge { margin-left: 8px; vertical-align: 1px; }
+  .badge-new { color: #fff; background: var(--button); border-color: var(--button); }
+  .entry-text { margin: 2px 0 0; overflow-wrap: anywhere; }
   @media (max-width: 639px) {
     table.rows, table.rows tbody, table.rows tr, table.rows td { display: block; }
     table.rows tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -141,6 +156,63 @@ export const SETTINGS_SCRIPT = `document.addEventListener('click', async event =
   }
   setTimeout(() => { button.textContent = label; }, 2000);
 });
+`;
+
+/**
+ * Reloads a server-rendered page once the server runs another version than the one that rendered it. Asks
+ * `/version` every minute while the tab is visible and when it becomes visible, unless loaded with
+ * `data-poll="off"`; SESSIONS_SCRIPT reports the version of its refreshes through `diffityVersionSeen` instead.
+ * Waits while a form field holds a change or a menu is open, and reloads at most once per version, so a
+ * server that keeps answering another version cannot make the page loop.
+ */
+export const VERSION_SCRIPT = `(() => {
+  const TICK_MS = 60000;
+  const KEY = 'diffity.reloaded-for-version';
+  const meta = document.querySelector('meta[name="diffity-version"]');
+  const current = meta ? meta.content : '';
+  const poll = !(document.currentScript && document.currentScript.dataset.poll === 'off');
+  let pending = '';
+
+  const changed = () => [...document.querySelectorAll('input, textarea, select')].some(field => {
+    if (field instanceof HTMLSelectElement) return [...field.options].some(option => option.selected !== option.defaultSelected);
+    if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;
+    return field.value !== field.defaultValue;
+  });
+  const busy = () => changed() || !!document.querySelector('details.menu[open]');
+
+  const tryReload = () => {
+    if (!pending || busy()) return;
+    try {
+      if (sessionStorage.getItem(KEY) === pending) return;
+      sessionStorage.setItem(KEY, pending);
+    } catch {
+      return;
+    }
+    location.reload();
+  };
+  const seen = version => {
+    if (!current || typeof version !== 'string' || !version || version === current) return;
+    pending = version;
+    tryReload();
+  };
+  window.diffityVersionSeen = seen;
+
+  const check = async () => {
+    if (document.visibilityState !== 'visible') return;
+    if (pending || !poll) {
+      tryReload();
+      return;
+    }
+    try {
+      const res = await fetch('/version', { credentials: 'same-origin', cache: 'no-store', redirect: 'manual' });
+      if (!res.ok) return;
+      const body = await res.json();
+      seen(body && body.version);
+    } catch {}
+  };
+  setInterval(check, TICK_MS);
+  document.addEventListener('visibilitychange', check);
+})();
 `;
 
 /** Also runs in the browser, inside SESSIONS_SCRIPT, so it stays free of anything outside itself. */
@@ -233,6 +305,25 @@ export const SESSIONS_SCRIPT = `(() => {
     }
   };
 
+  const showUnread = header => {
+    const link = document.getElementById('changelog-link');
+    const count = Number(header);
+    if (!link || header === null || !Number.isSafeInteger(count)) return;
+    let pill = link.querySelector('.pill');
+    if (count <= 0) {
+      if (pill) pill.remove();
+      return;
+    }
+    if (!pill) {
+      pill = document.createElement('span');
+      pill.className = 'pill';
+      link.append(pill);
+    }
+    pill.textContent = String(count);
+    pill.setAttribute('aria-label', count + ' new');
+    pill.title = count + ' new';
+  };
+
   const openMenu = () => container.querySelector('details.menu[open]');
   document.addEventListener('click', event => {
     const menu = openMenu();
@@ -267,6 +358,8 @@ export const SESSIONS_SCRIPT = `(() => {
       container.replaceChildren(template.content);
       const fetchedAt = res.headers.get('X-Fetched-At');
       if (fetchedAt) container.dataset.fetchedAt = fetchedAt;
+      showUnread(res.headers.get('X-Changelog-Unread'));
+      if (typeof window.diffityVersionSeen === 'function') window.diffityVersionSeen(res.headers.get('X-Version'));
       loadedAt = Date.now();
       failed = false;
     } catch {
@@ -296,9 +389,18 @@ export const SESSIONS_SCRIPT = `(() => {
 })();
 `;
 
-export function page(input: { title: string; body: string; user?: { email: string } | null }): string {
+export function page(input: {
+  title: string;
+  body: string;
+  user?: { email: string } | null;
+  /** The server's version, which the version script compares with the one it is serving now. */
+  version: string;
+  /** Changelog entries the user has not seen. */
+  changelogUnread?: number;
+}): string {
   const nav = input.user
-    ? `<a href="/">Sessions</a><a href="/settings">Settings</a><span class="spacer"></span>
+    ? `<nav aria-label="Pages"><a href="/">Sessions</a><a href="/settings">Settings</a><a href="/changelog" id="changelog-link">Changelog${changelogPill(input.changelogUnread ?? 0)}</a></nav>
+       <span class="spacer"></span>
        <span class="muted">${escapeHtml(input.user.email)}</span>
        <form class="inline" method="post" action="/logout"><button type="submit">Sign out</button></form>`
     : '<span class="spacer"></span>';
@@ -307,6 +409,7 @@ export function page(input: { title: string; body: string; user?: { email: strin
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="diffity-version" content="${escapeHtml(input.version)}">
 <title>${escapeHtml(input.title)} · diffity</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>${STYLE}</style>
@@ -316,4 +419,36 @@ export function page(input: { title: string; body: string; user?: { email: strin
 <main>${input.body}</main>
 </body>
 </html>`;
+}
+
+/** The unread count after the header's Changelog link; nothing when there is none. SESSIONS_SCRIPT builds the same. */
+function changelogPill(count: number): string {
+  return count > 0 ? `<span class="pill" aria-label="${count} new" title="${count} new">${count}</span>` : '';
+}
+
+/** The changelog page's entries by date, those newer than `seenId` marked new. */
+export function changelogBody(entries: ChangelogEntry[], seenId: number): string {
+  const unread = entries.filter(entry => entry.id > seenId).length;
+  const days = new Map<string, ChangelogEntry[]>();
+  for (const entry of entries) {
+    days.set(entry.date, [...days.get(entry.date) ?? [], entry]);
+  }
+  const sections = [...days].map(([date, dayEntries]) => `
+    <li><h2><time datetime="${escapeHtml(date)}">${escapeHtml(formatDay(date))}</time></h2>
+      <ul class="entries">${dayEntries.map(entry => {
+        const isNew = entry.id > seenId;
+        return `
+        <li${isNew ? ' class="new"' : ''}><div class="entry-title">${escapeHtml(entry.title)}${isNew ? '<span class="badge badge-new">New</span>' : ''}</div>
+          <p class="entry-text">${escapeHtml(entry.text)}</p></li>`;
+      }).join('')}
+      </ul></li>`).join('');
+  return `<h1>Changelog</h1>
+    <p class="muted changelog-intro">What changed in diffity, newest first.${unread > 0 ? ` ${unread} new since you last looked.` : ''}</p>
+    <ol class="changelog">${sections}
+    </ol>`;
+}
+
+function formatDay(date: string): string {
+  const at = Date.parse(`${date}T00:00:00Z`);
+  return Number.isNaN(at) ? date : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }

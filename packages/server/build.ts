@@ -6,7 +6,13 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, 'dist');
 const uiSource = join(here, '../ui/dist/client');
-const { version } = JSON.parse(readFileSync(join(here, '../../package.json'), 'utf8')) as { version: string };
+const { version: packageVersion } = JSON.parse(readFileSync(join(here, '../../package.json'), 'utf8')) as { version: string };
+// The deploy passes the commit, so every deploy has its own version and open pages notice it.
+const commit = process.env.DIFFITY_COMMIT?.trim() ?? '';
+if (commit && !/^[0-9a-f]{7,40}$/.test(commit)) {
+  throw new Error(`DIFFITY_COMMIT must be a git commit sha, not ${JSON.stringify(commit)}`);
+}
+const version = commit ? `${packageVersion}+${commit.slice(0, 12)}` : packageVersion;
 
 if (!existsSync(join(uiSource, 'index.html'))) {
   throw new Error(`${uiSource} is missing: build @diffity/ui first (pnpm build at the repository root)`);
