@@ -8,6 +8,7 @@ import {
   countFlowItems,
   firstItemKey,
   nextItemKey,
+  nextToDecideKey,
   positionOf,
   previousItemKey,
   threadsOnPr,
@@ -55,6 +56,13 @@ describe('buildFlowItems', () => {
     expect(nextItemKey(ordered, null)).toBe(keys[0]);
     expect(previousItemKey(ordered, 'finding:first')).toBe(order[0] === 'finding' ? null : keys[keys.indexOf('finding:first') - 1]);
     expect(positionOf(ordered, 'step:d2')).toEqual({ index: 2, total: 2 });
+  });
+
+  it('finds the next item still to decide after one, past the decided ones, and none past the last', () => {
+    expect(nextToDecideKey(items, 'step:d2', new Set(['step:i1']))).toBe('finding:first');
+    expect(nextToDecideKey(items, 'step:d2', new Set())).toBe('step:i1');
+    expect(nextToDecideKey(items, 'finding:first', new Set(['finding:late']))).toBeNull();
+    expect(nextToDecideKey(items, 'finding:late', new Set())).toBeNull();
   });
 
   it('names a step without a title by its file', () => {
