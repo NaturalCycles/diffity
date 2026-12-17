@@ -69,6 +69,8 @@ export interface ReviewSessionRecord {
 
 export class AmbiguousIdError extends Error {}
 
+export class UnknownStepError extends Error {}
+
 interface SessionRow {
   id: string;
   user_id: string;
@@ -114,6 +116,7 @@ interface ThreadRow {
   recheck_previous_body: string | null;
   recheck_head_sha: string | null;
   revised_head_sha: string | null;
+  tour_step_id: string | null;
   created_at: string;
   updated_at: string;
   /** The head of the session the thread is in, joined in for `carried` and `recheck`. */
@@ -291,6 +294,7 @@ function rowToThread(row: ThreadRow, comments: Comment[]): CommentThread {
     carried: row.carried_head_sha !== null && row.carried_head_sha === row.session_head_sha,
     recheck: recheckOf(row),
     revision: row.revised_head_sha,
+    stepId: row.tour_step_id,
     comments,
   };
 }
@@ -489,8 +493,8 @@ export class Reviews {
           to.userId,
         ],
       );
-      await copyThreads(tx, from, to);
-      await copyTours(tx, from, to);
+      const stepIds = await copyTours(tx, from, to);
+      await copyThreads(tx, from, to, stepIds);
       return true;
     });
   }
@@ -656,13 +660,19 @@ export class Reviews {
     anchorContent?: string | null;
     kind?: CommentKind;
     githubCommentId?: number | null;
+    /** A step of a walkthrough of this session; any other id throws `UnknownStepError`. */
+    stepId?: string;
   }): Promise<CommentThread> {
     const threadId = randomUUID();
     const now = new Date().toISOString();
     await this.db.transaction(async tx => {
+      if (input.stepId !== undefined && !(await stepInSession(tx, input.userId, input.sessionId, input.stepId))) {
+        throw new UnknownStepError(`Step ${input.stepId} is not in a walkthrough of this session`);
+      }
       await tx.query(
-        `INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, anchor_content, github_comment_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+        `INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, anchor_content, github_comment_id,
+           tour_step_id, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
         [
           threadId,
           input.userId,
@@ -673,6 +683,7 @@ export class Reviews {
           input.endLine,
           input.anchorContent ?? null,
           input.githubCommentId ?? null,
+          input.stepId ?? null,
           now,
         ],
       );
@@ -1068,8 +1079,11 @@ export class Reviews {
 
 type SessionOf = { userId: string; sessionId: string };
 
-/** For `copySessionReview`: the threads and their comments, in their order, under new ids. */
-async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promise<void> {
+/**
+ * For `copySessionReview`: the threads and their comments, in their order, under new ids. A thread
+ * keeps its step by the step's new id in `stepIds`, from `copyTours`.
+ */
+async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf, stepIds: Map<string, string>): Promise<void> {
   const threads = await tx.query<ThreadRow>(
     'SELECT * FROM threads WHERE session_id = $1 AND user_id = $2 ORDER BY seq ASC',
     [from.sessionId, from.userId],
@@ -1098,8 +1112,8 @@ async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promi
       `INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, status, anchor_content,
          submitted_at, submitted_review_url, submitted_head_sha, submitted_body, github_comment_id,
          carried_head_sha, recheck_verdict, recheck_note, recheck_previous_body, recheck_head_sha, revised_head_sha,
-         created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
+         tour_step_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
       [
         id,
         to.userId,
@@ -1121,6 +1135,7 @@ async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promi
         thread.recheck_previous_body,
         thread.recheck_head_sha,
         thread.revised_head_sha,
+        thread.tour_step_id === null ? null : stepIds.get(thread.tour_step_id) ?? null,
         thread.created_at,
         thread.updated_at,
       ],
@@ -1139,14 +1154,18 @@ async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promi
   }
 }
 
-/** For `copySessionReview`: the walkthroughs and their steps, in their order, under new ids. */
-async function copyTours(tx: Queryable, from: SessionOf, to: SessionOf): Promise<void> {
+/**
+ * For `copySessionReview`: the walkthroughs and their steps, in their order, under new ids. Answers
+ * each copied step's new id by its old one.
+ */
+async function copyTours(tx: Queryable, from: SessionOf, to: SessionOf): Promise<Map<string, string>> {
+  const stepIds = new Map<string, string>();
   const tours = await tx.query<TourRow>('SELECT * FROM tours WHERE session_id = $1 AND user_id = $2 ORDER BY seq ASC', [
     from.sessionId,
     from.userId,
   ]);
   if (tours.length === 0) {
-    return;
+    return stepIds;
   }
   const steps = await tx.query<TourStepRow>(
     'SELECT * FROM tour_steps WHERE tour_id = ANY($1) AND user_id = $2 ORDER BY sort_order ASC',
@@ -1167,12 +1186,14 @@ async function copyTours(tx: Queryable, from: SessionOf, to: SessionOf): Promise
     if (tourId === undefined) {
       continue;
     }
+    const id = randomUUID();
+    stepIds.set(step.id, id);
     await tx.query(
       `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, body, annotation, kind,
          created_at, changed_head_sha, change)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
-        randomUUID(),
+        id,
         to.userId,
         tourId,
         step.sort_order,
@@ -1188,6 +1209,16 @@ async function copyTours(tx: Queryable, from: SessionOf, to: SessionOf): Promise
       ],
     );
   }
+  return stepIds;
+}
+
+async function stepInSession(tx: Queryable, userId: string, sessionId: string, stepId: string): Promise<boolean> {
+  const found = await tx.one(
+    `SELECT 1 FROM tour_steps st JOIN tours t ON t.id = st.tour_id
+      WHERE st.id = $1 AND st.user_id = $2 AND t.session_id = $3 AND t.user_id = $2`,
+    [stepId, userId, sessionId],
+  );
+  return found !== undefined;
 }
 
 async function insertComment(

@@ -358,6 +358,7 @@ export function createApp(deps: AppDeps): express.Express {
       side: thread.side,
       line: thread.startLine,
       endLine: thread.endLine,
+      step: thread.stepId,
       from: question.author.name,
       question: question.body,
       hint: `Answer with reply { id: "${thread.id}", body, aside: true }, then run the command again.`,

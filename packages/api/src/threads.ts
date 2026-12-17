@@ -89,5 +89,10 @@ export interface CommentThread {
    * null when it never did. A decision made on an earlier wording does not count for this one.
    */
   revision?: string | null;
+  /**
+   * The walkthrough step a question in the flow was asked on, or null for a thread not asked on a
+   * step. The step may have been removed since, such as when the agent rewrote the walkthrough.
+   */
+  stepId: string | null;
   comments: Comment[];
 }
