@@ -77,12 +77,12 @@ export function saveDecided(sessionId: string, decided: Iterable<string>): void 
   try {
     const store = readStore();
     const keys = [...decided];
-    if (keys.length === 0) {
-      delete store.entries[sessionId];
-    } else {
-      store.seq += 1;
-      store.entries[sessionId] = { updatedAt: Date.now(), seq: store.seq, decided: keys };
+    // An emptied entry is kept, so that a session whose last decision was taken back is not read as a first visit.
+    if (keys.length === 0 && !store.entries[sessionId]) {
+      return;
     }
+    store.seq += 1;
+    store.entries[sessionId] = { updatedAt: Date.now(), seq: store.seq, decided: keys };
     store.entries = evictOldest(store.entries);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
