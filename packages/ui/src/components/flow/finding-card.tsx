@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import type { DiffFile } from '@diffity/parser';
 import type { CommentActions } from '../../hooks/use-comment-actions';
@@ -12,6 +13,7 @@ import { CodeExcerpt } from './code-excerpt';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
 
 interface FindingCardProps {
   item: FlowItem;
@@ -147,15 +149,46 @@ function CommentEditor(props: CommentEditorProps) {
   const readOnly = useReadOnly();
   const shown = draft ?? body;
   const changed = shown.trim() !== body.trim() && shown.trim() !== '';
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+
+  // The box grows to the whole comment, so no part of what will be posted hides below a scroll.
+  // Wrapping depends on the width, so the height is measured again when the width changes.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) {
+      return;
+    }
+    let width = box.clientWidth;
+    const fit = () => {
+      box.style.height = 'auto';
+      // The height is set on the border box, and `scrollHeight` leaves the borders out.
+      const borders = box.offsetHeight - box.clientHeight;
+      box.style.height = `${Math.max(MIN_EDIT_HEIGHT, box.scrollHeight + borders)}px`;
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', fit);
+      return () => window.removeEventListener('resize', fit);
+    }
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth !== width) {
+        width = box.clientWidth;
+        fit();
+      }
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [shown]);
 
   return (
     <section className="flex flex-col gap-2 max-w-4xl">
       <label className="flex flex-col gap-2">
         <span className="text-xs font-semibold text-text-secondary">{label}</span>
         <textarea
+          ref={boxRef}
           value={shown}
           onChange={e => onDraftChange(e.target.value)}
-          rows={3}
+          rows={MIN_EDIT_ROWS}
           readOnly={readOnly}
           title={readOnly ? READ_ONLY_TITLE : undefined}
           className="w-full px-3.5 py-3 text-sm leading-relaxed rounded-lg border border-border bg-bg text-text resize-y outline-none focus:border-accent read-only:bg-bg-secondary read-only:text-text-secondary read-only:cursor-not-allowed"

@@ -1,3 +1,4 @@
+import { cn } from '../../lib/cn';
 import { useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -53,7 +54,9 @@ export function MarkdownContent(props: MarkdownContentProps) {
       if (isMermaid) {
         return <>{children}</>;
       }
-      return <div className="mb-1.5 last:mb-0">{children}</div>;
+      // A fenced block without a language renders as plain code, so its line breaks and indentation are kept here.
+      const labelled = /language-/.test(String(codeEl?.properties?.className ?? ''));
+      return <div className={cn('mb-1.5 last:mb-0', !labelled && 'whitespace-pre overflow-x-auto')}>{children}</div>;
     },
     code({ className, children }) {
       const match = /language-(\w+)/.exec(className || '');
