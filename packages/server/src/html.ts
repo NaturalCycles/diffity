@@ -162,8 +162,9 @@ export const SESSIONS_SCRIPT = `(() => {
   const refresh = async fresh => {
     if (inFlight || signedOut) return;
     // Swapping the content would take focus from the control a keyboard user is on, or close an open menu;
-    // the next tick tries again.
-    if (!fresh && (container.contains(document.activeElement) || openMenu())) return;
+    // the next tick tries again. Asked again after the answer came, since either can happen while it loads.
+    const inUse = () => !fresh && (container.contains(document.activeElement) || !!openMenu());
+    if (inUse()) return;
     inFlight = true;
     reload.setAttribute('aria-busy', 'true');
     try {
@@ -175,6 +176,7 @@ export const SESSIONS_SCRIPT = `(() => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const template = document.createElement('template');
       template.innerHTML = await res.text();
+      if (inUse()) return;
       applySections(template.content);
       container.replaceChildren(template.content);
       const fetchedAt = res.headers.get('X-Fetched-At');
