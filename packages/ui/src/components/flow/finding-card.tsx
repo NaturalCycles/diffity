@@ -87,7 +87,7 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       {rest.length > 0 && (
-        <section className="flex flex-col gap-1 rounded-lg bg-bg-secondary" aria-label="Replies" data-thread-id={thread.id}>
+        <section className="flex flex-col gap-1 max-w-4xl rounded-lg bg-bg-secondary" aria-label="Replies" data-thread-id={thread.id}>
           {rest.map(comment => (
             <CommentBubble
               key={comment.id}
@@ -100,17 +100,19 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       {asking && !readOnly && (
-        <CommentForm
-          lineLabel="Ask the agent about this finding; it answers in the thread"
-          placeholder="What do you want to know?"
-          submitLabel="Reply"
-          onSubmit={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR))}
-          onAsk={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true))}
-          onCancel={() => onAskingChange(false)}
-        />
+        <div className="max-w-4xl">
+          <CommentForm
+            lineLabel="Ask the agent about this finding; it answers in the thread"
+            placeholder="What do you want to know?"
+            submitLabel="Reply"
+            onSubmit={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR))}
+            onAsk={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true))}
+            onCancel={() => onAskingChange(false)}
+          />
+        </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
         <FlowButton variant="primary" shortcut="K" onClick={onKeep} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
           Keep for the PR
         </FlowButton>
@@ -147,7 +149,7 @@ function CommentEditor(props: CommentEditorProps) {
   const changed = shown.trim() !== body.trim() && shown.trim() !== '';
 
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-2 max-w-4xl">
       <label className="flex flex-col gap-2">
         <span className="text-xs font-semibold text-text-secondary">{label}</span>
         <textarea
