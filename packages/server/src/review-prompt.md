@@ -55,7 +55,7 @@ automation_token_revoke { name }
 - `create_session` takes the repository and **exactly one** of: `pr`; `base` and `head` (full
   40-character shas, both pushed); or `base` and `patch` (a unified diff against a pushed base).
 - `create_session { …, review: true }` also hands the session to the agent attending the user's queue
-  (see Attend), as the Sessions page's **Create and review** button does.
+  (see Attend), as the Sessions page's **Review** button does.
 - `session`, thread and tour ids accept the full id or its first 8 characters.
 - Every tool reports a mistake as an error result with a message. Read it and correct the call; do
   not retry blindly.
@@ -129,7 +129,7 @@ refused. Tell the user the page no longer reaches you, and offer to start again 
 When the user asks you to attend — wait for whatever they hand you rather than review one change —
 call `live_token {}` with no session, and run the `command` it returns **as a background command**
 (in Claude Code: Bash with `run_in_background`). It waits on everything of the user's: the sessions
-they hand over with **Create and review** on the Sessions page (or with `create_session { review:
+they hand over with **Review** on the Sessions page (or with `create_session { review:
 true }`), and the questions they ask on any of their review pages.
 
 When it exits with status 0, its output is one request as JSON:

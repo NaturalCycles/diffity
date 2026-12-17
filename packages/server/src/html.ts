@@ -8,15 +8,17 @@ export function escapeHtml(value: string): string {
 }
 
 const STYLE = `
-  :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #fff; --line: #d1d9e0; --accent: #0969da; --hover: #f6f8fa; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #3d444d; --accent: #4493f8; --hover: #151b23; } }
+  :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #fff; --line: #d1d9e0; --accent: #0969da; --hover: #f6f8fa;
+    --button: #0969da; --button-hover: #0757ba; --done: #1a7f37; --attention: #9a6700; --danger: #cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #3d444d; --accent: #4493f8; --hover: #151b23;
+    --button: #1f6feb; --button-hover: #2a7aef; --done: #3fb950; --attention: #d29922; --danger: #f85149; } }
   body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
-  header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
   header .spacer { flex: 1; }
-  main { max-width: 880px; margin: 24px auto; padding: 0 16px; }
+  main { max-width: 1040px; margin: 24px auto; padding: 0 16px; }
   a { color: var(--accent); }
   .muted { color: var(--muted); }
-  .error { color: #cf222e; }
+  .error { color: var(--danger); }
   table { border-collapse: collapse; width: 100%; }
   td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   input[type=email], input[type=password], input[type=text] { font: inherit; padding: 6px 8px; min-width: 280px; }
@@ -44,6 +46,61 @@ const STYLE = `
   .menu-items form { margin: 0; }
   .menu-items button { display: block; width: 100%; padding: 6px 12px; text-align: left; white-space: nowrap; color: inherit; background: none; border: 0; }
   .menu-items button:hover, .menu-items button:focus-visible { background: var(--hover); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 28px; padding: 0 12px;
+    font: 500 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-decoration: none; white-space: nowrap;
+    border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+  .btn:focus-visible, details.menu > summary:focus-visible, .dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn-primary { min-width: 76px; color: #fff; background: var(--button); }
+  .btn-primary:hover { background: var(--button-hover); }
+  .btn-secondary { color: var(--fg); background: var(--bg); border-color: var(--line); }
+  .btn-secondary:hover { background: var(--hover); }
+  .btn-quiet { padding: 0 8px; color: var(--accent); background: none; }
+  .btn-quiet:hover { background: var(--hover); }
+  table.rows { table-layout: auto; }
+  table.rows td { padding: 10px 8px; vertical-align: middle; }
+  table.rows tr:last-child td { border-bottom: 0; }
+  .row-title { overflow-wrap: anywhere; }
+  .row-title .badge { margin-left: 6px; vertical-align: 1px; }
+  a.row-title { color: var(--fg); text-decoration: none; }
+  a.row-title:hover { color: var(--accent); text-decoration: underline; }
+  .row-meta { margin-top: 2px; font-size: 12px; color: var(--muted); }
+  .row-meta a { color: inherit; font-weight: 500; text-decoration: none; white-space: nowrap; }
+  .row-meta a:hover { color: var(--accent); text-decoration: underline; }
+  .row-meta .sep { padding: 0 1px; }
+  td.row-status { width: 24%; font-size: 13px; }
+  td.row-actions { width: 1%; white-space: nowrap; }
+  .actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+  .actions form { margin: 0; }
+  .badge-progress { color: var(--accent); border-color: currentColor; }
+  .badge-done { color: var(--done); border-color: currentColor; }
+  .badge-attention { color: var(--attention); border-color: currentColor; }
+  .badge-danger { color: var(--danger); border-color: currentColor; }
+  .getting-started { position: relative; margin: 8px 0 24px; padding: 16px 20px 6px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; }
+  .getting-started h2 { margin: 0 0 4px; font-size: 16px; }
+  .getting-started > p { margin: 0 32px 12px 0; color: var(--muted); }
+  .dismiss { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: 6px; }
+  .dismiss:hover { color: var(--fg); background: var(--line); }
+  ol.steps { list-style: none; margin: 0; padding: 0; }
+  ol.steps > li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .step-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 50%; background: var(--bg); }
+  li.done .step-mark { color: #fff; background: var(--done); border-color: var(--done); }
+  .step-title { font-weight: 600; }
+  .step-title .badge { margin-left: 6px; font-weight: 500; }
+  .step-body { margin: 2px 0 0; }
+  .step-body { overflow-wrap: anywhere; }
+  .nowrap { white-space: nowrap; }
+  kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; }
+  @media (max-width: 639px) {
+    table.rows, table.rows tbody, table.rows tr, table.rows td { display: block; }
+    table.rows tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    table.rows tr:last-child { border-bottom: 0; }
+    table.rows td { padding: 0 4px; border: 0; }
+    td.row-status, td.row-actions { width: auto; margin-top: 6px; }
+    .actions { justify-content: flex-start; flex-wrap: wrap; }
+    .actions details.menu { margin-left: auto; }
+    .getting-started { padding: 14px 14px 4px; }
+  }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .reload[aria-busy=true] svg { animation: none; } }
 `;
@@ -94,6 +151,29 @@ export function formatAge(ms: number): string {
   return `${Math.floor(seconds / 3600)} h ago`;
 }
 
+/** How long ago, for a time in a list; also runs in the browser, inside SESSIONS_SCRIPT. */
+export function formatRelative(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 45) return `${days} d ago`;
+  if (days < 365) return `${Math.floor(days / 30)} mo ago`;
+  return `${Math.floor(days / 365)} y ago`;
+}
+
+/** A `<time>` that says how long ago `iso` was, with the time itself as its tooltip; SESSIONS_SCRIPT keeps it current. */
+export function relativeTime(iso: string, now: number): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) {
+    return escapeHtml(iso);
+  }
+  const absolute = new Date(at).toISOString().slice(0, 16).replace('T', ' ');
+  return `<time datetime="${escapeHtml(new Date(at).toISOString())}" title="${absolute} UTC" data-relative>${formatRelative(now - at)}</time>`;
+}
+
 const RELOAD_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 2.5a5.5 5.5 0 0 0-5.3 4H1.2A7 7 0 0 1 13 3.1V1.5a.75.75 0 0 1 1.5 0v4a.75.75 0 0 1-.75.75h-4a.75.75 0 0 1 0-1.5h2.1A5.5 5.5 0 0 0 8 2.5Zm-6.5 8.25a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5H4.2A5.5 5.5 0 0 0 13.3 9.5h1.5A7 7 0 0 1 3 12.9v1.6a.75.75 0 0 1-1.5 0Z"/></svg>`;
 
 /** The line above the sessions page's sections: how old its GitHub data is, and a button to ask again. */
@@ -107,7 +187,7 @@ export function sessionsStatus(fetchedAt: number, now: number): string {
 /**
  * Keeps the sessions page current without reloading it: swaps in `/sessions/body` every minute while the tab
  * is visible, and from GitHub rather than the server's cache when the reload button asks. Needs SECTIONS_SCRIPT.
- * Closes a row's open menu on a click outside it or on Escape.
+ * Closes a row's open menu on a click outside it or on Escape. Keeps the rows' "… ago" times current.
  *
  * An expired IAP sign-in answers with a redirect to Google, which a fetch cannot follow; only reloading the page
  * signs in again. That happens on its own unless the reader is typing or away, and at most once per page load.
@@ -142,9 +222,14 @@ export const SESSIONS_SCRIPT = `(() => {
   };
 
   const formatAge = ${formatAge.toString()};
+  const formatRelative = ${formatRelative.toString()};
   const tick = () => {
     const fetchedAt = Date.parse(container.dataset.fetchedAt || '');
     if (!Number.isNaN(fetchedAt)) age.textContent = 'Updated ' + formatAge(Date.now() - fetchedAt);
+    for (const time of container.querySelectorAll('time[data-relative]')) {
+      const at = Date.parse(time.dateTime);
+      if (!Number.isNaN(at)) time.textContent = formatRelative(Date.now() - at);
+    }
   };
 
   const openMenu = () => container.querySelector('details.menu[open]');
