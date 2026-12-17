@@ -11,7 +11,7 @@ const STYLE = `
   :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #fff; --line: #d1d9e0; --accent: #0969da; --hover: #f6f8fa;
     --button: #0969da; --button-hover: #0757ba; --done: #1a7f37; --attention: #9a6700; --danger: #cf222e; }
   @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #3d444d; --accent: #4493f8; --hover: #151b23;
-    --button: #1f6feb; --button-hover: #2a7aef; --done: #3fb950; --attention: #d29922; --danger: #f85149; } }
+    --button: #1f6feb; --button-hover: #1a62d4; --done: #3fb950; --attention: #d29922; --danger: #f85149; } }
   body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
   header .spacer { flex: 1; }
@@ -84,7 +84,7 @@ const STYLE = `
   ol.steps { list-style: none; margin: 0; padding: 0; }
   ol.steps > li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
   .step-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 50%; background: var(--bg); }
-  li.done .step-mark { color: #fff; background: var(--done); border-color: var(--done); }
+  li.done .step-mark { color: var(--bg); background: var(--done); border-color: var(--done); }
   .step-title { font-weight: 600; }
   .step-title .badge { margin-left: 6px; font-weight: 500; }
   .step-body { margin: 2px 0 0; }

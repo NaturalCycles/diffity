@@ -93,6 +93,7 @@ function summariseThread(thread: CommentThread) {
     endLine: thread.endLine,
     carried: thread.carried ?? false,
     recheck: thread.recheck ? { verdict: thread.recheck.verdict, note: thread.recheck.note } : null,
+    step: thread.stepId,
     comments: thread.comments.map(comment => ({
       id: comment.id,
       author: comment.author,
@@ -669,7 +670,8 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       description:
         "The session's threads with their comments. `carried` is true for a thread moved in from an older head of the pull request; "
-        + "`recheck` is the verdict given to it at this head, if any.",
+        + "`recheck` is the verdict given to it at this head, if any. `step` is the walkthrough step a question was asked on, "
+        + 'if any; list_tours shows it.',
       inputSchema: { session: sessionArg, status: z.enum(THREAD_STATUSES).optional() },
       annotations: { readOnlyHint: true },
     },

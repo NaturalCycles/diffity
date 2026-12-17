@@ -79,18 +79,47 @@ export function threadsOnPr(findings: Finding[], prAuthor: string | null): Findi
   return findings.filter(finding => !isToDecide(finding) && !isPrAuthors(finding, prAuthor));
 }
 
+/** Which step each conversation with the agent shows on; built by `asideSteps`. */
+export interface AsideSteps {
+  /** Every step of the session's walkthroughs, shown in the flow or not. */
+  ids: ReadonlySet<string>;
+  /** The first step in flow order on each file and line range, by `rangeKey`. */
+  firstByRange: ReadonlyMap<string, string>;
+}
+
 /**
  * The conversations with the agent about a step: threads without a review comment, so never
- * posted, on the step's file with lines that overlap the step's.
+ * posted. A thread asked on a step that still exists shows on that step only. Any other shows on
+ * the first step, in flow order, with exactly its file and lines.
  */
-export function asidesAt(threads: CommentThread[], step: TourStep): CommentThread[] {
+export function asidesAt(threads: CommentThread[], step: TourStep, steps: AsideSteps): CommentThread[] {
   return threads.filter(thread =>
-    thread.filePath === step.filePath
-    && thread.side === 'new'
-    && thread.startLine <= step.endLine
-    && thread.endLine >= step.startLine
-    && thread.comments.length > 0
-    && !thread.comments.some(comment => comment.kind === 'review'));
+    thread.comments.length > 0
+    && !thread.comments.some(comment => comment.kind === 'review')
+    && asideStepOf(thread, steps) === step.id);
+}
+
+/** `flowSteps` in the flow's order, and `tours` for every step that still exists. */
+export function asideSteps(flowSteps: TourStep[], tours: Tour[] | undefined): AsideSteps {
+  const firstByRange = new Map<string, string>();
+  for (const step of flowSteps) {
+    const key = rangeKey(step.filePath, step.startLine, step.endLine);
+    if (!firstByRange.has(key)) {
+      firstByRange.set(key, step.id);
+    }
+  }
+  return { ids: new Set((tours ?? []).flatMap(tour => tour.steps.map(step => step.id))), firstByRange };
+}
+
+function asideStepOf(thread: CommentThread, steps: AsideSteps): string | null {
+  if (thread.stepId && steps.ids.has(thread.stepId)) {
+    return thread.stepId;
+  }
+  return thread.side === 'new' ? steps.firstByRange.get(rangeKey(thread.filePath, thread.startLine, thread.endLine)) ?? null : null;
+}
+
+function rangeKey(filePath: string, startLine: number, endLine: number): string {
+  return `${startLine}:${endLine}:${filePath}`;
 }
 
 export function findingKey(finding: Finding): string {

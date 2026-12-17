@@ -53,7 +53,7 @@ Do not call `post_review`: the reader decides what goes to GitHub. After `review
 
 ## 3. A question, when the loop hands one over
 
-The loop prints one request as JSON: `thread`, `file`, `side`, `line`, `endLine`, `from`, `question`, and a `hint`. Re-arm the loop first, in the background, so the reader is never without an agent, then answer:
+The loop prints one request as JSON: `thread`, `file`, `side`, `line`, `endLine`, `step`, `from`, `question`, and a `hint`. `step`, when not null, is the walkthrough step the reader asked on; `list_tours` shows it. Re-arm the loop first, in the background, so the reader is never without an agent, then answer:
 
 - `list_comments {"session":"{{session}}"}` lists the threads with their comments; find the one whose id is `thread` for the finding and what was said before. `file` null means the question is about the review as a whole.
 - Read the code in the checkout before answering; quote lines when it helps.

@@ -22,6 +22,7 @@ import type { CommentThread } from '../comments/types';
 import { isThreadResolved } from '../comments/types';
 import { toast } from 'sonner';
 import { CopyIcon } from '../icons/copy-icon';
+import { RefreshIcon } from '../icons/refresh-icon';
 import { useReadOnly } from '../../lib/read-only';
 
 interface ToolbarProps {
@@ -51,6 +52,8 @@ interface ToolbarProps {
   /** The review flow or the full diff; without it there is no switch between them. */
   mode?: ReviewMode;
   onModeChange?: (mode: ReviewMode) => void;
+  /** Asks an agent to review the session's head again; set only when the session holds a review and one can be asked for. */
+  onReviewAgain?: () => void;
 }
 
 function extractCodeContext(diff: ParsedDiff | undefined, filePath: string, side: 'old' | 'new', startLine: number, endLine: number): string[] {
@@ -146,6 +149,7 @@ export function Toolbar(props: ToolbarProps) {
     onGitHubPulled,
     mode,
     onModeChange,
+    onReviewAgain,
   } = props;
   const readOnly = useReadOnly();
   // A review being posted when the reader moved to the pull request's current head picks up where it was.
@@ -243,6 +247,18 @@ export function Toolbar(props: ToolbarProps) {
                 >
                   <CopyIcon className="w-3.5 h-3.5" />
                   Copy link to share
+                </button>
+              )}
+              {!readOnly && onReviewAgain && (
+                <button
+                  className={menuItemClass}
+                  onClick={() => {
+                    onReviewAgain();
+                    close();
+                  }}
+                >
+                  <RefreshIcon className="w-3.5 h-3.5" />
+                  Review again
                 </button>
               )}
               <button
