@@ -118,9 +118,12 @@ export function FlowPage(props: FlowPageProps) {
   const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions);
   const { current, decided } = flow;
   const { review, showDraft, onDraftShown } = flowReview;
-  // A finding the reader has neither kept nor dismissed goes with the review only when they check it on the post screen.
+  // An agent's finding the reader has neither kept nor dismissed goes with the review only when they check it on the
+  // post screen. A comment the reader wrote, such as a question to the author, goes without a decision.
   const undecided = useMemo(
-    () => new Set(readOnly ? [] : toDecide.filter(finding => !decided.has(findingDecidedKey(finding))).map(finding => finding.thread.id)),
+    () => new Set(readOnly ? [] : toDecide
+      .filter(finding => finding.thread.comments[0]?.author.type === 'agent' && !decided.has(findingDecidedKey(finding)))
+      .map(finding => finding.thread.id)),
     [readOnly, toDecide, decided],
   );
   const { setUndecided } = review;

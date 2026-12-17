@@ -1394,6 +1394,18 @@ describe('posting from the last screen', () => {
     expect(note.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('checks a comment the reader wrote, although they did not decide it', () => {
+    const own = makeThread({
+      id: 'own', sessionId: 's1', filePath: 'src/view.ts', startLine: 7, endLine: 7,
+      comments: [makeComment({ id: 'c-own', body: 'Why this name?', author: { name: 'Reader', type: 'user' } })],
+    });
+    mount({ threads: [own], details }, '/diff?mode=flow&at=post');
+
+    const row = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:7' });
+    expect(row.checked).toBe(true);
+    expect(row.closest('li')?.textContent).not.toContain('not decided');
+  });
+
   it('leaves a finding not decided yet unchecked and says so, and sends it once the reader checks it', async () => {
     saveDecided('s1', ['finding:major']);
     const user = userEvent.setup({ delay: null });
