@@ -127,7 +127,10 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       } else {
         next.delete(`-${id}`);
         next.add(id);
-        next.add(`+${id}`);
+        // Only where the check is what makes it go: the marker counts as a change to the review.
+        if (undecided.has(id)) {
+          next.add(`+${id}`);
+        }
       }
       return next;
     });
@@ -138,7 +141,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       setSelected(new Set(submittable.map(thread => `-${thread.id}`)));
       return;
     }
-    setSelected(new Set(submittable.flatMap(thread => [thread.id, `+${thread.id}`])));
+    setSelected(new Set(submittable.flatMap(thread => (undecided.has(thread.id) ? [thread.id, `+${thread.id}`] : [thread.id]))));
   };
 
   /** Opens the summary, starting from the general comments. */
@@ -240,7 +243,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     /** Whether a saved draft was taken up. */
     restored,
     /** The reader changed the review from its defaults: the type, a summary, or an unchecked comment. */
-    dirty: event !== 'COMMENT' || summary.trim() !== '' || deselectedIds(selected).length > 0 || includedIds(selected).some(id => undecided.has(id)),
+    dirty: event !== 'COMMENT' || summary.trim() !== '' || deselectedIds(selected).length > 0 || includedIds(selected).length > 0,
     submittable,
     chosen,
     /** Whether a thread goes with the review. */
@@ -276,7 +279,10 @@ function deselectedIds(selected: Set<string>): string[] {
   return [...selected].filter(key => key.startsWith('-')).map(key => key.slice(1));
 }
 
-/** The comments the reader checked, from the markers alone, as `deselectedIds`. A check matters only on one that does not go by default. */
+/**
+ * The comments that go because the reader checked them, from the markers alone, as `deselectedIds`: a restored
+ * check counts before the threads show whether it is still needed.
+ */
 function includedIds(selected: Set<string>): string[] {
   return [...selected].filter(key => key.startsWith('+')).map(key => key.slice(1));
 }

@@ -27,10 +27,10 @@ describe('a restored review whose threads are not loaded', () => {
     saveReviewDraft('s1', { summary: null, event: 'COMMENT', deselected: [], included: ['minor'] });
     const { result } = renderHook(() => useReviewSubmission({ details: null, threads: [], sessionId: 's1', onSubmitted: vi.fn() }));
 
-    expect(result.current.dirty).toBe(false);
+    // Before the threads say whether the finding is decided, the restored check already counts.
+    expect(result.current.dirty).toBe(true);
     act(() => result.current.setUndecided(new Set(['minor'])));
     expect(result.current.isChosen('minor')).toBe(true);
-    expect(result.current.dirty).toBe(true);
 
     result.current.saveDraft('s2');
     expect(takeReviewDraft('s2')).toEqual({ summary: null, event: 'COMMENT', deselected: [], included: ['minor'] });

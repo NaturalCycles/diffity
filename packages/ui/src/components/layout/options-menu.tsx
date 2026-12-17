@@ -52,7 +52,7 @@ export function OptionsMenu(props: OptionsMenuProps) {
           {renderExtraItems && renderExtraItems(close)}
           <button
             className={menuItemClass}
-            role="menuitemcheckbox"
+            role="checkbox"
             aria-checked={wrapLines}
             onClick={() => {
               onToggleWrapLines();

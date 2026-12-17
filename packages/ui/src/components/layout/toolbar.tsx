@@ -264,7 +264,7 @@ export function Toolbar(props: ToolbarProps) {
               )}
               <button
                 className={menuItemClass}
-                role="menuitemcheckbox"
+                role="checkbox"
                 aria-checked={hideWhitespace}
                 onClick={() => {
                   onHideWhitespaceChange(!hideWhitespace);

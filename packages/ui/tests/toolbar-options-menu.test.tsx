@@ -41,7 +41,7 @@ describe('the options menu', () => {
     const onChange = vi.fn();
     openMenu({ hideWhitespace: true, onHideWhitespaceChange: onChange });
 
-    const item = screen.getByRole('menuitemcheckbox', { name: 'Hide whitespace changes' });
+    const item = screen.getByRole('checkbox', { name: 'Hide whitespace changes' });
     expect(item.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(item);
     expect(onChange).toHaveBeenCalledWith(false);
@@ -51,7 +51,7 @@ describe('the options menu', () => {
     const onChange = vi.fn();
     openMenu({ hideWhitespace: false, onHideWhitespaceChange: onChange });
 
-    const item = screen.getByRole('menuitemcheckbox', { name: 'Hide whitespace changes' });
+    const item = screen.getByRole('checkbox', { name: 'Hide whitespace changes' });
     expect(item.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(item);
     expect(onChange).toHaveBeenCalledWith(true);
