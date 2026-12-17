@@ -187,6 +187,12 @@ export function nextItemKey(items: FlowItem[], key: string | null): string | nul
   return items[index + 1]?.key ?? null;
 }
 
+/** The key of the first item after `key` that is not in `decided`, or null when there is none. */
+export function nextToDecideKey(items: FlowItem[], key: string, decided: ReadonlySet<string>): string | null {
+  const index = items.findIndex(item => item.key === key);
+  return items.slice(index + 1).find(item => !decided.has(item.decidedKey))?.key ?? null;
+}
+
 /** The key before `key`, or null before the first item or for an unknown key. */
 export function previousItemKey(items: FlowItem[], key: string): string | null {
   const index = items.findIndex(item => item.key === key);
