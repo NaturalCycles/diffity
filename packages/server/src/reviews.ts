@@ -1080,8 +1080,14 @@ async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf): Promi
     'SELECT * FROM comments WHERE thread_id = ANY($1) AND user_id = $2 ORDER BY seq ASC',
     [threads.map(thread => thread.id), from.userId],
   );
+  // The two reads are separate statements. A thread deleted or created between them has no comments here and is
+  // left out, so the copy never holds an empty thread.
+  const withComments = new Set(comments.map(comment => comment.thread_id));
   const newIds = new Map<string, string>();
   for (const thread of threads) {
+    if (!withComments.has(thread.id)) {
+      continue;
+    }
     const id = randomUUID();
     newIds.set(thread.id, id);
     // A thread the owner posted whose GitHub comment is known is, for the copier, a comment on the pull request.
@@ -1145,8 +1151,13 @@ async function copyTours(tx: Queryable, from: SessionOf, to: SessionOf): Promise
     'SELECT * FROM tour_steps WHERE tour_id = ANY($1) AND user_id = $2 ORDER BY sort_order ASC',
     [tours.map(tour => tour.id), from.userId],
   );
+  // As for the threads: a walkthrough without steps in these two reads is left out.
+  const withSteps = new Set(steps.map(step => step.tour_id));
   const newIds = new Map<string, string>();
   for (const tour of tours) {
+    if (!withSteps.has(tour.id)) {
+      continue;
+    }
     const id = randomUUID();
     newIds.set(tour.id, id);
     await tx.query(

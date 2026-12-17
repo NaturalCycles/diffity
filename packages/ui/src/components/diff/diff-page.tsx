@@ -566,12 +566,15 @@ export function DiffPage() {
 
   if (diff.files.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-bg text-text font-sans gap-2">
-        <div className="text-added opacity-40 mb-1">
-          <CheckCircleIcon />
+      <div className="flex flex-col min-h-screen bg-bg text-text font-sans">
+        {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
+        <div className="flex flex-1 flex-col items-center justify-center gap-2">
+          <div className="text-added opacity-40 mb-1">
+            <CheckCircleIcon />
+          </div>
+          <h2 className="text-base font-medium text-text-secondary">No changes found</h2>
+          <p className="text-xs text-text-muted">There are no differences to display.</p>
         </div>
-        <h2 className="text-base font-medium text-text-secondary">No changes found</h2>
-        <p className="text-xs text-text-muted">There are no differences to display.</p>
       </div>
     );
   }

@@ -104,13 +104,17 @@ export function PostScreen(props: PostScreenProps) {
               placeholder="What the reviewer should take away, beyond the comments on the lines. Markdown."
               value={review.summary}
               onChange={e => review.setSummary(e.target.value)}
+              readOnly={readOnly}
+              title={lockedTitle}
               autoFocus
             />
           ) : (
             <button
               type="button"
-              className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer"
+              className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               onClick={review.openSummary}
+              disabled={readOnly}
+              title={lockedTitle}
             >
               Write a summary
             </button>
@@ -227,6 +231,7 @@ function postRows(submittable: CommentThread[], toPost: Finding[]): PostRow[] {
 
 function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => void }) {
   const { row, checked, onToggle } = props;
+  const readOnly = useReadOnly();
   const { thread, finding } = row;
   const place = placeOf(thread);
 
@@ -237,7 +242,9 @@ function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => vo
           type="checkbox"
           checked={checked}
           onChange={onToggle}
-          className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0"
+          disabled={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+          className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0 disabled:cursor-not-allowed"
           aria-label={`Include ${place}`}
         />
         <span className="flex flex-col gap-1.5 min-w-0">
