@@ -300,7 +300,7 @@ describe('the owner’s own session', () => {
     }
   });
 
-  it('offers a link to the brief when no step is shown', async () => {
+  it('keeps the post screen in the link, without calling it a step', async () => {
     info = ownerInfo;
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
