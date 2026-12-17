@@ -299,6 +299,13 @@ describe('review requests', () => {
     expect((await users.settings(carol)).skipRepos).toEqual(['acme/widgets']);
     await users.setSettings(carol, { skipTitles: [] });
     expect((await users.settings(carol)).includeDrafts).toBe(true);
+
+    // Changes made at the same time are all kept.
+    await Promise.all([users.skipRepo(carol, 'a/one'), users.skipRepo(carol, 'a/two'), users.hidePull(carol, 'a/one#1'), users.hidePull(carol, 'a/one#2')]);
+    const together = await users.settings(carol);
+    expect([...together.skipRepos].sort()).toEqual(['a/one', 'a/two', 'acme/widgets']);
+    expect([...together.hiddenPulls].sort()).toEqual(['a/one#1', 'a/one#2', 'acme/gadgets#7']);
+    await users.setSettings(carol, { skipRepos: ['acme/widgets'], hiddenPulls: ['acme/gadgets#7'] });
     expect(await users.settings(alice)).toEqual({ ...noFilters, gettingStartedDismissed: false });
   });
 

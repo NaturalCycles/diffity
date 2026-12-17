@@ -634,6 +634,12 @@ describe('pull requests awaiting review', () => {
       expect((await api('/', { cookie: aliceCookie })).body).not.toContain('Other/tools#6');
       expect((await api('/settings', { cookie: aliceCookie })).body).toContain(checkbox('other/tools', 'Other/tools', false));
 
+      // A repository skipped since the page was loaded is not on it, and stays skipped when the page is saved.
+      await server.users.skipRepo(aliceId, 'later/skipped');
+      await form('/settings/review-requests', [['skipTitles', ''], ['knownRepos', 'other/tools']], aliceCookie);
+      expect((await server.users.settings(aliceId)).skipRepos).toEqual(['later/skipped', 'other/tools']);
+      await server.users.setSettings(aliceId, { skipRepos: ['other/tools'] });
+
       const shown = await form('/settings/unhide-pull', { repo: 'Acme/widgets', pr: '2' }, aliceCookie);
       expect(shown.status).toBe(303);
       expect(shown.headers.get('location')).toBe('/settings#review-requests');
