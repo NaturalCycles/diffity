@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CommentThread, CopySessionResponse, RepoInfoResponse, Tour } from '@diffity/api';
 import type { ReviewSessionRecord } from '../src/reviews.js';
 import { READ_ONLY_MESSAGE } from '../src/ui-api.js';
@@ -216,7 +216,11 @@ describe('a session shared by its link', () => {
     expect(tours[0].steps).toHaveLength(2);
     expect((await api(`${base}/diff`, { cookie: bobCookie })).body.files.length).toBeGreaterThan(0);
     expect((await api(`${base}/file/src.ts`, { cookie: bobCookie })).body.content[9]).toBe('line 10 of the widget');
+    const reviewsAsked = vi.spyOn(server.service.github, 'reviews');
     expect((await api(`${base}/github/details`, { cookie: bobCookie })).body).toMatchObject({ prNumber: 1 });
+    // With the guest's own token, so GitHub does not list the owner's pending review.
+    expect(reviewsAsked.mock.calls.map(call => call[0])).toEqual(['bob-token']);
+    reviewsAsked.mockRestore();
     expect((await api(`${base}/live/status`, { cookie: bobCookie })).body).toEqual({
       listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false,
     });

@@ -912,9 +912,9 @@ export class ReviewService {
   }
 
   /** The stored details, brought up to date from GitHub where the user's access allows. */
-  async gitHubDetails(session: ReviewSessionRecord): Promise<GitHubDetails | null> {
+  async gitHubDetails(session: ReviewSessionRecord, viewerId: string = session.userId): Promise<GitHubDetails | null> {
     const stored = gitHubDetailsFor(session);
-    const token = stored ? await this.access.tokenFor(session.userId) : null;
+    const token = stored ? await this.access.tokenFor(viewerId) : null;
     if (!stored || !token) {
       return stored;
     }

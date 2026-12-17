@@ -344,8 +344,10 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     res.json({ ...(await reviews.getSession(user.id, current.id))!.review, sessionId: current.id } satisfies ReviewRequestResponse);
   }));
 
-  router.get('/github/details', handle(async ({ session }, _req, res) => {
-    res.json(await service.gitHubDetails(session));
+  // Asked with the viewer's own token: GitHub lists a pending review only to its author, so a guest
+  // does not see the owner's.
+  router.get('/github/details', handle(async ({ user, session }, _req, res) => {
+    res.json(await service.gitHubDetails(session, user.id));
   }));
 
   router.post('/github/create-review', handle(async ({ session }, req, res) => {
