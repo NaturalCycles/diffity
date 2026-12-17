@@ -432,7 +432,7 @@ describe('the update banner with a review held by the flow', () => {
     await user.click(await screen.findByRole('button', { name: 'Update' }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/new/'));
     expect(calls.map(call => call.url)).toEqual(['/api/advance']);
-    expect(takeReviewDraft('new')).toEqual({ summary: null, event: 'APPROVE', deselected: ['t1'] });
+    expect(takeReviewDraft('new')).toEqual({ summary: null, event: 'APPROVE', deselected: ['t1'], included: [] });
   });
 
   it('leaves an untouched review behind', async () => {
@@ -469,7 +469,7 @@ describe('opening an outdated session that takes up a review draft', () => {
     ['known at mount', 'flow' as const],
     ['decided once the mode is known', null],
   ])('stays with the draft when its mode is %s', async (_name, mode) => {
-    saveReviewDraft('old', { summary: null, event: 'APPROVE', deselected: [] });
+    saveReviewDraft('old', { summary: null, event: 'APPROVE', deselected: [], included: [] });
     const calls = stubServer({ '/api/advance': () => Response.json({ sessionId: 'new', headSha: NEW }) });
     const replace = stubNavigation();
     const { rerender } = render(<FlowReviewHarness movedOn={moved} mode={mode} />);

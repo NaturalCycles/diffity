@@ -4,6 +4,7 @@ import { MoonIcon } from '../icons/moon-icon';
 import { EllipsisIcon } from '../icons/ellipsis-icon';
 import { GitHubIcon } from '../icons/github-icon';
 import { WrapTextIcon } from '../icons/wrap-text-icon';
+import { appBase } from '../../lib/base';
 
 export const menuItemClass = 'flex items-center gap-2.5 w-full px-3 py-1.5 text-xs text-text-secondary hover:bg-hover hover:text-text transition-colors cursor-pointer text-left';
 
@@ -34,6 +35,8 @@ export function OptionsMenu(props: OptionsMenuProps) {
   }, [showMenu]);
 
   const close = () => setShowMenu(false);
+  // Only the hosted server serves a review under a base path, and only it has the Sessions and Settings pages.
+  const hosted = appBase() !== '';
 
   return (
     <div className="relative" ref={menuRef}>
@@ -49,6 +52,8 @@ export function OptionsMenu(props: OptionsMenuProps) {
           {renderExtraItems && renderExtraItems(close)}
           <button
             className={menuItemClass}
+            role="checkbox"
+            aria-checked={wrapLines}
             onClick={() => {
               onToggleWrapLines();
               close();
@@ -56,9 +61,7 @@ export function OptionsMenu(props: OptionsMenuProps) {
           >
             <WrapTextIcon className="w-3.5 h-3.5" />
             Wrap lines
-            <span className={`ml-auto text-[10px] ${wrapLines ? 'text-accent' : 'text-text-muted'}`}>
-              {wrapLines ? 'On' : 'Off'}
-            </span>
+            <OnOff on={wrapLines} />
           </button>
           <button
             className={menuItemClass}
@@ -71,6 +74,18 @@ export function OptionsMenu(props: OptionsMenuProps) {
             {theme === 'light' ? 'Dark mode' : 'Light mode'}
           </button>
           <div className="border-t border-border my-1" />
+          {hosted && (
+            <>
+              <a href="/" className={menuItemClass} onClick={close}>
+                <span className="w-3.5 h-3.5" aria-hidden="true" />
+                Sessions
+              </a>
+              <a href="/settings" className={menuItemClass} onClick={close}>
+                <span className="w-3.5 h-3.5" aria-hidden="true" />
+                Settings
+              </a>
+            </>
+          )}
           <a
             href="https://github.com/NaturalCycles/diffity"
             target="_blank"
@@ -79,10 +94,21 @@ export function OptionsMenu(props: OptionsMenuProps) {
             onClick={close}
           >
             <GitHubIcon className="w-3.5 h-3.5" />
-            GitHub
+            diffity on GitHub
           </a>
         </div>
       )}
     </div>
+  );
+}
+
+/** The state of a menu item that turns a setting on or off. */
+export function OnOff(props: { on: boolean }) {
+  const { on } = props;
+
+  return (
+    <span className={`ml-auto text-[10px] ${on ? 'text-accent' : 'text-text-muted'}`} aria-hidden="true">
+      {on ? 'On' : 'Off'}
+    </span>
   );
 }

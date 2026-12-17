@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ReviewResult } from '@diffity/api';
 import { createReviewOnGitHub, MovedOnError, type GitHubDetails, type ReviewEvent } from '../lib/api';
@@ -43,7 +43,17 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   const [restored, setRestored] = useState(draft !== null);
   const [event, setEvent] = useState<ReviewEvent>(draft?.event ?? 'COMMENT');
   const submittable = useMemo(() => threads.filter(isSubmittable), [threads]);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(draft?.deselected.map(id => `-${id}`)));
+  /**
+   * A thread's id when it goes by default, `+id` when the reader checked it, and `-id` when the
+   * reader unchecked it.
+   */
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(draft ? draftMarkers(draft) : []));
+  /** Threads that go only when the reader checks them: on the flow's post screen, the findings not decided yet. */
+  const [undecided, setUndecidedState] = useState<ReadonlySet<string>>(NONE);
+  // The caller may hand over a new set with the same ids on every render; keeping the old one ends the update there.
+  const setUndecided = useCallback((next: ReadonlySet<string>) => {
+    setUndecidedState(prev => (sameIds(prev, next) ? prev : next));
+  }, []);
   const [summary, setSummary] = useState(draft?.summary ?? '');
   // A review needs no summary: each finding stands on its line. One is written only on request.
   const [summaryOpen, setSummaryOpen] = useState(draft?.summary != null);
@@ -53,7 +63,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   const [updating, setUpdating] = useState(false);
 
   // Everything open is selected by default, including threads arriving from the agent while
-  // the review is being put together; deselecting is the deliberate act.
+  // the review is being put together, unless `undecided` holds it; deselecting is the deliberate act.
   useEffect(() => {
     // The same set back when nothing is added, so a new but equal list of threads settles.
     setSelected(prev => {
@@ -88,14 +98,20 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       const next = new Set(prev);
       for (const id of late.deselected) {
         next.delete(id);
+        next.delete(`+${id}`);
         next.add(`-${id}`);
+      }
+      for (const id of late.included) {
+        next.delete(`-${id}`);
+        next.add(`+${id}`);
       }
       return next;
     });
     setRestored(true);
   };
 
-  const chosen = submittable.filter(thread => selected.has(thread.id));
+  const isChosen = (id: string) => selected.has(`+${id}`) || (selected.has(id) && !undecided.has(id));
+  const chosen = submittable.filter(thread => isChosen(thread.id));
   const canSubmit = !!details && canSubmitReview({
     event,
     comments: chosen.length,
@@ -104,15 +120,21 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   });
 
   const toggle = (id: string) => {
+    const checked = isChosen(id);
     setSelected(prev => {
       const next = new Set(prev);
-      if (next.has(id)) {
+      if (checked) {
         next.delete(id);
+        next.delete(`+${id}`);
         // Remembered so the default-select effect does not re-add it.
         next.add(`-${id}`);
       } else {
         next.delete(`-${id}`);
         next.add(id);
+        // Only where the check is what makes it go: the marker counts as a change to the review.
+        if (undecided.has(id)) {
+          next.add(`+${id}`);
+        }
       }
       return next;
     });
@@ -123,7 +145,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       setSelected(new Set(submittable.map(thread => `-${thread.id}`)));
       return;
     }
-    setSelected(new Set(submittable.map(thread => thread.id)));
+    setSelected(new Set(submittable.flatMap(thread => (undecided.has(thread.id) ? [thread.id, `+${thread.id}`] : [thread.id]))));
   };
 
   /** Opens the summary, starting from the general comments. */
@@ -167,6 +189,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         const next = new Set(prev);
         for (const id of sent) {
           next.delete(id);
+          next.delete(`+${id}`);
         }
         return next;
       });
@@ -193,6 +216,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     summary: summaryOpen ? summary : null,
     event,
     deselected: deselectedIds(selected),
+    included: includedIds(selected),
   });
 
   // The review can still be edited while the move to the newer head is being prepared.
@@ -223,11 +247,13 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     /** Whether a saved draft was taken up. */
     restored,
     /** The reader changed the review from its defaults: the type, a summary, or an unchecked comment. */
-    dirty: event !== 'COMMENT' || summary.trim() !== '' || deselectedIds(selected).length > 0,
+    dirty: event !== 'COMMENT' || summary.trim() !== '' || deselectedIds(selected).length > 0 || includedIds(selected).length > 0,
     submittable,
     chosen,
     /** Whether a thread goes with the review. */
-    isChosen: (id: string) => selected.has(id),
+    isChosen,
+    undecided,
+    setUndecided,
     canSubmit,
     event,
     setEvent,
@@ -247,10 +273,28 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   };
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
+function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every(id => b.has(id));
+}
+
 /**
  * The comments the reader unchecked, from the markers alone: the list of threads can be empty
  * while it loads, or lose threads while the session moves to a newer head.
  */
 function deselectedIds(selected: Set<string>): string[] {
   return [...selected].filter(key => key.startsWith('-')).map(key => key.slice(1));
+}
+
+/**
+ * The comments that go because the reader checked them, from the markers alone, as `deselectedIds`: a restored
+ * check counts before the threads show whether it is still needed.
+ */
+function includedIds(selected: Set<string>): string[] {
+  return [...selected].filter(key => key.startsWith('+')).map(key => key.slice(1));
+}
+
+function draftMarkers(draft: ReviewDraft): string[] {
+  return [...draft.deselected.map(id => `-${id}`), ...draft.included.map(id => `+${id}`)];
 }

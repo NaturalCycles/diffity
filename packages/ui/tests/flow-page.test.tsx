@@ -1159,6 +1159,7 @@ describe('threads already on the pull request', () => {
   });
 
   it('are not rows on the post screen, which leads to them from one line', async () => {
+    saveDecided('s1', ['finding:minor', 'finding:major']);
     const user = userEvent.setup({ delay: null });
     mount({ threads: all, details }, '/diff?mode=flow&at=post');
 
@@ -1284,9 +1285,24 @@ describe('posting from the last screen', () => {
 
   beforeEach(() => {
     answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? posted() : undefined);
+    saveDecided('s1', ['finding:minor', 'finding:major']);
   });
 
   afterEach(() => sessionStorage.clear());
+
+  it('leaves the findings passed with Decide later unchecked, and checks one once it is kept', async () => {
+    saveDecided('s1', ['step:d1']);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details });
+
+    await user.keyboard('jj');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    await user.keyboard('k');
+    expect(current()).toBe('Post');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(true);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+  });
 
   it('approves with the chosen comments in place, and stays on the screen', async () => {
     const user = userEvent.setup({ delay: null });
@@ -1378,6 +1394,39 @@ describe('posting from the last screen', () => {
     expect(note.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('checks a comment the reader wrote, although they did not decide it', () => {
+    const own = makeThread({
+      id: 'own', sessionId: 's1', filePath: 'src/view.ts', startLine: 7, endLine: 7,
+      comments: [makeComment({ id: 'c-own', body: 'Why this name?', author: { name: 'Reader', type: 'user' } })],
+    });
+    mount({ threads: [own], details }, '/diff?mode=flow&at=post');
+
+    const row = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:7' });
+    expect(row.checked).toBe(true);
+    expect(row.closest('li')?.textContent).not.toContain('not decided');
+  });
+
+  it('leaves a finding not decided yet unchecked and says so, and sends it once the reader checks it', async () => {
+    saveDecided('s1', ['finding:major']);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    const undecided = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' });
+    expect(undecided.checked).toBe(false);
+    expect(undecided.closest('li')?.textContent).toContain('not decided');
+    const kept = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' });
+    expect(kept.checked).toBe(true);
+    expect(kept.closest('li')?.textContent).not.toContain('not decided');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+
+    await user.click(undecided);
+    expect(undecided.checked).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].comments.map(comment => comment.threadId).sort()).toEqual(['major', 'minor']);
+  });
+
   it('links to the pull request when GitHub gave no review link, and keeps the heading while there are new comments', () => {
     mount({ threads, details, posted: { url: null, event: 'REQUEST_CHANGES', at: '2026-12-10T00:00:00Z' } }, '/diff?mode=flow&at=post');
 
@@ -1443,7 +1492,7 @@ describe('posting from the last screen', () => {
   });
 
   it('takes up a draft from an update to a newer head on its post screen', () => {
-    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'], included: [] });
     mount({ threads, details }, '/diff?mode=flow');
 
     expect(current()).toBe('Post');
@@ -1478,7 +1527,7 @@ describe('posting from the last screen', () => {
 
   it('shows a taken-up draft on Post once, not again after a switch to the diff and back', async () => {
     const user = userEvent.setup({ delay: null });
-    saveReviewDraft('s1', { summary: null, event: 'REQUEST_CHANGES', deselected: [] });
+    saveReviewDraft('s1', { summary: null, event: 'REQUEST_CHANGES', deselected: [], included: [] });
     mount({ threads, details }, '/diff?mode=flow');
     expect(current()).toBe('Post');
 
@@ -1489,7 +1538,7 @@ describe('posting from the last screen', () => {
   });
 
   it('takes up a draft once the page settles on the flow, and leaves it to the dialog in the diff', () => {
-    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'] });
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: ['minor'], included: [] });
     mount({ threads, details, mode: 'diff' }, '/diff?mode=flow');
     act(() => setPageMode('flow'));
     expect(current()).not.toBe('Post');
@@ -1629,6 +1678,10 @@ describe('a review updated for a newer head', () => {
 describe('the comments on the post screen', () => {
   const long = finding('long', 'src/core.ts', 1, 'P2: `isReversal` checks only the sign.\n\nConsider also requiring `Math.abs(difference)`, and add a test for this case.');
   const short = finding('short', 'src/view.ts', 2, 'P3: The name is vague.');
+
+  beforeEach(() => {
+    saveDecided('s1', ['finding:long', 'finding:short']);
+  });
 
   afterEach(() => {
     clamp.exceeds = () => false;

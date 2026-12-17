@@ -1166,4 +1166,18 @@ describe('the UI API', () => {
   it('answers anything else with a JSON 404', async () => {
     expect(await api('/nope')).toMatchObject({ status: 404, body: { error: 'Not found' } });
   });
+
+  it('answers a browser at an unknown address with a page that leads to the sessions', async () => {
+    const html = { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
+    const page = await api('/nonsense', { cookie: aliceCookie, headers: html });
+    expect(page.status).toBe(404);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(page.body).toContain('Page not found');
+    expect(page.body).toContain('<a href="/">Your sessions</a>');
+
+    for (const path of ['/api/nonsense', '/mcp/nonsense', '/.well-known/nonsense']) {
+      expect(await api(path, { headers: html })).toMatchObject({ status: 404, body: { error: 'Not found' } });
+    }
+    expect(await api('/nonsense', { method: 'POST', headers: html })).toMatchObject({ status: 404, body: { error: 'Not found' } });
+  });
 });

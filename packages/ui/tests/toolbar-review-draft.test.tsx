@@ -51,7 +51,7 @@ function show(mode: ReviewMode) {
 
 describe('a review draft brought along from an older session', () => {
   it('reopens the post dialog in the diff', () => {
-    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: [] });
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: [], included: [] });
     show('diff');
 
     expect(screen.getByRole('dialog', { name: 'Post to GitHub' })).toBeTruthy();
@@ -59,7 +59,7 @@ describe('a review draft brought along from an older session', () => {
   });
 
   it('is left to the flow\'s post screen in the flow', () => {
-    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: [] });
+    saveReviewDraft('s1', { summary: 'Carried over.', event: 'APPROVE', deselected: [], included: [] });
     show('flow');
 
     expect(screen.queryByRole('dialog')).toBeNull();

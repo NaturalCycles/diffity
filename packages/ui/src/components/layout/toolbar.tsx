@@ -14,7 +14,7 @@ import { DiffStats } from '../diff/diff-stats';
 import { GitHubDialog } from './github-dialog';
 import { hasReviewDraft } from '../../lib/session-head';
 import { CommentToolbarActions } from '../comments/comment-toolbar-actions';
-import { OptionsMenu, menuItemClass } from './options-menu';
+import { OnOff, OptionsMenu, menuItemClass } from './options-menu';
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
 import type { ViewMode } from '../../lib/diff-utils';
 import type { ReviewMode } from '../../lib/review-mode';
@@ -264,14 +264,16 @@ export function Toolbar(props: ToolbarProps) {
               )}
               <button
                 className={menuItemClass}
+                role="checkbox"
+                aria-checked={hideWhitespace}
                 onClick={() => {
                   onHideWhitespaceChange(!hideWhitespace);
                   close();
                 }}
               >
                 {hideWhitespace ? <EyeOffIcon className="w-3.5 h-3.5" /> : <EyeIcon className="w-3.5 h-3.5" />}
-                {hideWhitespace ? 'Show whitespace' : 'Hide whitespace'}
-                {hideWhitespace && <span className="ml-auto text-accent text-[10px]">On</span>}
+                Hide whitespace changes
+                <OnOff on={hideWhitespace} />
               </button>
               <button
                 className={menuItemClass}

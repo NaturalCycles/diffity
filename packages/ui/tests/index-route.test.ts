@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createMemoryRouter } from 'react-router';
+import { waitFor } from '@testing-library/react';
 import { clientLoader } from '../src/routes/_index';
 
 describe('the session root', () => {
@@ -14,5 +16,27 @@ describe('the session root', () => {
     }
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).headers.get('Location')).toBe(location);
+    // Replacing the entry lets Back leave the review instead of landing on the root and coming back.
+    expect((thrown as Response).headers.get('X-Remix-Replace')).toBe('true');
+  });
+});
+
+describe('Back from the review', () => {
+  it('leaves for the page before the session instead of returning to the review', async () => {
+    const router = createMemoryRouter(
+      [
+        { path: '/', loader: ({ request }) => clientLoader({ request, params: {}, context: {} } as Parameters<typeof clientLoader>[0]) },
+        { path: '/diff', element: null },
+        { path: '/before', element: null },
+      ],
+      { initialEntries: ['/before', '/'], initialIndex: 1 },
+    );
+    await router.initialize();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/diff'));
+
+    await router.navigate(-1);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/before'));
+    router.dispose();
   });
 });
