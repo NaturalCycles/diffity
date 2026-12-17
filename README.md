@@ -98,10 +98,15 @@ connected, the page brings in the pull request's GitHub threads once per page lo
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
 GitHub's search with the user's own access (cached for a minute). Each row links the user's newest
 session on that pull request, or has a button that creates one; the first session on a repository
-clones it, which can take half a minute. On **Settings** the user filters the list: titles
-containing any of a list of patterns (one per line, ignoring case) are left out, and drafts are
-unless they tick **List drafts too**. The `list_review_requests` tool answers the same list, so an
-agent can be asked to review what is waiting.
+clones it, which can take half a minute. Below it the page lists the user's own open pull
+requests. On **Settings** the user filters the review list: titles containing any of a list of
+patterns (one per line, ignoring case) are left out, and drafts are unless they tick **List drafts
+too**. Both lists leave out the repositories the user skips and the pull requests they hide: the
+`⋯` menu at the end of a row has **Hide this pull request** and **Skip repository owner/name**, and
+Settings lists every repository seen in the two lists with a checkbox (unchecked is skipped) and the
+hidden pull requests with **Show again**. The note "N hidden by your filters" under a list links
+there. The `list_review_requests` tool answers the same filtered list, so an agent can be asked to
+review what is waiting.
 
 #### Updated reviews
 

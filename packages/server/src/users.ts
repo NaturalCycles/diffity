@@ -10,12 +10,18 @@ export interface User {
   githubLogin: string | null;
 }
 
-/** What the Sessions page lists of the pull requests waiting for the user's review. */
+/** What the Sessions page lists of the pull requests waiting for the user's review and of their own. */
 export interface UserSettings {
-  /** A pull request whose title contains any of these, ignoring case, is not listed. */
+  /** A pull request awaiting review whose title contains any of these, ignoring case, is not listed. */
   skipTitles: string[];
   includeDrafts: boolean;
+  /** Repositories as lowercase `owner/name`, whose pull requests neither list shows. */
+  skipRepos: string[];
+  /** Pull requests as `owner/name#number`, repository lowercase, that neither list shows; newest last. */
+  hiddenPulls: string[];
 }
+
+export const MAX_HIDDEN_PULLS = 200;
 
 interface UserRow {
   id: string;
@@ -61,17 +67,45 @@ export class Users {
     const row = await this.db.one<{ settings: Partial<UserSettings> | null }>('SELECT settings FROM users WHERE id = $1', [userId]);
     const stored = row?.settings ?? {};
     return {
-      skipTitles: Array.isArray(stored.skipTitles) ? stored.skipTitles.filter((entry): entry is string => typeof entry === 'string') : [],
+      skipTitles: strings(stored.skipTitles),
       includeDrafts: stored.includeDrafts === true,
+      skipRepos: [...new Set(strings(stored.skipRepos).map(slug => slug.toLowerCase()))],
+      hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
     };
   }
 
-  /** Merged into what is stored, so the review UI's preferences in the same column are kept. */
-  async setSettings(userId: string, settings: UserSettings): Promise<void> {
+  /**
+   * Merged into what is stored: only the keys given change, so the review UI's preferences in the same
+   * column are kept.
+   */
+  async setSettings(userId: string, settings: Partial<UserSettings>): Promise<void> {
     await this.db.query(
       'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
       [JSON.stringify(settings), userId],
     );
+  }
+
+  async skipRepo(userId: string, slug: string): Promise<void> {
+    const { skipRepos } = await this.settings(userId);
+    const key = slug.toLowerCase();
+    if (!skipRepos.includes(key)) {
+      await this.setSettings(userId, { skipRepos: [...skipRepos, key] });
+    }
+  }
+
+  /** Hiding a pull request again moves it to the newest end. Beyond MAX_HIDDEN_PULLS the oldest are dropped. */
+  async hidePull(userId: string, key: string): Promise<void> {
+    const normalised = key.toLowerCase();
+    const { hiddenPulls } = await this.settings(userId);
+    await this.setSettings(userId, {
+      hiddenPulls: [...hiddenPulls.filter(hidden => hidden !== normalised), normalised].slice(-MAX_HIDDEN_PULLS),
+    });
+  }
+
+  async unhidePull(userId: string, key: string): Promise<void> {
+    const normalised = key.toLowerCase();
+    const { hiddenPulls } = await this.settings(userId);
+    await this.setSettings(userId, { hiddenPulls: hiddenPulls.filter(hidden => hidden !== normalised) });
   }
 
   /** The review UI's preferences, kept under `preferences` in the settings column. */
@@ -135,6 +169,10 @@ export class Users {
     );
     return { url: row?.routine_url ?? null, keySet: !!row?.routine_key };
   }
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
 export const WEB_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;

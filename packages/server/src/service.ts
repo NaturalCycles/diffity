@@ -84,6 +84,8 @@ export interface ReviewRequests {
 
 export interface OwnPulls {
   requests: ReviewRequestRow[];
+  /** How many the user's skipped repositories and hidden pull requests left out. */
+  hidden: number;
   /** When GitHub was asked, in epoch milliseconds; the answer is cached for a minute. */
   fetchedAt: number;
 }
@@ -120,8 +122,19 @@ async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Prom
 
 export function filterReviewRequests(requests: ReviewRequest[], settings: UserSettings): ReviewRequest[] {
   const skip = settings.skipTitles.map(pattern => pattern.trim().toLowerCase()).filter(Boolean);
-  return requests.filter(request =>
+  return filterSkipped(requests, settings).filter(request =>
     (settings.includeDrafts || !request.draft) && !skip.some(pattern => request.title.toLowerCase().includes(pattern)));
+}
+
+/** Leaves out the pull requests in the user's skipped repositories and the ones they hid, ignoring case. */
+export function filterSkipped(requests: ReviewRequest[], settings: Pick<UserSettings, 'skipRepos' | 'hiddenPulls'>): ReviewRequest[] {
+  if (settings.skipRepos.length === 0 && settings.hiddenPulls.length === 0) {
+    return requests;
+  }
+  const repos = new Set(settings.skipRepos.map(slug => slug.toLowerCase()));
+  const pulls = new Set(settings.hiddenPulls.map(key => key.toLowerCase()));
+  return requests.filter(request =>
+    !repos.has(`${request.owner}/${request.repo}`.toLowerCase()) && !pulls.has(prKey(request.owner, request.repo, request.number)));
 }
 
 export function parseRepoSlug(slug: string): { owner: string; repo: string } {
@@ -236,7 +249,35 @@ export class ReviewService {
     if (!found) {
       return null;
     }
-    return { requests: await this.withSessions(userId, await found.requests), fetchedAt: found.at };
+    const all = await found.requests;
+    const shown = filterSkipped(all, await this.users.settings(userId));
+    return { requests: await this.withSessions(userId, shown), hidden: all.length - shown.length, fetchedAt: found.at };
+  }
+
+  /**
+   * The repositories, as `owner/name`, of the pull requests in both of the user's lists before any filter,
+   * from the cache where it is fresh. None when GitHub cannot be asked.
+   */
+  async pullRepos(userId: string): Promise<string[]> {
+    const lists = await Promise.all([
+      this.searchPulls(userId, 'review', token => this.github.reviewRequests(token), {}),
+      this.searchPulls(userId, 'own', token => this.github.ownPulls(token), {}),
+    ].map(async search => {
+      try {
+        const found = await search;
+        return found ? await found.requests : [];
+      } catch {
+        return [];
+      }
+    }));
+    const repos = new Map<string, string>();
+    for (const request of lists.flat()) {
+      const slug = `${request.owner}/${request.repo}`;
+      if (!repos.has(slug.toLowerCase())) {
+        repos.set(slug.toLowerCase(), slug);
+      }
+    }
+    return [...repos.values()];
   }
 
   private async searchPulls(
