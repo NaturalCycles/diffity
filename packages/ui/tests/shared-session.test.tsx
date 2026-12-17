@@ -201,6 +201,8 @@ describe('a session shared with a guest', () => {
 
     const post = await screen.findByRole('button', { name: 'Post 1 comment' }, { timeout: 4000 });
     expectLocked(post);
+    expect(within(screen.getByRole('list', { name: 'Findings' })).getByText('P2: Greet the reviewer by name.')).toBeTruthy();
+    expectLocked(screen.getByRole('checkbox', { name: /^Include / }));
     await settle();
     expect(writes()).toEqual([]);
   });

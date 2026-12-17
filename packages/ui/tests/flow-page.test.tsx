@@ -14,6 +14,13 @@ vi.mock('../src/hooks/use-highlighter', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
 }));
 
+// jsdom lays nothing out, so a test says which comments are taller than the post screen's clamp.
+const clamp = vi.hoisted(() => ({ exceeds: (_content: HTMLElement): boolean => false }));
+vi.mock('../src/lib/clamp', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/lib/clamp')>(),
+  exceedsClamp: (content: HTMLElement) => clamp.exceeds(content),
+}));
+
 import { FlowPage } from '../src/components/flow/flow-page';
 import { useCommentActions } from '../src/hooks/use-comment-actions';
 import { useFlowReview } from '../src/hooks/use-flow-review';
@@ -1616,5 +1623,75 @@ describe('a review updated for a newer head', () => {
     expect(screen.queryByTestId('changes-screen')).toBeNull();
     expect(screen.queryByTestId('change-badge')).toBeNull();
     expect(screen.getByTestId('carried-from').textContent).toBe('Findings carried from aaaaaaa. They are not checked against the new commits yet.');
+  });
+});
+
+describe('the comments on the post screen', () => {
+  const long = finding('long', 'src/core.ts', 1, 'P2: `isReversal` checks only the sign.\n\nConsider also requiring `Math.abs(difference)`, and add a test for this case.');
+  const short = finding('short', 'src/view.ts', 2, 'P3: The name is vague.');
+
+  afterEach(() => {
+    clamp.exceeds = () => false;
+  });
+
+  it('shows each comment in full, as markdown, with no toggle when it fits', () => {
+    mount({ threads: [long, short] }, '/diff?mode=flow&at=post');
+
+    const rows = within(screen.getByRole('list', { name: 'Findings' })).getAllByRole('listitem');
+    expect(rows[0].textContent).toContain('Consider also requiring Math.abs(difference), and add a test for this case.');
+    expect(within(rows[0]).getByText('Math.abs(difference)').tagName).toBe('CODE');
+    expect(within(rows[0]).getAllByRole('paragraph')).toHaveLength(2);
+    expect(rows[1].textContent).toContain('P3: The name is vague.');
+    expect(screen.queryByRole('button', { name: /Show (more|less)/ })).toBeNull();
+  });
+
+  it('clamps a long comment behind a toggle that does not change whether it is posted', async () => {
+    clamp.exceeds = content => !!content.textContent?.includes('Consider also');
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [long, short] }, '/diff?mode=flow&at=post');
+
+    const rows = within(screen.getByRole('list', { name: 'Findings' })).getAllByRole('listitem');
+    const more = within(rows[0]).getByRole('button', { name: 'Show more' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(within(rows[0]).getByTestId('post-comment-body').style.maxHeight).not.toBe('');
+    expect(within(rows[1]).queryByRole('button', { name: /Show/ })).toBeNull();
+
+    await user.click(more);
+    const less = within(rows[0]).getByRole('button', { name: 'Show less' });
+    expect(less.getAttribute('aria-expanded')).toBe('true');
+    expect(within(rows[0]).getByTestId('post-comment-body').style.maxHeight).toBe('');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(true);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
+
+    await user.click(less);
+    expect(within(rows[0]).getByRole('button', { name: 'Show more' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(true);
+  });
+
+  it('still checks and unchecks a row from its file and line', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [long, short] }, '/diff?mode=flow&at=post');
+
+    await user.click(screen.getByText('src/core.ts:1'));
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+  });
+});
+
+describe('the comment editor of a finding', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight');
+  });
+
+  // Three fixed rows hid the second paragraph of a finding below a scroll, though it is posted.
+  it('grows to the whole comment that will be posted', async () => {
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get: () => 200 });
+    const user = userEvent.setup({ delay: null });
+    mount({ threads: [finding('long', 'src/view.ts', 2, 'P1: The flag is always true.\n\nConsider a test.')] });
+
+    await user.keyboard('j');
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: /Comment as it will appear on line 2/ });
+    expect(box.value).toBe('P1: The flag is always true.\n\nConsider a test.');
+    expect(box.style.height).toBe('200px');
   });
 });
