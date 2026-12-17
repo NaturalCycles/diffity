@@ -768,7 +768,7 @@ export function createApp(deps: AppDeps): express.Express {
       gitHub: requests.rows !== null,
       agent: status.lastPollAt !== null || sessions.some(session => session.review.startedAt !== null || session.review.doneAt !== null),
       routine: routineConfigured,
-      session: sessions.length > 0,
+      session: sessions.some(session => session.review.doneAt !== null),
       examplePull: requests.rows?.[0]?.url ?? own.rows?.[0]?.url ?? null,
       mcpUrl: mcpUrl.href,
     });
