@@ -204,7 +204,7 @@ describe('calling the routine', () => {
     }
   });
 
-  it('forgets a failed call once the routine settings are saved', async () => {
+  it('keeps a failed call on record when the routine is changed, and forgets it when the routine is removed', async () => {
     const session = await shasSession(aliceId, fixture.head2, fixture.head1);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -223,8 +223,11 @@ describe('calling the routine', () => {
       body: new URLSearchParams({ url: 'https://api.example/fire', key: '' }).toString(),
     });
     expect(saved.status).toBe(303);
-    expect(await failedAt()).toBeNull();
+    expect(await failedAt()).not.toBeNull();
     expect(await server.users.routine(aliceId)).toEqual({ url: 'https://api.example/fire', key: 'sk-routine' });
+    await server.users.setRoutine(aliceId, null, null);
+    expect(await failedAt()).toBeNull();
+    await server.users.setRoutine(aliceId, 'https://api.example/fire', 'sk-routine');
   });
 
   it('fires nothing for a patch session, whose head the run could not fetch, and the page does not offer it', async () => {
