@@ -61,10 +61,14 @@ export class Routine {
       }
       const failure = await this.post(routine, userId, session, kind);
       if (failure === null) {
+        await this.db.query('UPDATE sessions SET routine_failed_at = NULL WHERE id = $1', [session.id]);
         return 'fired';
       }
       console.error(`routine fire failed for session ${session.id}: ${failure}`);
-      await this.db.query('UPDATE sessions SET routine_fired_at = NULL WHERE id = $1 AND routine_fired_at = $2', [session.id, now]);
+      await this.db.query(
+        'UPDATE sessions SET routine_fired_at = NULL, routine_failed_at = $2 WHERE id = $1 AND routine_fired_at = $2',
+        [session.id, now],
+      );
       return 'failed';
     } catch (err) {
       console.error(`routine fire failed for session ${session.id}: ${err instanceof Error ? err.message : String(err)}`);

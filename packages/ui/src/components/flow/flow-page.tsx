@@ -56,6 +56,9 @@ interface FlowPageProps {
   /** What bringing in the pull request's GitHub threads did on this page load, in words. */
   pullNote: string | null;
   onOpenInDiff: (target: DiffTarget) => void;
+  onOpenDiff: () => void;
+  /** Asks an agent for a review; absent where the reader may not. */
+  onRequestReview?: () => void;
   /** The review the post screen puts together, held by the page. */
   flowReview: FlowReview;
 }
@@ -77,7 +80,8 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff, flowReview,
+    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff,
+    onOpenDiff, onRequestReview, flowReview,
   } = props;
   const severities = info.severities;
   const readOnly = useReadOnly();
@@ -323,6 +327,9 @@ export function FlowPage(props: FlowPageProps) {
               onPr={onPr.length}
               carriedFrom={carriedFrom}
               unreviewed={unreviewed}
+              prUrl={githubDetails?.prUrl ?? null}
+              onRequestReview={onRequestReview}
+              onOpenDiff={onOpenDiff}
               sectionOrder={sectionOrder}
               groups={groups}
               filesByPath={filesByPath}

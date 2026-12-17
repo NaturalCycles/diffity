@@ -113,7 +113,8 @@ patterns (one per line, ignoring case) are left out, and drafts are unless they 
 too**. Both lists leave out the repositories the user skips and the pull requests they hide: the
 `⋯` menu at the end of a row has **Hide this pull request** and **Skip repository owner/name**, and
 Settings lists every repository seen in the two lists with a checkbox (unchecked is skipped) and the
-hidden pull requests with **Show again**. The note "N hidden by your filters" under a list links
+hidden pull requests with **Show again**. The note under a list, "N hidden by your filters" for
+what the user's own filters left out and "N drafts hidden" for drafts left out by default, links
 there. The `list_review_requests` tool answers the same filtered list, so an agent can be asked to
 review what is waiting.
 
@@ -186,7 +187,7 @@ tab.
 
 ### Live questions and the attendant
 
-A reader can ask the agent that wrote the review about a finding: **Ask Claude** on a comment or
+A reader can ask the agent that wrote the review about a finding: **Ask the agent** on a comment or
 reply sends it as an aside and queues it for that session. The agent waits without blocking its
 chat: the `live_token { session }` tool returns a plain `curl` + POSIX shell command, which the
 agent runs as a background command (Claude Code: Bash with `run_in_background`; it works the same
@@ -198,7 +199,7 @@ gets no answer within 10 minutes is handed out again; a `reply` or `review_start
 gives what the agent holds there another 10 minutes. While the agent holds a question its badge
 reads *agent working…* and the toolbar **Agent working**; otherwise the toolbar shows **Agent
 listening** while the session, or the user's queue, was polled in the last minute, and without
-either, Ask Claude is disabled.
+either, **Ask the agent** is disabled and the comment box says why.
 
 One agent can also attend the user's whole queue. `live_token {}`, without a session, returns the
 same command polling `GET /live/await?wait=25`; it hands out the user's oldest request across every

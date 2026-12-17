@@ -158,6 +158,7 @@ describe('web pages', () => {
 
   it('keeps a pasted GitHub token encrypted, and removes it on request', async () => {
     expect((await api('/settings', { cookie: aliceCookie })).body).toContain('No token set');
+    github.logins.ghp_pasted = 'alice';
     const save = await api('/settings/github-token', {
       method: 'POST',
       cookie: aliceCookie,
@@ -165,6 +166,15 @@ describe('web pages', () => {
       body: 'token=ghp_pasted',
     });
     expect(save.status).toBe(303);
+    expect(save.headers.get('location')).toBe('/settings?saved=github-access#github-access');
+    const notice = '<p class="notice" role="status" id="settings-notice">Saved.</p>';
+    expect((await api('/settings?saved=github-access', { cookie: aliceCookie })).body)
+      .toMatch(new RegExp(`<h2 id="github-access">GitHub access</h2>\\s*${notice}`));
+    const routineSaved = (await api('/settings?saved=call-agent', { cookie: aliceCookie })).body as string;
+    expect(routineSaved).toMatch(new RegExp(`<h2 id="call-agent">Call an agent</h2>\\s*${notice}`));
+    expect(routineSaved.match(/id="settings-notice"/g)).toHaveLength(1);
+    expect((await api('/settings?saved=elsewhere', { cookie: aliceCookie })).body).toMatch(new RegExp(`<h1>Settings</h1>\\s*${notice}`));
+    expect((await api('/settings', { cookie: aliceCookie })).body).not.toContain('settings-notice');
     expect(await server.users.gitHubToken(aliceId)).toBe('ghp_pasted');
     expect(JSON.stringify(await server.db.query('SELECT github_token FROM users'))).not.toContain('ghp_pasted');
     expect((await api('/settings', { cookie: aliceCookie })).body).toContain('Your own token is set');
@@ -174,6 +184,38 @@ describe('web pages', () => {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'clear=1',
     });
+    expect(await server.users.gitHubToken(aliceId)).toBeNull();
+  });
+
+  it('does not name the previous account for a token saved while GitHub could not be reached', async () => {
+    await server.users.setGitHubToken(aliceId, 'ghp_old', 'old-login');
+    const check = vi.spyOn(server.service.github, 'checkToken').mockResolvedValue('unreachable');
+    try {
+      const saved = await api('/settings/github-token', {
+        method: 'POST',
+        cookie: aliceCookie,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token: 'ghp_unchecked' }).toString(),
+      });
+      expect(saved.body).toContain('The token was saved, but GitHub could not be reached to check it.');
+      expect(saved.body).toContain('Your own token is set.');
+      expect(saved.body).not.toContain('old-login');
+    } finally {
+      check.mockRestore();
+      await server.users.setGitHubToken(aliceId, null);
+    }
+  });
+
+  it('does not store a token GitHub refuses, and says so on Settings, keeping where to return to', async () => {
+    const refused = await api('/settings/github-token', {
+      method: 'POST',
+      cookie: aliceCookie,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: 'ghp_wrong', next: '/s/abc/' }).toString(),
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toContain('<p class="error" role="status" id="settings-notice">GitHub refused this token, so it was not saved.');
+    expect(refused.body).toContain('<input type="hidden" name="next" value="/s/abc/">');
     expect(await server.users.gitHubToken(aliceId)).toBeNull();
   });
 
@@ -189,6 +231,7 @@ describe('web pages', () => {
       .toContain('<input type="hidden" name="next" value="/s/abc/diff?mode=flow">');
     expect((await api('/settings?next=%2F%2Fevil.io', { cookie: aliceCookie })).body).not.toContain('name="next"');
 
+    github.logins.ghp_pasted = 'alice';
     const save = (next: string) => api('/settings/github-token', {
       method: 'POST',
       cookie: aliceCookie,
@@ -198,7 +241,7 @@ describe('web pages', () => {
     try {
       expect((await save('/s/abc/diff?mode=flow&at=finding%3Ax')).headers.get('location')).toBe('/s/abc/diff?mode=flow&at=finding%3Ax');
       for (const next of ['https://evil.io/s/abc/', '//evil.io/s/abc/', '/\\evil.io/s/', 'not-a-path']) {
-        expect({ next, location: (await save(next)).headers.get('location') }).toEqual({ next, location: '/settings' });
+        expect({ next, location: (await save(next)).headers.get('location') }).toEqual({ next, location: '/settings?saved=github-access#github-access' });
       }
     } finally {
       await server.users.setGitHubToken(aliceId, null, null);
@@ -213,12 +256,15 @@ describe('web pages', () => {
       body,
     });
     expect((await api('/settings', { cookie: aliceCookie })).body).toContain('No key yet');
-    expect((await save('url=http%3A%2F%2Finsecure.example%2Ffire&key=sk-routine')).status).toBe(400);
+    const insecure = await save('url=http%3A%2F%2Finsecure.example%2Ffire&key=sk-routine');
+    expect(insecure.status).toBe(400);
+    expect(insecure.body).toContain('<h1>Settings</h1>');
+    expect(insecure.body).toContain('<p class="error" role="status" id="settings-notice">The fire URL must start with https://, so it was not saved.</p>');
     expect(await server.users.routine(aliceId)).toBeNull();
 
     const saved = await save('url=+https%3A%2F%2Fapi.example%2Ffire+&key=sk-routine');
     expect(saved.status).toBe(303);
-    expect(saved.headers.get('location')).toBe('/settings');
+    expect(saved.headers.get('location')).toBe('/settings?saved=call-agent#call-agent');
     expect(await server.users.routine(aliceId)).toEqual({ url: 'https://api.example/fire', key: 'sk-routine' });
     expect(JSON.stringify(await server.db.query('SELECT routine_key FROM users'))).not.toContain('sk-routine');
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
@@ -245,6 +291,10 @@ describe('web pages', () => {
     expect(settings).toContain(`<pre class="wrap" id="routine-prompt">${escapeHtml(routinePrompt(server.config.publicUrl))}</pre>`);
     expect(settings).toContain('&lt;token&gt;');
     expect(settings).toContain('<script src="/settings.js"></script>');
+    // A fixed size would overflow a phone's width; the page's style caps every text field at its container.
+    expect(settings).toContain('<input type="text" name="url" class="wide" value="">');
+    expect(settings).not.toMatch(/<input[^>]* size=/);
+    expect(settings).toMatch(/input\[type=email\], input\[type=password\], input\[type=text\] \{[^}]*max-width: 100%; box-sizing: border-box;/);
     const csp = res.headers.get('content-security-policy')!;
     expect(csp).toContain("script-src 'self'");
     expect(csp).not.toMatch(/script-src[^;]*unsafe/);
@@ -253,6 +303,7 @@ describe('web pages', () => {
     expect(script.headers.get('content-type')).toContain('javascript');
     expect(script.body).toContain('navigator.clipboard.writeText');
     expect(script.body).toContain("closest('button[data-copy]')");
+    expect(script.body).toContain("url.searchParams.delete('saved')");
   });
 
   it('signs out', async () => {
@@ -303,6 +354,29 @@ describe('pull requests awaiting review', () => {
       const empty = (await api('/', { cookie: aliceCookie })).body as string;
       expect(empty).toContain('Nothing is waiting for your review. <span class="muted">(3 hidden by your');
       expect(empty).toContain('<h2>Awaiting your review (0)</h2>');
+    } finally {
+      await server.users.setGitHubToken(aliceId, null);
+      await server.users.setSettings(aliceId, { skipTitles: [], includeDrafts: false });
+    }
+  });
+
+  it('names drafts left out by default apart from the filters the user set', async () => {
+    github.reviewRequests['alice-token-drafts'] = [
+      { owner: 'acme', repo: 'widgets', number: 1, title: 'Change line ten', author: 'octocat', updatedAt: '2026-10-03T09:15:00Z' },
+      { owner: 'acme', repo: 'widgets', number: 4, title: 'Work in progress', author: 'carol', updatedAt: '2026-10-02T09:00:00Z', draft: true },
+    ];
+    await server.users.setGitHubToken(aliceId, 'alice-token-drafts');
+    try {
+      const page = (await api('/', { cookie: aliceCookie })).body as string;
+      expect(page).toContain('<span class="muted">(1 draft hidden; <a href="/settings#review-requests">Settings</a> can list drafts too)</span>');
+      expect(page).not.toContain('hidden by your');
+
+      await server.users.setSettings(aliceId, { skipTitles: ['change'] });
+      const both = (await api('/', { cookie: aliceCookie })).body as string;
+      expect(both).toContain('(1 hidden by your <a href="/settings#review-requests">filters</a>, 1 draft hidden;');
+
+      await server.users.setSettings(aliceId, { skipTitles: [], includeDrafts: true });
+      expect((await api('/', { cookie: aliceCookie })).body).not.toContain('draft hidden');
     } finally {
       await server.users.setGitHubToken(aliceId, null);
       await server.users.setSettings(aliceId, { skipTitles: [], includeDrafts: false });
@@ -556,7 +630,7 @@ describe('pull requests awaiting review', () => {
 
     const saved = await form('/settings/review-requests', { skipTitles: 'Bump \r\n\r\n release\nBump', includeDrafts: '1' }, aliceCookie);
     expect(saved.status).toBe(303);
-    expect(saved.headers.get('location')).toBe('/settings');
+    expect(saved.headers.get('location')).toBe('/settings?saved=review-requests#review-requests');
     expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
     expect(settings).toContain('>Bump\nrelease</textarea>');
@@ -685,7 +759,7 @@ describe('pull requests awaiting review', () => {
 
       const shown = await form('/settings/unhide-pull', { repo: 'Acme/widgets', pr: '2' }, aliceCookie);
       expect(shown.status).toBe(303);
-      expect(shown.headers.get('location')).toBe('/settings#review-requests');
+      expect(shown.headers.get('location')).toBe('/settings?saved=review-requests#review-requests');
       expect((await server.users.settings(aliceId)).hiddenPulls).toEqual(['acme/widgets#<3>']);
       expect(await form('/settings/unhide-pull', { repo: 'acme/widgets', pr: '' }, aliceCookie)).toMatchObject({ status: 400 });
       expect(await form('/settings/unhide-pull', { repo: 'acme/widgets', pr: '2' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))

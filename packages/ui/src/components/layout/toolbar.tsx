@@ -215,7 +215,7 @@ export function Toolbar(props: ToolbarProps) {
         ) : agentListening && (
           <span
             className="flex items-center gap-1.5 px-2 py-1 text-xs text-accent"
-            title="An agent is waiting: Ask Claude on a comment reaches it."
+            title="An agent is waiting: Ask the agent on a comment reaches it."
           >
             <span className="w-1.5 h-1.5 rounded-full bg-added" />
             Agent listening

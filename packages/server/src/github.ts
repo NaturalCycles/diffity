@@ -309,6 +309,19 @@ export class GitHubApi {
   }
 
   /** The token's own account; asked once per token. */
+  /**
+   * Asks GitHub who the token belongs to, once and uncached: 'rejected' when GitHub refuses it as a
+   * credential, 'unreachable' when GitHub gave no answer about it.
+   */
+  async checkToken(token: string): Promise<{ login: string | null } | 'rejected' | 'unreachable'> {
+    try {
+      const user = await this.json<{ login?: string }>(token, '/user');
+      return { login: user.login ?? null };
+    } catch (err) {
+      return err instanceof GitHubApiError && err.status === 401 ? 'rejected' : 'unreachable';
+    }
+  }
+
   viewerLogin(token: string): Promise<string | null> {
     let login = this.logins.get(token);
     if (!login) {

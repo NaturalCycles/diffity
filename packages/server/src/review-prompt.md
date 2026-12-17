@@ -110,7 +110,7 @@ review goes out as the diffity GitHub App, naming the user it runs for, never as
 
 ### Step 7: Stay for questions
 
-The reader can ask you about a finding from the page ("Ask Claude"). After `review_done` and the
+The reader can ask you about a finding from the page ("Ask the agent"). After `review_done` and the
 hand-over, call `live_token { session }` and run the `command` it returns **as a background command**
 (in Claude Code: Bash with `run_in_background`), so you stay free while it waits. It is plain `curl`
 and shell, and exits only when a question arrives.

@@ -210,7 +210,7 @@ describe('the request queue', () => {
     expect((await live.userStatus(alice, now)).listening).toBe(false);
 
     await live.recordPoll({ userId: alice, sessionId: null }, now);
-    expect(await live.status(alice, otherSessionId, now)).toEqual({ listening: true, lastPollAt: new Date(now).toISOString(), working: 0, calledAt: null });
+    expect(await live.status(alice, otherSessionId, now)).toEqual({ listening: true, lastPollAt: new Date(now).toISOString(), working: 0, calledAt: null, callFailedAt: null });
     expect((await live.userStatus(alice, now)).listening).toBe(true);
     expect((await live.userStatus(alice, now + LISTENING_WINDOW_MS)).listening).toBe(false);
     expect((await live.userStatus(bob, now)).listening).toBe(false);
@@ -242,6 +242,19 @@ describe('the request queue', () => {
     expect((await live.status(alice, sessionId, later)).working).toBe(0);
     await reviews.finishReview(alice, quiet);
     expect(await live.status(alice, quiet, later + CLAIM_TTL_MS)).toMatchObject({ listening: false, working: 0 });
+  });
+
+  it('counts a review once while its claimed request and its started review are both open', async () => {
+    const quiet = await session(alice, '9'.repeat(40));
+    const now = Date.now();
+    await live.queueReview(alice, quiet);
+    expect((await live.claim(alice, null, now))?.sessionId).toBe(quiet);
+    await reviews.startReview(alice, quiet, 'looking');
+    expect((await live.status(alice, quiet, now)).working).toBe(1);
+    expect((await live.userStatus(alice, now)).working).toBe(1);
+    await reviews.finishReview(alice, quiet);
+    await live.answerReview(alice, quiet);
+    expect((await live.userStatus(alice, now)).working).toBe(0);
   });
 
   it('shows a question as worked on while an agent holds it, and pending again once the claim runs out', async () => {
@@ -622,7 +635,7 @@ describe('the attendant over HTTP', () => {
     try {
       const status = () => fetch(`${server.base}/api/live/status`, { headers: { cookie: aliceCookie } }).then(res => res.json());
       expect((await fetch(`${server.base}/api/live/status`)).status).toBe(401);
-      expect(await status()).toEqual({ listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false });
+      expect(await status()).toEqual({ listening: false, lastPollAt: null, working: 0, calledAt: null, callFailedAt: null, routine: false });
       const before = await (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text();
       expect(before).not.toContain('Agent listening');
       expect(before).toContain('>Create session</button>');

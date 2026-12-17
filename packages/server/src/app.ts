@@ -66,6 +66,24 @@ interface PendingConsent {
   expiresAt: number;
 }
 
+interface SettingsNotice {
+  kind: 'saved' | 'error';
+  text: string;
+  /** The section the notice is about, shown under its heading; without one, the notice is at the top. */
+  section?: SettingsSection;
+}
+
+const SETTINGS_SECTIONS = ['github-access', 'review-requests', 'call-agent'] as const;
+type SettingsSection = typeof SETTINGS_SECTIONS[number];
+
+/** A pull request list as the Sessions page shows it; `drafts` is counted apart from `hidden` where the list leaves drafts out. */
+interface PullsFound {
+  rows: ReviewRequestRow[];
+  hidden: number;
+  drafts?: number;
+  fetchedAt: number;
+}
+
 const CONSENT_TTL_MS = 10 * 60 * 1000;
 const IAP_SIGN_OUT = '/_gcp_iap/clear_login_cookie';
 
@@ -498,19 +516,41 @@ export function createApp(deps: AppDeps): express.Express {
       await notSignedIn(res, req.originalUrl);
       return;
     }
+    await sendSettings(res, user, {
+      next: sessionPageNext(req.query.next),
+      notice: typeof req.query.saved === 'string' ? { kind: 'saved', text: 'Saved.', section: savedSection(req.query.saved) } : null,
+    });
+  });
+
+  /**
+   * The Settings page, with a notice above it: that a save went through, or why one did not. `status` is
+   * the answer's HTTP status, for a save that was refused.
+   */
+  const sendSettings = async (
+    res: Response,
+    user: User,
+    { next = null, notice = null, status = 200 }: { next?: string | null; notice?: SettingsNotice | null; status?: number },
+  ): Promise<void> => {
     const [settings, routineSettings, pullRepos] = await Promise.all([
       users.settings(user.id),
       users.routineSettings(user.id),
       service.pullRepos(user.id),
     ]);
-    await sendPage(res, 200, 'Settings', `
+    const noticeIn = (section: SettingsSection | undefined): string =>
+      notice && notice.section === section
+        ? `<p class="${notice.kind === 'saved' ? 'notice' : 'error'}" role="status" id="settings-notice">${escapeHtml(notice.text)}</p>`
+        : '';
+    await sendPage(res, status, 'Settings', `
       <h1>Settings</h1>
+      ${noticeIn(undefined)}
       ${settings.gettingStartedDismissed
         ? '<form method="post" action="/getting-started/show"><button type="submit">Show the getting-started guide on the Sessions page</button></form>'
         : ''}
-      <h2>GitHub access</h2>
-      ${await gitHubSection(user, sessionPageNext(req.query.next))}
+      <h2 id="github-access">GitHub access</h2>
+      ${noticeIn('github-access')}
+      ${await gitHubSection(user, next)}
       <h2 id="review-requests">Pull request lists</h2>
+      ${noticeIn('review-requests')}
       <p>The Sessions page lists the open pull requests that ask for your review and your own open pull requests.
         Pull requests in a repository you skip, and the ones you hide, are left out of both lists. Drafts and titles
         containing any of the lines below, ignoring case, are left out of the pull requests awaiting your review only.</p>
@@ -529,6 +569,7 @@ export function createApp(deps: AppDeps): express.Express {
       <p>Then ask in any agent chat, for example “Review &lt;pull request URL&gt; with diffity”. The agent reviews it and
         gives you the session’s link.</p>
       <h2 id="call-agent">Call an agent</h2>
+      ${noticeIn('call-agent')}
       <p>Optional: an agent chat with the connector above is all diffity needs. With this Claude routine, the attendant,
         diffity calls an agent for you: when you ask for a review from the Sessions page, or ask a question while no agent
         is listening, it fires the routine with the session and a token that works on that session only.</p>
@@ -552,7 +593,7 @@ export function createApp(deps: AppDeps): express.Express {
         <pre class="wrap" id="routine-prompt">${escapeHtml(routinePrompt(publicUrl))}</pre>
       </details>
       <form method="post" action="/settings/routine">
-        <p><label>Fire URL <input type="text" name="url" size="60" value="${escapeHtml(routineSettings.url ?? '')}"></label></p>
+        <p><label>Fire URL <input type="text" name="url" class="wide" value="${escapeHtml(routineSettings.url ?? '')}"></label></p>
         <p><label>Key <input type="password" name="key" autocomplete="off"></label>
           <span class="muted">${routineSettings.keySet ? 'Key is set' : 'No key yet'}</span></p>
         <button type="submit">Save</button>
@@ -561,7 +602,7 @@ export function createApp(deps: AppDeps): express.Express {
         ? '<form method="post" action="/settings/routine"><input type="hidden" name="clear" value="1"><button type="submit">Remove</button></form>'
         : ''}
       <script src="/settings.js"></script><script src="/version.js"></script>`, user, { selfScripts: true, settings });
-  });
+  };
 
   app.get('/changelog', async (req, res) => {
     const user = await userFor(req);
@@ -587,8 +628,31 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const token = req.body?.clear === '1' ? null : (typeof req.body?.token === 'string' ? req.body.token.trim() : '') || null;
-    await users.setGitHubToken(user.id, token, token ? await service.github.viewerLogin(token) : null);
-    res.redirect(303, (token ? sessionPageNext(req.body?.next) : null) ?? '/settings');
+    const next = sessionPageNext(req.body?.next);
+    if (!token) {
+      await users.setGitHubToken(user.id, null);
+      res.redirect(303, settingsSaved('github-access'));
+      return;
+    }
+    const checked = await service.github.checkToken(token);
+    if (checked === 'rejected') {
+      await sendSettings(res, user, {
+        next,
+        status: 400,
+        notice: { kind: 'error', text: 'GitHub refused this token, so it was not saved. Check that it is copied whole and has not expired.' },
+      });
+      return;
+    }
+    await users.setGitHubToken(user.id, token, checked === 'unreachable' ? null : checked.login);
+    if (checked === 'unreachable') {
+      // The stored login was cleared with the unchecked token, so the page must not name the previous account.
+      await sendSettings(res, { ...user, githubLogin: null }, {
+        next,
+        notice: { kind: 'error', text: 'The token was saved, but GitHub could not be reached to check it.' },
+      });
+      return;
+    }
+    res.redirect(303, next ?? settingsSaved('github-access'));
   });
 
   app.post('/settings/review-requests', sameOrigin, forms, async (req, res) => {
@@ -606,7 +670,7 @@ export function createApp(deps: AppDeps): express.Express {
       includeDrafts: req.body?.includeDrafts === '1',
       skipRepos: [...current.skipRepos.filter(slug => !known.has(slug)), ...[...known].filter(slug => !listed.has(slug))],
     }));
-    res.redirect(303, '/settings');
+    res.redirect(303, settingsSaved('review-requests'));
   });
 
   app.post('/settings/unhide-pull', sameOrigin, forms, async (req, res) => {
@@ -621,7 +685,7 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     await users.unhidePull(user.id, pull);
-    res.redirect(303, '/settings#review-requests');
+    res.redirect(303, settingsSaved('review-requests'));
   });
 
   app.post('/settings/routine', sameOrigin, forms, async (req, res) => {
@@ -632,17 +696,17 @@ export function createApp(deps: AppDeps): express.Express {
     }
     if (req.body?.clear === '1') {
       await users.setRoutine(user.id, null, null);
-      res.redirect(303, '/settings');
+      res.redirect(303, settingsSaved('call-agent'));
       return;
     }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!url.startsWith('https://')) {
-      await sendPage(res, 400, 'Settings', '<p class="error">The fire URL must start with https://.</p><p><a href="/settings">Settings</a></p>', user);
+      await sendSettings(res, user, { status: 400, notice: { kind: 'error', text: 'The fire URL must start with https://, so it was not saved.' } });
       return;
     }
     const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
     await users.setRoutine(user.id, url, key || undefined);
-    res.redirect(303, '/settings');
+    res.redirect(303, settingsSaved('call-agent'));
   });
 
   for (const [path, dismissed] of [['/getting-started/dismiss', true], ['/getting-started/show', false]] as const) {
@@ -690,7 +754,7 @@ export function createApp(deps: AppDeps): express.Express {
       if (!(err instanceof GitHubConnectError)) {
         throw err;
       }
-      await sendPage(res, 400, 'GitHub', `<p class="error">${escapeHtml(err.message)}</p><p><a href="/settings">Settings</a></p>`, user);
+      await sendSettings(res, user, { status: 400, notice: { kind: 'error', text: err.message } });
       return;
     }
     res.redirect(302, sessionPageNext(next) ?? '/settings');
@@ -743,12 +807,12 @@ export function createApp(deps: AppDeps): express.Express {
     heading: string,
     connectFor: string,
     empty: string,
-    list: () => Promise<{ rows: ReviewRequestRow[]; hidden: number; fetchedAt: number } | null>,
+    list: () => Promise<PullsFound | null>,
     reachable: boolean,
     now: number,
     own = false,
   ): Promise<{ html: string; fetchedAt: number | null; failed?: true; rows: ReviewRequestRow[] | null }> => {
-    let found: { rows: ReviewRequestRow[]; hidden: number; fetchedAt: number } | null;
+    let found: PullsFound | null;
     try {
       found = await list();
     } catch (err) {
@@ -762,7 +826,7 @@ export function createApp(deps: AppDeps): express.Express {
     if (!found) {
       return { html: section(heading, `<p class="muted"><a href="/settings">Connect GitHub on Settings</a> to see ${connectFor}.</p>`), fetchedAt: null, rows: null };
     }
-    const hidden = found.hidden > 0 ? ` <span class="muted">(${found.hidden} hidden by your <a href="/settings#review-requests">filters</a>)</span>` : '';
+    const hidden = hiddenNote(found.hidden, found.drafts ?? 0);
     if (found.rows.length === 0) {
       return { html: section(heading, `<p>${empty}${hidden}</p>`, 0), fetchedAt: found.fetchedAt, rows: [] };
     }
@@ -802,7 +866,7 @@ export function createApp(deps: AppDeps): express.Express {
     const [requests, own, sessions, seen] = await Promise.all([
       pullsSection('Awaiting your review', 'pull requests waiting for your review', 'Nothing is waiting for your review.', async () => {
         const found = await service.reviewRequests(user.id, { now, fresh });
-        return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt };
+        return found && { rows: found.requests, hidden: found.hidden, drafts: found.drafts, fetchedAt: found.fetchedAt };
       }, reachable, now),
       pullsSection('Your open pull requests', 'your open pull requests', 'You have no open pull requests.', async () => {
         const found = await service.ownPulls(user.id, { now, fresh });
@@ -1129,6 +1193,29 @@ function pullMenu(slug: string, number: number): string {
  * A checkbox per repository in the user's pull request lists or skipped, checked where it is listed. An unchecked
  * box is not submitted, so each one also names its repository in `knownRepos`.
  */
+/**
+ * Where a save on Settings returns to: the saved section, where the page says it was saved. settings.js
+ * drops the flag from the address.
+ */
+function settingsSaved(section: SettingsSection): string {
+  return `/settings?saved=${section}#${section}`;
+}
+
+function savedSection(value: unknown): SettingsSection | undefined {
+  return SETTINGS_SECTIONS.find(section => section === value);
+}
+
+/** What a list left out, named by why: the filters the user set, or drafts not listed by default. Empty when nothing was. */
+function hiddenNote(filtered: number, drafts: number): string {
+  const parts = [
+    ...(filtered > 0 ? [`${filtered} hidden by your <a href="/settings#review-requests">filters</a>`] : []),
+    ...(drafts > 0
+      ? [`${drafts} draft${drafts === 1 ? '' : 's'} hidden; <a href="/settings#review-requests">Settings</a> can list drafts too`]
+      : []),
+  ];
+  return parts.length > 0 ? ` <span class="muted">(${parts.join(', ')})</span>` : '';
+}
+
 function repositoryChoices(pullRepos: string[], skipRepos: string[]): string {
   const repos = new Map(pullRepos.map(slug => [slug.toLowerCase(), slug]));
   for (const slug of skipRepos) {

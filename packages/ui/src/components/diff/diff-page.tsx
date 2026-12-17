@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { useLoaderData } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDiff } from '../../hooks/use-diff';
-import { useInfo, useRequestReview } from '../../hooks/use-info';
+import { useInfo, useRequestReview, useRetryRoutineCall } from '../../hooks/use-info';
 import { useTheme } from '../../hooks/use-theme';
 import { useWrapLines } from '../../hooks/use-wrap-lines';
 import { useKeyboard } from '../../hooks/use-keyboard';
@@ -55,7 +55,7 @@ import { countOwnAgentFindings } from '../../lib/findings';
 import { PLAIN_TITLE, pageTitle } from '../../lib/page-title';
 import { liveStatusOptions } from '../../queries/live';
 import { repoInfoOptions } from '../../queries/info';
-import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
+import { AgentCallFailedContext, AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 import { ReadOnlyContext } from '../../lib/read-only';
 import { SharedBanner } from '../layout/shared-banner';
 
@@ -108,8 +108,14 @@ export function DiffPage() {
   const liveStatus = useQuery(liveStatusOptions(sessionId)).data;
   const agentListening = !!liveStatus?.listening;
   const agentCalled = !agentListening && !!liveStatus?.calledAt;
+  const callFailed = !agentListening && !!liveStatus?.callFailedAt;
   const agentReachable = agentListening || !!liveStatus?.routine;
   const requestReview = useRequestReview();
+  const { mutate: retryCall } = useRetryRoutineCall(sessionId);
+  const callFailedContext = useMemo(
+    () => ({ failed: callFailed, retry: readOnly ? undefined : () => retryCall() }),
+    [callFailed, readOnly, retryCall],
+  );
 
   // A failed refresh keeps the threads loaded before it, and with them the title.
   const title = pageTitle(reviewsEnabled && serverThreads === undefined ? null : {
@@ -585,6 +591,7 @@ export function DiffPage() {
   return (
     <ReadOnlyContext.Provider value={readOnly}>
     <AgentListeningContext.Provider value={agentListening}><AgentCalledContext.Provider value={agentCalled}><AgentReachableContext.Provider value={agentReachable}>
+    <AgentCallFailedContext.Provider value={callFailedContext}>
       <div className="flex flex-col h-screen bg-bg text-text font-sans">
         <Toolbar
           viewMode={viewMode}
@@ -631,6 +638,7 @@ export function DiffPage() {
             agentListening={agentListening}
             agentCalled={agentCalled}
             agentReachable={agentReachable}
+            callFailed={callFailed}
             onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
           />
         )}
@@ -638,7 +646,7 @@ export function DiffPage() {
           {waitingFor && (
             <ReviewWaiting
               review={waitingFor} findings={countOwnAgentFindings(threads)} agentListening={agentListening} agentCalled={agentCalled}
-              agentReachable={agentReachable} onRequestReview={() => requestReview.mutate()}
+              agentReachable={agentReachable} callFailed={callFailed} onRequestReview={() => requestReview.mutate()}
               prUrl={githubDetails?.prUrl ?? null} onOpenDiff={() => review.setMode('diff')}
             />
           )}
@@ -648,6 +656,7 @@ export function DiffPage() {
               githubDetailsLoading={githubDetailsLoading}
               theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
               pullNote={pullNote} onOpenInDiff={review.openInDiff} flowReview={flowReview} leaving={head.updating}
+              onOpenDiff={() => review.setMode('diff')} onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
             />
           )}
         </> : <>
@@ -706,6 +715,7 @@ export function DiffPage() {
         </>}
         {showHelp && <ShortcutModal onClose={() => setShowHelp(false)} />}
       </div>
+    </AgentCallFailedContext.Provider>
     </AgentReachableContext.Provider></AgentCalledContext.Provider></AgentListeningContext.Provider>
     </ReadOnlyContext.Provider>
   );

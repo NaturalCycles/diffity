@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useContext } from 'react';
 import type { Comment } from './types';
 import { PencilIcon } from '../icons/pencil-icon';
 import { TrashIcon } from '../icons/trash-icon';
@@ -6,6 +6,8 @@ import { MarkdownContent } from '../layout/markdown-content';
 import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
 import { Spinner } from '../icons/spinner';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { AgentCallFailedContext } from '../../lib/agent-listening';
+import { RoutineCallFailed } from './routine-call-failed';
 
 type AskState = NonNullable<Comment['ask']>;
 
@@ -74,6 +76,7 @@ function AuthorAvatar(props: { name: string; avatarUrl?: string; type: 'user' | 
 export function CommentBubble(props: CommentBubbleProps) {
   const { comment, onEdit, onDelete } = props;
   const readOnly = useReadOnly();
+  const callFailed = useContext(AgentCallFailedContext);
   const [isEditing, setIsEditing] = useState(false);
   const [editBody, setEditBody] = useState(comment.body);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -203,6 +206,11 @@ export function CommentBubble(props: CommentBubbleProps) {
           </div>
         ) : (
           <MarkdownContent content={comment.body} />
+        )}
+        {comment.ask === 'pending' && callFailed.failed && (
+          <div className="mt-1.5">
+            <RoutineCallFailed onRetry={readOnly ? undefined : callFailed.retry} />
+          </div>
         )}
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { repoInfoOptions } from '../queries/info';
-import { requestReview } from '../lib/api';
+import { requestReview, retryRoutineCall } from '../lib/api';
+import { liveStatusOptions } from '../queries/live';
 import { goToSession } from '../lib/session-head';
 
 export function useInfo() {
@@ -18,6 +19,8 @@ export function useRequestReview() {
   return useMutation({
     mutationFn: requestReview,
     onSuccess: ({ sessionId, ...review }) => {
+      // The request called the user's routine, so whether that call went through is news.
+      void queryClient.invalidateQueries({ queryKey: ['live-status'] });
       const info = queryClient.getQueryData(repoInfoOptions().queryKey);
       // The review was asked for on the pull request's current head, which is another session.
       if (sessionId && info && sessionId !== info.sessionId) {
@@ -25,6 +28,17 @@ export function useRequestReview() {
         return;
       }
       queryClient.setQueryData(repoInfoOptions().queryKey, current => (current ? { ...current, review } : current));
+    },
+  });
+}
+
+/** Calls the user's routine again for the questions waiting on the session; the answer is the session's new live status. */
+export function useRetryRoutineCall(sessionId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: retryRoutineCall,
+    onSuccess: status => {
+      queryClient.setQueryData(liveStatusOptions(sessionId).queryKey, status);
     },
   });
 }

@@ -16,6 +16,8 @@ describe('the review status in words', () => {
   it.each([
     ['queued', run('queued', { queuedAt: fiveMinutesAgo }), quiet, { label: 'Queued for your agent', detail: 'since 5 minutes ago' }],
     ['queued without a time', run('queued'), quiet, { label: 'Queued for your agent', detail: '' }],
+    ['queued with the routine called', run('queued', { queuedAt: fiveMinutesAgo }), { ...quiet, agentCalled: true }, { label: 'Agent called, starting…', detail: 'since 5 minutes ago' }],
+    ['queued after a failed routine call', run('queued'), { ...quiet, callFailed: true }, { label: 'Diffity could not call your routine', detail: '' }],
     ['claimed', run('claimed', { queuedAt: fiveMinutesAgo }), quiet, { label: 'Your agent picked this up…', detail: 'queued 5 minutes ago' }],
     ['reviewing with nothing found', run('reviewing'), quiet, { label: 'Reviewing…', detail: 'no findings yet' }],
     ['reviewing with one finding', run('reviewing'), { ...quiet, findings: 1 }, { label: 'Reviewing…', detail: '1 finding so far' }],
@@ -27,6 +29,8 @@ describe('the review status in words', () => {
     ],
     ['stale', run('stale'), quiet, { label: 'No agent picked this up', detail: '' }],
     ['stale with the routine called', run('stale'), { ...quiet, agentCalled: true }, { label: 'Agent called, starting…', detail: '' }],
+    ['stale after a failed routine call', run('stale'), { ...quiet, callFailed: true }, { label: 'Diffity could not call your routine', detail: '' }],
+    ['reviewing after a failed routine call', run('reviewing'), { ...quiet, callFailed: true }, { label: 'Reviewing…', detail: 'no findings yet' }],
     ['done while the page was open', run('done'), { ...quiet, ready: true }, { label: 'Review ready', detail: '' }],
     ['done', run('done'), quiet, null],
     ['none', run('none'), quiet, null],

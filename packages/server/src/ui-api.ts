@@ -333,8 +333,17 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.get('/live/status', handle(async ({ user, session, access }, _req, res) => {
     if (access === 'guest') {
-      res.json({ listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false } satisfies LiveStatusResponse);
+      res.json({ listening: false, lastPollAt: null, working: 0, calledAt: null, callFailedAt: null, routine: false } satisfies LiveStatusResponse);
       return;
+    }
+    res.json({ ...(await live.status(user.id, session.id)), routine: await routine.callableFor(user.id, session) } satisfies LiveStatusResponse);
+  }));
+
+  // Calls the routine again for the questions still waiting on the session, after a call that failed.
+  router.post('/live/retry', handle(async ({ user, session }, _req, res) => {
+    const status = await live.status(user.id, session.id);
+    if (!status.listening && await live.hasWaitingQuestion(user.id, session.id)) {
+      await routine.fire(user.id, session, 'ask');
     }
     res.json({ ...(await live.status(user.id, session.id)), routine: await routine.callableFor(user.id, session) } satisfies LiveStatusResponse);
   }));

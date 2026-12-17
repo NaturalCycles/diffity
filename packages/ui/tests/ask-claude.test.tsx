@@ -3,7 +3,7 @@ import { render, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CommentForm } from '../src/components/comments/comment-form';
 import { ThreadCard } from '../src/components/comments/thread-card';
-import { AgentListeningContext, AgentReachableContext } from '../src/lib/agent-listening';
+import { AgentCallFailedContext, AgentListeningContext, AgentReachableContext } from '../src/lib/agent-listening';
 import { makeComment, makeThread } from './helpers/wire';
 
 afterEach(cleanup);
@@ -17,14 +17,15 @@ function form(listening: boolean, onAsk?: (body: string) => void, onSubmit = vi.
   return onSubmit;
 }
 
-describe('Ask Claude on the comment box', () => {
+describe('Ask the agent on the comment box', () => {
   it('hands the text to the agent while one is listening', async () => {
     const user = userEvent.setup({ delay: null });
     const onAsk = vi.fn();
     const onSubmit = form(true, onAsk);
 
-    const ask = screen.getByRole('button', { name: 'Ask Claude' });
+    const ask = screen.getByRole('button', { name: 'Ask the agent' });
     expect(ask).toHaveProperty('disabled', true);
+    expect(screen.queryByTestId('ask-note')).toBeNull();
     await user.type(screen.getByPlaceholderText('Leave a comment'), 'why this?');
     expect(ask).toHaveProperty('disabled', false);
     await user.click(ask);
@@ -38,9 +39,9 @@ describe('Ask Claude on the comment box', () => {
     form(false, vi.fn());
 
     await user.type(screen.getByPlaceholderText('Leave a comment'), 'why this?');
-    const ask = screen.getByRole('button', { name: 'Ask Claude' });
+    const ask = screen.getByRole('button', { name: 'Ask the agent' });
     expect(ask).toHaveProperty('disabled', true);
-    expect(ask.parentElement?.getAttribute('title')).toBe('No agent is listening on this review');
+    expect(screen.getByTestId('ask-note').textContent).toBe('No agent is listening on this review, and no routine is set up to call one.');
   });
 
   it('asks with nobody listening when diffity has a routine to call', async () => {
@@ -53,15 +54,15 @@ describe('Ask Claude on the comment box', () => {
     );
 
     await user.type(screen.getByPlaceholderText('Leave a comment'), 'why this?');
-    const ask = screen.getByRole('button', { name: 'Ask Claude' });
-    expect(ask.parentElement?.getAttribute('title')).toBe('Ask; diffity calls your routine to answer');
+    const ask = screen.getByRole('button', { name: 'Ask the agent' });
+    expect(screen.getByTestId('ask-note').textContent).toBe('Diffity calls your routine to answer.');
     await user.click(ask);
     expect(onAsk).toHaveBeenCalledWith('why this?');
   });
 
   it('is not offered where nothing can be asked', () => {
     form(true);
-    expect(screen.queryByRole('button', { name: 'Ask Claude' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask the agent' })).toBeNull();
   });
 
   it('asks from a reply', async () => {
@@ -82,9 +83,48 @@ describe('Ask Claude on the comment box', () => {
 
     await user.click(screen.getByText('Reply'));
     await user.type(screen.getByPlaceholderText('Reply...'), 'really?');
-    await user.click(screen.getByRole('button', { name: 'Ask Claude' }));
+    await user.click(screen.getByRole('button', { name: 'Ask the agent' }));
 
     expect(onAskReply).toHaveBeenCalledWith('really?');
+  });
+});
+
+describe('a failed call to the routine', () => {
+  it('shows on a question still waiting, with a way to call the routine again, and not on an answered one', async () => {
+    const user = userEvent.setup({ delay: null });
+    const retry = vi.fn();
+    const card = (ask: 'pending' | 'answered') => render(
+      <AgentCallFailedContext.Provider value={{ failed: true, retry }}>
+        <ThreadCard
+          thread={makeThread({ comments: [makeComment({ id: 'q', body: 'why?', kind: 'aside', ask, author: { name: 'You', type: 'user' } })] })}
+          onEditComment={() => {}}
+          onDeleteComment={() => {}}
+          onDeleteThread={() => {}}
+        />
+      </AgentCallFailedContext.Provider>,
+    );
+
+    card('pending');
+    expect(screen.getByRole('alert').textContent).toContain('Diffity could not call your routine. Check the fire URL and key on Settings.');
+    await user.click(screen.getByRole('button', { name: 'Call the routine again' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    card('answered');
+    expect(screen.queryByTestId('routine-call-failed')).toBeNull();
+  });
+
+  it('shows in the comment box in place of the note on how the question is answered', () => {
+    render(
+      <AgentReachableContext.Provider value={true}>
+        <AgentCallFailedContext.Provider value={{ failed: true }}>
+          <CommentForm onSubmit={vi.fn()} onCancel={() => {}} onAsk={vi.fn()} />
+        </AgentCallFailedContext.Provider>
+      </AgentReachableContext.Provider>,
+    );
+    expect(screen.getByTestId('routine-call-failed').textContent).toContain('Diffity could not call your routine.');
+    expect(screen.queryByTestId('ask-note')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Call the routine again' })).toBeNull();
   });
 });
 

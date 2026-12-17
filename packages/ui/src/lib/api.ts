@@ -188,6 +188,11 @@ export function fetchLiveStatus(): Promise<LiveStatusResponse> {
   return apiFetch('/api/live/status');
 }
 
+/** Calls the user's routine again for the questions waiting on this session. */
+export function retryRoutineCall(): Promise<LiveStatusResponse> {
+  return apiFetch('/api/live/retry', { method: 'POST' });
+}
+
 export function requestReview(): Promise<ReviewRequestResponse> {
   return apiFetch('/api/review-request', { method: 'POST' });
 }

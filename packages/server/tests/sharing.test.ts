@@ -234,7 +234,7 @@ describe('a session shared by its link', () => {
     expect(reviewsAsked.mock.calls.map(call => call[0])).toEqual(['bob-token']);
     reviewsAsked.mockRestore();
     expect((await api(`${base}/live/status`, { cookie: bobCookie })).body).toEqual({
-      listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false,
+      listening: false, lastPollAt: null, working: 0, calledAt: null, callFailedAt: null, routine: false,
     });
     // The preferences are the signed-in user's own.
     expect((await api(`${base}/preferences`, { method: 'PATCH', cookie: bobCookie, json: { theme: 'dark' } })).status).toBe(200);

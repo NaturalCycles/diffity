@@ -65,6 +65,8 @@ let threads: CommentThread[];
 let tours: Tour[];
 let pullRequest: boolean;
 let routine: boolean;
+let callFailedAt: string | null;
+let retries = 0;
 let queryClient: QueryClient;
 
 function run(state: ReviewState): ReviewRun {
@@ -77,7 +79,10 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (pathname === '/api/review-request' && init?.method === 'POST') {
     review = run('queued');
   }
-  const live: LiveStatusResponse = { listening: false, lastPollAt: null, working: 0, calledAt: null, routine };
+  if (pathname === '/api/live/retry' && init?.method === 'POST') {
+    retries++;
+  }
+  const live: LiveStatusResponse = { listening: false, lastPollAt: null, working: 0, calledAt: null, callFailedAt, routine };
   const info: RepoInfoResponse = {
     name: 'acme/widgets',
     branch: 'feature',
@@ -96,6 +101,7 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     '/api/github/details': details,
     '/api/live/status': live,
     '/api/review-request': { sessionId: 's1', ...review },
+    '/api/live/retry': { ...live, callFailedAt: null },
     '/api/github/pull-comments': { pulled: 0, resolved: 0, skipped: 0, resolutionUnavailable: false, unmapped: 0 },
   };
   if (!(pathname in answers)) {
@@ -135,6 +141,7 @@ beforeEach(() => {
   tours = [];
   pullRequest = true;
   routine = false;
+  callFailedAt = null;
 });
 
 afterEach(() => {
@@ -252,6 +259,36 @@ describe('the review page while the agent reviews', () => {
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Queued for your agent'));
     expect(screen.getByTestId('review-build-up')).toBeTruthy();
+  });
+
+  it('says the routine could not be called, what to check, and offers to ask again', async () => {
+    routine = true;
+    callFailedAt = new Date().toISOString();
+    mountPage('/diff?mode=flow');
+
+    const waiting = await screen.findByTestId('review-waiting', undefined, { timeout: 4000 });
+    await waitFor(() => expect(within(waiting).getByRole('alert').textContent).toContain('Diffity could not call your routine'));
+    expect(waiting.textContent).toContain('Check the fire URL and key');
+    expect(screen.queryByTestId('review-build-up')).toBeNull();
+    expect(within(waiting).getByRole('button', { name: 'Ask again' })).toBeTruthy();
+  });
+
+  it('shows a failed call for a question on a reviewed session, and calls the routine again from it', async () => {
+    review = { ...run('done'), startedAt: new Date().toISOString(), doneAt: new Date().toISOString() };
+    routine = true;
+    callFailedAt = new Date().toISOString();
+    threads = [makeThread({
+      id: 'q', sessionId: 's1', filePath: 'src/greeter.ts', startLine: 2, endLine: 2,
+      comments: [makeComment({ id: 'cq', body: 'Why this?', kind: 'aside', ask: 'pending', author: { name: 'Me', type: 'user' } })],
+    })];
+    const before = retries;
+    mountPage('/diff?mode=diff');
+
+    const note = await screen.findByTestId('routine-call-failed', undefined, { timeout: 4000 });
+    expect(note.textContent).toContain('Diffity could not call your routine');
+    fireEvent.click(within(note).getByRole('button', { name: 'Call the routine again' }));
+    await waitFor(() => expect(retries).toBe(before + 1));
+    await waitFor(() => expect(screen.queryByTestId('routine-call-failed')).toBeNull());
   });
 
   it('goes on to the brief by itself when the review finishes, with what it wrote', async () => {

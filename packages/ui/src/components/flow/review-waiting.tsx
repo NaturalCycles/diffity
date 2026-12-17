@@ -1,7 +1,7 @@
 import type { ReviewRun } from '../../lib/api';
 import { canAskForReview, reviewStatus } from '../../lib/review-status';
 import { Spinner } from '../icons/spinner';
-import { StaleReviewHint } from '../layout/review-banner';
+import { RoutineFailedHint, StaleReviewHint } from '../layout/review-banner';
 import { FlowButton } from './flow-button';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
@@ -11,6 +11,8 @@ interface ReviewWaitingProps {
   agentListening: boolean;
   agentCalled: boolean;
   agentReachable: boolean;
+  /** Diffity's last call to the user's routine for this session failed, and no agent is listening. */
+  callFailed?: boolean;
   onRequestReview: () => void;
   /** The pull request on GitHub; null for a session without one. */
   prUrl: string | null;
@@ -24,25 +26,26 @@ const MAX_FINDING_BARS = 12;
  * the review is done; only their number shapes the build-up.
  */
 export function ReviewWaiting(props: ReviewWaitingProps) {
-  const { review, findings, agentListening, agentCalled, agentReachable, onRequestReview, prUrl, onOpenDiff } = props;
+  const { review, findings, agentListening, agentCalled, agentReachable, callFailed = false, onRequestReview, prUrl, onOpenDiff } = props;
   const readOnly = useReadOnly();
-  const stale = review.state === 'stale';
-  const status = reviewStatus(review, { findings, agentCalled, ready: review.state === 'done' });
+  const failed = callFailed && (review.state === 'queued' || review.state === 'stale');
+  const stopped = failed || review.state === 'stale';
+  const status = reviewStatus(review, { findings, agentCalled, ready: review.state === 'done', callFailed });
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" data-testid="review-waiting">
       <div className="flex flex-col gap-10 w-full max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div role="status" className="flex flex-col items-center gap-1.5">
+          <div role={failed ? 'alert' : 'status'} className="flex flex-col items-center gap-1.5">
             <span className="flex items-center gap-2 text-base font-semibold text-text">
-              {!stale && <Spinner className="w-4 h-4 text-accent shrink-0" />}
+              {!stopped && <Spinner className="w-4 h-4 text-accent shrink-0" />}
               {status?.label}
             </span>
             {status?.detail && <span className="text-sm text-text-secondary break-words">{status.detail}</span>}
           </div>
-          {stale && (
+          {stopped && (
             <>
-              <p className="max-w-[60ch] text-sm text-text-secondary"><StaleReviewHint /></p>
+              <p className="max-w-[60ch] text-sm text-text-secondary">{failed ? <RoutineFailedHint /> : <StaleReviewHint />}</p>
               {canAskForReview(agentListening, agentReachable) && (
                 <FlowButton variant="primary" onClick={onRequestReview} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
                   Ask again
@@ -52,7 +55,7 @@ export function ReviewWaiting(props: ReviewWaitingProps) {
           )}
         </div>
 
-        {!stale && <BuildUp findings={findings} />}
+        {!stopped && <BuildUp findings={findings} />}
 
         <div className="flex flex-wrap items-center justify-center gap-3">
           {prUrl && (

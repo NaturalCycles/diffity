@@ -399,12 +399,14 @@ describe('review requests', () => {
     const searches = github.searches.length;
 
     const found = await service.reviewRequests(bob, { now });
-    expect(found?.hidden).toBe(1);
+    expect([found?.hidden, found?.drafts]).toEqual([0, 1]);
     expect(found?.requests.map(r => [r.number, r.session?.id ?? null])).toEqual([[1, newest.id], [2, null]]);
     expect(found?.requests[0].session).toEqual({ id: newest.id, headSha: newest.headSha, createdAt: newest.createdAt, review: 'none' });
 
     await users.setSettings(bob, { skipTitles: ['bump'], includeDrafts: true });
-    expect((await service.reviewRequests(bob, { now: now + 30_000 }))?.requests.map(r => r.number)).toEqual([1, 3]);
+    const filtered = await service.reviewRequests(bob, { now: now + 30_000 });
+    expect(filtered?.requests.map(r => r.number)).toEqual([1, 3]);
+    expect([filtered?.hidden, filtered?.drafts]).toEqual([1, 0]);
     expect(github.searches.length).toBe(searches + 1);
     await service.reviewRequests(bob, { now: now + 61_000 });
     expect(github.searches.length).toBe(searches + 2);

@@ -166,8 +166,13 @@ export class Users {
   }
 
   /** A null URL clears the routine; an undefined key keeps the stored one. */
+  /**
+   * A failed call stays on record when the routine is changed, so that the page still offers to call again;
+   * it is forgotten only with the routine itself, when there is nothing left to call.
+   */
   async setRoutine(userId: string, url: string | null, key: string | null | undefined): Promise<void> {
     if (url === null) {
+      await this.db.query('UPDATE sessions SET routine_failed_at = NULL WHERE user_id = $1 AND routine_failed_at IS NOT NULL', [userId]);
       await this.db.query('UPDATE users SET routine_url = NULL, routine_key = NULL WHERE id = $1', [userId]);
       return;
     }

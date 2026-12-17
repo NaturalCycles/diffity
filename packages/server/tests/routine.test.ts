@@ -154,8 +154,10 @@ describe('calling the routine', () => {
     expect(await firedAt(session.id)).toBeNull();
   });
 
-  it('answers the request as usual when the routine fails, and lets the next one try again', async () => {
+  it('answers the request as usual when the routine fails, tells the page, and lets the next one try again', async () => {
     const session = await shasSession(aliceId, fixture.base, fixture.mainTip);
+    const status = async () =>
+      (await fetch(`${server.base}/s/${session.id}/api/live/status`, { headers: { cookie: aliceCookie } })).json() as Promise<LiveStatusResponse>;
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       answer = 500;
@@ -163,14 +165,69 @@ describe('calling the routine', () => {
       expect(fired).toHaveLength(1);
       expect(await firedAt(session.id)).toBeNull();
       expect(errors).toHaveBeenCalledWith(`routine fire failed for session ${session.id}: 500`);
+      const failed = await status();
+      expect(failed.calledAt).toBeNull();
+      expect(Date.now() - Date.parse(failed.callFailedAt!)).toBeLessThan(5000);
 
       answer = 200;
       expect((await ask(session.id)).status).toBe(200);
       expect(fired).toHaveLength(2);
       expect(await firedAt(session.id)).not.toBeNull();
+      expect((await status()).callFailedAt).toBeNull();
     } finally {
       errors.mockRestore();
     }
+  });
+
+  it('calls the routine again for a waiting question when asked to retry, and only then', async () => {
+    const session = await shasSession(aliceId, fixture.head1, fixture.head2);
+    const retry = async () => (await fetch(`${server.base}/s/${session.id}/api/live/retry`, { method: 'POST', headers: sameSite(aliceCookie) }))
+      .json() as Promise<LiveStatusResponse>;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await retry()).callFailedAt).toBeNull();
+      expect(fired).toHaveLength(0);
+
+      answer = 500;
+      expect((await ask(session.id)).status).toBe(200);
+      expect((await retry()).callFailedAt).not.toBeNull();
+      expect(fired).toHaveLength(2);
+
+      answer = 200;
+      const retried = await retry();
+      expect(fired).toHaveLength(3);
+      expect(fields(fired[2].text)).toMatchObject({ session: session.id, kind: 'ask' });
+      expect(retried.callFailedAt).toBeNull();
+      expect(retried.calledAt).not.toBeNull();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('keeps a failed call on record when the routine is changed, and forgets it when the routine is removed', async () => {
+    const session = await shasSession(aliceId, fixture.head2, fixture.head1);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      answer = 500;
+      expect((await ask(session.id)).status).toBe(200);
+    } finally {
+      errors.mockRestore();
+    }
+    const failedAt = async () =>
+      (await server.db.one<{ routine_failed_at: number | null }>('SELECT routine_failed_at FROM sessions WHERE id = $1', [session.id]))!.routine_failed_at;
+    expect(await failedAt()).not.toBeNull();
+    const saved = await fetch(`${server.base}/settings/routine`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { ...sameSite(aliceCookie), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ url: 'https://api.example/fire', key: '' }).toString(),
+    });
+    expect(saved.status).toBe(303);
+    expect(await failedAt()).not.toBeNull();
+    expect(await server.users.routine(aliceId)).toEqual({ url: 'https://api.example/fire', key: 'sk-routine' });
+    await server.users.setRoutine(aliceId, null, null);
+    expect(await failedAt()).toBeNull();
+    await server.users.setRoutine(aliceId, 'https://api.example/fire', 'sk-routine');
   });
 
   it('fires nothing for a patch session, whose head the run could not fetch, and the page does not offer it', async () => {
