@@ -99,6 +99,7 @@ const STYLE = `
     td.row-status, td.row-actions { width: auto; margin-top: 6px; }
     .actions { justify-content: flex-start; flex-wrap: wrap; }
     .actions details.menu { margin-left: auto; }
+    .row-meta a { white-space: normal; overflow-wrap: anywhere; }
     .getting-started { padding: 14px 14px 4px; }
   }
   @keyframes spin { to { transform: rotate(360deg); } }
