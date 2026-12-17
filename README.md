@@ -95,9 +95,17 @@ shows its change in place. Without groups the brief groups files by their top tw
 tests, then docs. On a pull request session with GitHub
 connected, the page brings in the pull request's GitHub threads once per page load.
 
+Until the user closes it with `×`, the **Sessions** page opens with a getting-started guide: connect
+GitHub, connect an agent and ask it in any chat to review a pull request with diffity (all that is
+needed), optionally set up the attendant routine on Settings, and read a review in the flow. Each
+step is marked done when diffity can tell; Settings has a button that shows the guide again.
+
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
-GitHub's search with the user's own access (cached for a minute). Each row links the user's newest
-session on that pull request, or has a button that creates one; the first session on a repository
+GitHub's search with the user's own access (cached for a minute). Each row shows the title, the
+pull request, its author and when it was updated, and on the right the state of the user's session
+on it (**Reviewing**, **Reviewed**, **Not picked up**, or **New commits** when the pull request moved
+past it), then **Open**; without a session, one button creates it (**Review** when an agent can be
+reached, which also asks for the review, else **Create session**); the first session on a repository
 clones it, which can take half a minute. Below it the page lists the user's own open pull
 requests. On **Settings** the user filters the review list: titles containing any of a list of
 patterns (one per line, ignoring case) are left out, and drafts are unless they tick **List drafts
@@ -170,11 +178,11 @@ One agent can also attend the user's whole queue. `live_token {}`, without a ses
 same command polling `GET /live/await?wait=25`; it hands out the user's oldest request across every
 session: questions from any review page, and sessions handed over for review. While an agent polls
 the queue, the **Sessions** page says **Agent listening** and each waiting pull request's button
-becomes **Create and review**: it creates the session, queues it for the agent, and opens the page,
+becomes **Review**: it creates the session, queues it for the agent, and opens the page,
 whose banner follows the review from *Queued for your agent* and *Your agent picked this up…*
 through *Reviewing… n findings so far* to **Review ready · Open the review**, which takes in the
 findings and the reading order and opens the flow on its brief. An existing session goes to the agent from its banner's **Ask your agent to
-review**, or from the **review** button beside it on the Sessions page; an agent hands a session
+review**, or from the **Review again** button beside it on the Sessions page; an agent hands a session
 over with `create_session { …, review: true }`. While the agent works on requests, the Sessions
 page says **Agent working on n requests**. One review waits per session;
 `review_done` settles it, a review an agent has started is not handed to another, and one nobody

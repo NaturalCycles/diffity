@@ -247,8 +247,10 @@ describe('pull requests awaiting review', () => {
     try {
       const page = (await api('/', { cookie: aliceCookie })).body as string;
       expect(page).toContain('<a href="https://github.com/acme/widgets/pull/1">acme/widgets#1</a>');
-      expect(page).toContain(`<a href="/s/${prSession.id}/" target="_blank" rel="noopener">open · ${fixture.head1.slice(0, 7)}</a>`);
-      expect(page).toContain('2026-10-03 09:15');
+      expect(page).toContain(`<a class="btn btn-primary" href="/s/${prSession.id}/" target="_blank" rel="noopener" title="Opens the session at ${fixture.head1.slice(0, 7)}">Open</a>`);
+      expect(page).toContain('<div class="row-title">Change line ten</div>');
+      expect(page).toMatch(/octocat <span class="sep" aria-hidden="true">·<\/span> <span class="nowrap">updated <time datetime="2026-10-03T09:15:00.000Z" title="2026-10-03 09:15 UTC" data-relative>\d+ (d|mo|y) ago<\/time><\/span>/);
+      expect(page).not.toContain('class="badge badge-');
       expect(page).toMatch(/action="\/sessions" target="_blank">\s*<input type="hidden" name="repo" value="acme\/widgets">\s*<input type="hidden" name="pr" value="2">/);
       expect(page).not.toContain('Release 1.2');
       expect(page).toContain('(1 hidden by your');
@@ -275,7 +277,8 @@ describe('pull requests awaiting review', () => {
     pulls[2].headSha = fixture.head2;
     try {
       const page = (await api('/', { cookie: doraCookie })).body as string;
-      expect(page).toContain(`<a href="/s/${behind.id}/" target="_blank" rel="noopener" title="Reviewed at ${pr2Head.slice(0, 7)}; opens on the current head, ${fixture.head2.slice(0, 7)}">open · ${fixture.head2.slice(0, 7)}</a>`);
+      expect(page).toContain(`<a class="btn btn-primary" href="/s/${behind.id}/" target="_blank" rel="noopener" title="Reviewed at ${pr2Head.slice(0, 7)}; opens on the current head, ${fixture.head2.slice(0, 7)}">Open</a>`);
+      expect(page).toContain('>New commits</span>');
       expect((await server.service.reviews.listSessions(dora)).map(listed => listed.id)).toEqual([behind.id]);
     } finally {
       pulls[2].headSha = pr2Head;
@@ -293,17 +296,17 @@ describe('pull requests awaiting review', () => {
     const sessionStatus = async () => (await api(`/s/${session.id}/api/live/status`, { cookie: aliceCookie })).body;
     try {
       const without = (await api('/', { cookie: aliceCookie })).body as string;
-      expect(without).not.toContain('Create and review');
-      expect(without).not.toContain('<button type="submit">review</button>');
-      expect(without).toContain('<button type="submit">Create session</button>');
+      expect(without).not.toContain('name="review"');
+      expect(without).not.toContain('/review-request"');
+      expect(without).toContain('title="Creates a review session; your agent reviews it when you ask it to">Create session</button>');
       expect(await userStatus()).toMatchObject({ listening: false, routine: false });
       expect(await sessionStatus()).toMatchObject({ listening: false, routine: false });
 
       await server.users.setRoutine(aliceId, 'https://api.example/fire', 'sk-routine');
       const reachable = (await api('/', { cookie: aliceCookie })).body as string;
       expect(reachable).not.toContain('Agent listening');
-      expect(reachable).toMatch(/name="pr" value="2">\s*<input type="hidden" name="review" value="1"><button type="submit">Create and review<\/button>/);
-      expect(reachable).toContain(`action="/sessions/${prSession.id}/review-request"><button type="submit">review</button>`);
+      expect(reachable).toMatch(/name="pr" value="2">\s*<input type="hidden" name="review" value="1"><button type="submit" class="btn btn-primary" title="Creates a review session and asks your agent to review it">Review<\/button>/);
+      expect(reachable).toContain(`action="/sessions/${prSession.id}/review-request"><button type="submit" class="btn btn-quiet" title="Asks your agent to review this session again">Review</button>`);
       expect(await userStatus()).toMatchObject({ listening: false, routine: true });
       expect(await sessionStatus()).toMatchObject({ listening: false, routine: true });
       expect((await api('/api/live/status', { cookie: bobCookie })).body.routine).toBe(false);
@@ -333,12 +336,12 @@ describe('pull requests awaiting review', () => {
       expect(review).not.toContain('Work in progress');
       expect(own).toContain('acme/widgets#1');
       expect(own).toContain('<th>Status</th>');
-      expect(own).not.toContain('<th>Author</th>');
+      expect(review).not.toContain('<th>Status</th>');
       expect(own).not.toContain('alice');
-      expect(own).toContain('<span class="badge">Draft</span> <span class="muted">No reviewer requested</span>');
-      expect(review).toContain('<th>Author</th>');
-      expect(review).toContain('<td>carol</td>');
-      expect(own).toContain(`<a href="/s/${prSession.id}/" target="_blank" rel="noopener">open · ${fixture.head1.slice(0, 7)}</a>`);
+      expect(own).toContain('<div class="row-title">Work in progress<span class="badge">Draft</span></div>');
+      expect(own).toContain('<td class="row-status"><span class="muted">No reviewer requested</span></td>');
+      expect(review).toContain('acme/widgets#2</a> <span class="sep" aria-hidden="true">·</span> carol');
+      expect(own).toContain(`<a class="btn btn-primary" href="/s/${prSession.id}/" target="_blank" rel="noopener" title="Opens the session at ${fixture.head1.slice(0, 7)}">Open</a>`);
       expect(own).not.toContain('acme/widgets#2');
       expect(github.searches).toContain('is:pr is:open archived:false author:@me sort:updated-desc');
 
@@ -393,10 +396,10 @@ describe('pull requests awaiting review', () => {
       const own = page.slice(page.indexOf('Your open pull requests'), page.indexOf('Your review sessions'));
       const status = (number: number) => {
         const row = own.slice(own.indexOf(`acme/widgets#${number}<`));
-        const cell = row.slice(0, row.indexOf('</tr>')).split('<td>')[2];
+        const cell = row.slice(0, row.indexOf('</tr>')).split('<td class="row-status">')[1];
         return cell.slice(0, cell.indexOf('</td>'));
       };
-      expect(status(11)).toBe('<span class="badge">Draft</span> Waiting on: you · 2 open threads');
+      expect(status(11)).toBe('Waiting on: you · 2 open threads');
       expect(status(12)).toBe('Waiting on: you · 1 open thread');
       expect(status(13)).toBe('Waiting on: you · 100+ open threads');
       expect(status(14)).toBe('<span title="3 reviews requested: kirill, &lt;juraj&gt;, platform">Waiting on: kirill, &lt;juraj&gt;, …</span>');
@@ -407,11 +410,11 @@ describe('pull requests awaiting review', () => {
       expect(status(19)).toBe('<span class="muted" title="Only the first page of review threads was read">Open threads unknown ·</span> Approved');
       const elsewhere = own.slice(own.indexOf('other/elsewhere#20<'));
       expect(elsewhere.slice(0, elsewhere.indexOf('</tr>'))).toContain(
-        '<span class="badge">Draft</span> <span class="muted" title="GitHub did not let diffity read its reviews; is the diffity App installed on this repository?">Status unknown</span>',
+        '<td class="row-status"><span class="muted" title="GitHub did not let diffity read its reviews; is the diffity App installed on this repository?">Status unknown</span></td>',
       );
       expect(page).not.toContain('GitHub could not be asked');
       expect(own).not.toContain('<juraj>');
-      expect(own).toContain('<td>Threads</td>');
+      expect(own).toContain('<div class="row-title">Threads<span class="badge">Draft</span></div>');
     } finally {
       await server.users.setGitHubToken(aliceId, null);
     }
@@ -474,9 +477,9 @@ describe('pull requests awaiting review', () => {
     try {
       const res = await api('/', { cookie: aliceCookie });
       const page = res.body as string;
-      expect(page).toContain(`<a href="/s/${session.id}/" target="_blank" rel="noopener">`);
-      expect(page).not.toMatch(/<a href="\/s\/[^"]+\/">/);
-      expect(page).toContain('<form class="inline" method="post" action="/sessions" target="_blank">');
+      expect(page).toContain(`<a class="row-title" href="/s/${session.id}/" target="_blank" rel="noopener">`);
+      expect(page).not.toMatch(/<a [^>]*href="\/s\/[^"]+\/">/);
+      expect(page).toContain('<form method="post" action="/sessions" target="_blank">');
       expect(page.match(/<details open data-section="[^"]+"><summary><h2>/g)).toHaveLength(3);
       expect(page).toContain('<details open data-section="Awaiting your review"><summary><h2>Awaiting your review (1)</h2>');
       expect(page).toContain('<script src="/sections.js"></script>');
@@ -506,19 +509,19 @@ describe('pull requests awaiting review', () => {
   it('saves the filters from the settings form, and only from this site', async () => {
     expect(await form('/settings/review-requests', { skipTitles: 'Bump ', includeDrafts: '1' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))
       .toMatchObject({ status: 403 });
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
 
     const saved = await form('/settings/review-requests', { skipTitles: 'Bump \r\n\r\n release\nBump', includeDrafts: '1' }, aliceCookie);
     expect(saved.status).toBe(303);
     expect(saved.headers.get('location')).toBe('/settings');
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [] });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
     expect(settings).toContain('>Bump\nrelease</textarea>');
     expect(settings).toContain('value="1" checked>');
 
     await form('/settings/review-requests', { skipTitles: '' }, aliceCookie);
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] });
-    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
+    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
   });
 
   it('hides a pull request or skips its repository from the menu on each row, counting both as hidden', async () => {
@@ -571,7 +574,7 @@ describe('pull requests awaiting review', () => {
       expect(afterSkip.own).not.toContain('other/tools#6');
       expect(afterSkip.own).toContain('(1 hidden by your <a href="/settings#review-requests">filters</a>)');
       expect(await server.users.settings(aliceId)).toMatchObject({ skipRepos: ['other/tools'], hiddenPulls: ['acme/widgets#2'] });
-      expect(await server.users.settings(bobId)).toMatchObject({ skipRepos: [], hiddenPulls: [] });
+      expect(await server.users.settings(bobId)).toMatchObject({ skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
 
       for (const [path, body] of [
         ['/sessions/skip-repo', { repo: 'nothing' }],
@@ -586,7 +589,7 @@ describe('pull requests awaiting review', () => {
       expect(await server.users.settings(aliceId)).toMatchObject({ skipRepos: ['other/tools'], hiddenPulls: ['acme/widgets#2'] });
     } finally {
       await server.users.setGitHubToken(aliceId, null);
-      await server.users.setSettings(aliceId, { skipRepos: [], hiddenPulls: [] });
+      await server.users.setSettings(aliceId, { skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
     }
   });
 
@@ -646,7 +649,7 @@ describe('pull requests awaiting review', () => {
         .toMatchObject({ status: 403 });
     } finally {
       await server.users.setGitHubToken(aliceId, null);
-      await server.users.setSettings(aliceId, { skipRepos: [], hiddenPulls: [] });
+      await server.users.setSettings(aliceId, { skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false });
     }
   });
 
@@ -678,6 +681,139 @@ describe('pull requests awaiting review', () => {
     expect(missing.body).toContain('acme/nothing is not readable without GitHub access');
     expect(missing.body).toContain('<a href="/">Back to your sessions</a>');
     expect((await form('/sessions', { repo: 'acme/widgets', pr: 'x' }, aliceCookie)).status).toBe(400);
+  });
+
+  it('shows the state of each row’s session, and asks for another review only when none is under way', async () => {
+    const ivan = (await server.users.findOrCreate('ivan@example.com')).id;
+    const ivanCookie = await login(server.base, 'ivan@example.com');
+    const ivansSession = (await server.service.createSession(ivan, { repo: 'acme/widgets', pr: 1 })).session;
+    github.reviewRequests['ivan-token'] = [
+      { owner: 'acme', repo: 'widgets', number: 1, title: 'Change line ten', author: 'octocat', updatedAt: '2026-10-03T09:15:00Z' },
+    ];
+    await server.users.setGitHubToken(ivan, 'ivan-token');
+    await server.users.setRoutine(ivan, 'https://api.example/fire', 'sk-routine');
+    const actions = async () => {
+      const page = (await api('/', { cookie: ivanCookie })).body as string;
+      const row = page.slice(page.indexOf('<td class="row-actions">'));
+      return row.slice(0, row.indexOf('</td>'));
+    };
+    const again = `action="/sessions/${ivansSession.id}/review-request"`;
+    const set = (started: string | null, finished: string | null) =>
+      server.db.query('UPDATE sessions SET review_started_at = $1, review_finished_at = $2 WHERE id = $3', [started, finished, ivansSession.id]);
+    try {
+      const none = await actions();
+      expect(none).not.toContain('class="badge');
+      expect(none).toContain('title="Asks your agent to review this session again">Review</button>');
+      expect(none.indexOf(again)).toBeLessThan(none.indexOf('>Open</a>'));
+      expect(none.indexOf('>Open</a>')).toBeLessThan(none.indexOf('<details class="menu">'));
+
+      await set('2026-10-03T10:00:00Z', null);
+      const reviewing = await actions();
+      expect(reviewing).toContain('<span class="badge badge-progress">Reviewing</span>');
+      expect(reviewing).not.toContain(again);
+
+      await set('2026-10-03T10:00:00Z', '2026-10-03T10:05:00Z');
+      const done = await actions();
+      expect(done).toContain('<span class="badge badge-done">Reviewed</span>');
+      expect(done).toContain('>Review again</button>');
+
+      await server.live.queueReview(ivan, ivansSession.id);
+      expect(await actions()).toContain('<span class="badge badge-progress">Reviewing</span>');
+      await server.db.query("UPDATE live_requests SET created_at = '2026-01-01T00:00:00Z' WHERE session_id = $1", [ivansSession.id]);
+      const stale = await actions();
+      expect(stale).toContain('>Not picked up</span>');
+      expect(stale).toContain('>Review again</button>');
+    } finally {
+      await server.users.setRoutine(ivan, null, null);
+      await server.users.setGitHubToken(ivan, null);
+    }
+  });
+});
+
+describe('the getting-started guide', () => {
+  const post = (path: string, cookie: string, headers: Record<string, string> = {}) => api(path, { method: 'POST', cookie, headers });
+  /** The titles of the steps marked done. */
+  const doneSteps = (page: string) => [...page.matchAll(/<li class="done">[\s\S]*?<div class="step-title">([^<]+)/g)].map(match => match[1]);
+
+  it('is shown to a new user, with no step done', async () => {
+    const cookie = await login(server.base, 'jane@example.com');
+    const page = (await api('/', { cookie })).body as string;
+    expect(page).toContain('<h2 id="getting-started">Getting started</h2>');
+    expect(page).toContain('<button type="submit" class="dismiss" aria-label="Dismiss"');
+    expect(page).toContain('<a href="/settings#connect-agent">Connect an agent</a>');
+    expect(page).toContain('<a href="/settings#call-agent">Call an agent</a>');
+    expect(page).toContain('Set up the attendant routine<span class="badge">Optional</span>');
+    expect(page).toContain('<q>Review &lt;pull request URL&gt; with diffity</q>');
+    expect(page).toContain('<strong>That is all you need to use diffity.</strong>');
+    expect(page).toContain('Your sessions show here once you follow the getting-started steps above.');
+    expect(doneSteps(page)).toEqual([]);
+    expect(page).not.toContain('(done)');
+    const settings = (await api('/settings', { cookie })).body as string;
+    expect(settings).toContain('<h2 id="connect-agent">Connect an agent</h2>');
+    expect(settings).toContain('<h2 id="call-agent">Call an agent</h2>');
+    expect(settings).not.toContain('/getting-started/show');
+  });
+
+  it('marks each step done as diffity can tell, and uses a waiting pull request as the example', async () => {
+    const kate = (await server.users.findOrCreate('kate@example.com')).id;
+    const cookie = await login(server.base, 'kate@example.com');
+    const page = async () => (await api('/', { cookie })).body as string;
+    github.reviewRequests['kate-token'] = [
+      { owner: 'acme', repo: 'widgets', number: 2, title: 'Rename a file', author: 'carol', updatedAt: '2026-10-02T09:00:00Z' },
+    ];
+    try {
+      await server.users.setGitHubToken(kate, 'kate-token');
+      const connected = await page();
+      expect(doneSteps(connected)).toEqual(['Connect GitHub']);
+      expect(connected).toContain('Connect GitHub<span class="sr-only"> (done)</span>');
+      expect(connected).toContain('<q>Review https://github.com/acme/widgets/pull/2 with diffity</q>');
+
+      await server.users.setRoutine(kate, 'https://api.example/fire', 'sk-routine');
+      expect(doneSteps(await page())).toEqual(['Connect GitHub', 'Set up the attendant routine']);
+
+      const created = (await server.service.createSession(kate, { repo: 'acme/widgets', pr: 2 })).session;
+      expect(doneSteps(await page())).toEqual(['Connect GitHub', 'Set up the attendant routine', 'Read a review']);
+
+      await server.db.query('UPDATE sessions SET review_started_at = $1 WHERE id = $2', ['2026-10-03T10:00:00Z', created.id]);
+      expect(doneSteps(await page())).toEqual(['Connect GitHub', 'Connect your agent', 'Set up the attendant routine', 'Read a review']);
+    } finally {
+      await server.users.setRoutine(kate, null, null);
+      await server.users.setGitHubToken(kate, null);
+    }
+  });
+
+  it('counts an agent that polled the queue as connected', async () => {
+    const leo = (await server.users.findOrCreate('leo@example.com')).id;
+    const cookie = await login(server.base, 'leo@example.com');
+    await server.db.query('UPDATE users SET live_polled_at = $1 WHERE id = $2', [Date.now() - 86_400_000, leo]);
+    expect(doneSteps((await api('/', { cookie })).body)).toEqual(['Connect your agent']);
+  });
+
+  it('is dismissed and shown again, per user and only from this site', async () => {
+    const mia = (await server.users.findOrCreate('mia@example.com')).id;
+    const cookie = await login(server.base, 'mia@example.com');
+    expect((await post('/getting-started/dismiss', cookie, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await server.users.settings(mia)).gettingStartedDismissed).toBe(false);
+
+    const dismissed = await post('/getting-started/dismiss', cookie);
+    expect(dismissed.status).toBe(303);
+    expect(dismissed.headers.get('location')).toBe('/');
+    expect((await server.users.settings(mia)).gettingStartedDismissed).toBe(true);
+    const page = (await api('/', { cookie })).body as string;
+    expect(page).not.toContain('Getting started');
+    expect(page).toContain('Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.');
+    expect((await api('/sessions/body', { cookie })).body).not.toContain('Getting started');
+    expect((await api('/', { cookie: aliceCookie })).body).toContain('Getting started');
+    const settings = (await api('/settings', { cookie })).body as string;
+    expect(settings).toContain('<form method="post" action="/getting-started/show"><button type="submit">Show the getting-started guide on the Sessions page</button></form>');
+
+    expect((await post('/getting-started/show', cookie, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await server.users.settings(mia)).gettingStartedDismissed).toBe(true);
+    const shown = await post('/getting-started/show', cookie);
+    expect(shown.status).toBe(303);
+    expect(shown.headers.get('location')).toBe('/');
+    expect((await api('/', { cookie })).body).toContain('<h2 id="getting-started">Getting started</h2>');
+    expect((await post('/getting-started/dismiss', '')).status).toBe(302);
   });
 });
 

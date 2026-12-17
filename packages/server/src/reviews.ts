@@ -34,6 +34,14 @@ import { REVIEW_STALE_MS } from './live.js';
 
 export type SessionKind = 'pr' | 'shas' | 'patch';
 
+/** A pull request session as the Sessions page lists it. */
+export interface PrSessionSummary {
+  id: string;
+  headSha: string;
+  createdAt: string;
+  review: ReviewState;
+}
+
 export interface PrMeta {
   title: string;
   url: string;
@@ -193,6 +201,10 @@ function reviewState(row: Parameters<typeof reviewRun>[0], now: number): ReviewS
     return now - Date.parse(row.review_queued_at) >= REVIEW_STALE_MS ? 'stale' : 'queued';
   }
   return row.review_finished_at !== null ? 'done' : 'none';
+}
+
+export function prSessionSummary(session: ReviewSessionRecord): PrSessionSummary {
+  return { id: session.id, headSha: session.headSha, createdAt: session.createdAt, review: session.review.state };
 }
 
 function rowToSession(row: SessionRow): ReviewSessionRecord {
@@ -512,14 +524,16 @@ export class Reviews {
     userId: string,
     pulls: { owner: string; repo: string; number: number }[],
     { openWork = false }: { openWork?: boolean } = {},
-  ): Promise<Map<string, { id: string; headSha: string; createdAt: string }>> {
-    const found = new Map<string, { id: string; headSha: string; createdAt: string }>();
+  ): Promise<Map<string, PrSessionSummary>> {
+    const found = new Map<string, PrSessionSummary>();
     if (pulls.length === 0) {
       return found;
     }
-    const rows = await this.db.query<{ id: string; head_sha: string; created_at: string; owner: string; name: string; pr_number: number }>(
-      `SELECT DISTINCT ON (lower(r.owner), lower(r.name), s.pr_number) s.id, s.head_sha, s.created_at, r.owner, r.name, s.pr_number
+    const rows = await this.db.query<SessionRow>(
+      `SELECT DISTINCT ON (lower(r.owner), lower(r.name), s.pr_number) s.*, r.owner, r.name,
+              q.created_at AS review_queued_at, q.claim_expires_at AS review_claim_expires_at
        FROM sessions s JOIN repos r ON r.id = s.repo_id
+       LEFT JOIN live_requests q ON q.session_id = s.id AND q.kind = 'review' AND q.answered_at IS NULL
        WHERE s.user_id = $1 AND s.pr_number IS NOT NULL
          AND lower(r.owner) || '/' || lower(r.name) || '#' || s.pr_number = ANY($2::text[])
          ${openWork ? "AND EXISTS (SELECT 1 FROM threads t WHERE t.session_id = s.id AND t.status = 'open')" : ''}
@@ -527,7 +541,9 @@ export class Reviews {
       [userId, pulls.map(pull => prKey(pull.owner, pull.repo, pull.number))],
     );
     for (const row of rows) {
-      found.set(prKey(row.owner, row.name, row.pr_number), { id: row.id, headSha: row.head_sha, createdAt: row.created_at });
+      if (row.pr_number !== null) {
+        found.set(prKey(row.owner, row.name, row.pr_number), prSessionSummary(rowToSession(row)));
+      }
     }
     return found;
   }
