@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import type { CommentThread } from '../comments/types';
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
 import type { PostedReview } from '@diffity/api';
@@ -14,10 +14,11 @@ import { CheckIcon } from '../icons/check-icon';
 import { GitHubIcon } from '../icons/github-icon';
 import { FlowButton, flowButtonClass } from './flow-button';
 import { SeverityChip } from './severity-chip';
+import { ClampedMarkdown } from './clamped-markdown';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 interface PostScreenProps {
-  /** The flow's findings not on the pull request yet, which give the rows their severity, title and order. */
+  /** The flow's findings not on the pull request yet, which give the rows their severity and order. */
   toPost: Finding[];
   dismissed: Finding[];
   /** How many threads are already on the pull request, read on their own screen. */
@@ -234,31 +235,30 @@ function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => vo
   const readOnly = useReadOnly();
   const { thread, finding } = row;
   const place = placeOf(thread);
+  const checkboxId = useId();
 
+  // The body sits outside the label, so its toggle and links do not check or uncheck the row.
   return (
-    <li className={cn('px-5 py-4 min-w-0', !checked && 'text-text-muted')}>
-      <label className="flex items-start gap-3 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={onToggle}
-          disabled={readOnly}
-          title={readOnly ? READ_ONLY_TITLE : undefined}
-          className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0 disabled:cursor-not-allowed"
-          aria-label={`Include ${place}`}
-        />
-        <span className="flex flex-col gap-1.5 min-w-0">
-          <span className="flex flex-wrap items-center gap-2">
-            {finding && (
-              <SeverityChip severity={finding.severity} rank={finding.rank} className={checked ? undefined : 'opacity-60'} />
-            )}
-            <span className="font-mono text-xs text-text-secondary break-all">{place}</span>
-          </span>
-          <span className={cn('text-sm break-words', checked && 'text-text')}>
-            {finding ? finding.title : firstLine(findingOf(thread) ?? '')}
-          </span>
-        </span>
-      </label>
+    <li className={cn('flex items-start gap-3 px-5 py-4 min-w-0', !checked && 'text-text-muted')}>
+      <input
+        id={checkboxId}
+        type="checkbox"
+        checked={checked}
+        onChange={onToggle}
+        disabled={readOnly}
+        title={readOnly ? READ_ONLY_TITLE : undefined}
+        className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0 disabled:cursor-not-allowed"
+        aria-label={`Include ${place}`}
+      />
+      <div className="flex flex-col gap-1.5 min-w-0 grow">
+        <label htmlFor={checkboxId} className={cn('flex flex-wrap items-center gap-2', readOnly ? 'cursor-not-allowed' : 'cursor-pointer')}>
+          {finding && (
+            <SeverityChip severity={finding.severity} rank={finding.rank} className={checked ? undefined : 'opacity-60'} />
+          )}
+          <span className="font-mono text-xs text-text-secondary break-all">{place}</span>
+        </label>
+        <ClampedMarkdown content={findingOf(thread) ?? ''} className={cn('text-sm break-words', checked ? 'text-text' : 'opacity-70')} />
+      </div>
     </li>
   );
 }
@@ -284,10 +284,6 @@ function placeOf(thread: CommentThread): string {
   }
   const lines = thread.startLine === thread.endLine ? `${thread.startLine}` : `${thread.startLine}-${thread.endLine}`;
   return `${thread.filePath}:${lines}`;
-}
-
-function firstLine(text: string): string {
-  return text.trim().split('\n')[0] ?? '';
 }
 
 function plural(count: number, noun: string): string {

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import type { DiffFile } from '@diffity/parser';
 import type { CommentActions } from '../../hooks/use-comment-actions';
@@ -12,6 +13,7 @@ import { CodeExcerpt } from './code-excerpt';
 import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
 
 interface FindingCardProps {
   item: FlowItem;
@@ -147,15 +149,27 @@ function CommentEditor(props: CommentEditorProps) {
   const readOnly = useReadOnly();
   const shown = draft ?? body;
   const changed = shown.trim() !== body.trim() && shown.trim() !== '';
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+
+  // The box grows to the comment, so no part of what will be posted hides below a scroll.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) {
+      return;
+    }
+    box.style.height = 'auto';
+    box.style.height = `${clampEditHeight(box.scrollHeight)}px`;
+  }, [shown]);
 
   return (
     <section className="flex flex-col gap-2 max-w-4xl">
       <label className="flex flex-col gap-2">
         <span className="text-xs font-semibold text-text-secondary">{label}</span>
         <textarea
+          ref={boxRef}
           value={shown}
           onChange={e => onDraftChange(e.target.value)}
-          rows={3}
+          rows={MIN_EDIT_ROWS}
           readOnly={readOnly}
           title={readOnly ? READ_ONLY_TITLE : undefined}
           className="w-full px-3.5 py-3 text-sm leading-relaxed rounded-lg border border-border bg-bg text-text resize-y outline-none focus:border-accent read-only:bg-bg-secondary read-only:text-text-secondary read-only:cursor-not-allowed"
