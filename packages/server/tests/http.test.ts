@@ -1054,7 +1054,7 @@ describe('the UI API', () => {
     expect(saved.body).toEqual({ theme: 'dark', flowSectionOrder: ['interface', 'finding', 'decision'] });
     expect((await update({ wrapLines: false })).body).toEqual({ theme: 'dark', wrapLines: false, flowSectionOrder: ['interface', 'finding', 'decision'] });
 
-    for (const invalid of [{ theme: 'blue' }, { wrapLines: 'no' }, { flowSectionOrder: ['finding', 'finding', 'decision'] }, { flowSectionOrder: ['finding'] }, [1]]) {
+    for (const invalid of [{ theme: 'blue' }, { wrapLines: 'no' }, { linkInReview: 'yes' }, { flowSectionOrder: ['finding', 'finding', 'decision'] }, { flowSectionOrder: ['finding'] }, [1]]) {
       expect((await update(invalid)).status).toBe(400);
     }
     expect((await update({ hideWhitespace: true, theme: 'blue' })).status).toBe(400);
@@ -1064,6 +1064,8 @@ describe('the UI API', () => {
     const offered = await api(`${base()}/preferences?missing=1`, { method: 'PATCH', cookie: aliceCookie, json: { theme: 'light', hideWhitespace: true } });
     expect(offered.body).toEqual({ theme: 'dark', wrapLines: false, hideWhitespace: true, flowSectionOrder: ['interface', 'finding', 'decision'] });
     expect((await update({ hideWhitespace: false })).status).toBe(200);
+    expect((await update({ linkInReview: true })).body).toMatchObject({ linkInReview: true });
+    expect((await prefs(aliceCookie)).body).toMatchObject({ theme: 'dark', linkInReview: true });
 
     // The same user's preferences through another path, and none of them for somebody else.
     expect((await api(`/s/${bobSession.id}/api/preferences`, { cookie: bobCookie })).body).toEqual({});

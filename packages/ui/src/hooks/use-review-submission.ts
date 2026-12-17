@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ReviewResult } from '@diffity/api';
 import { createReviewOnGitHub, MovedOnError, type GitHubDetails, type ReviewEvent } from '../lib/api';
+import { reviewBody } from '../lib/review-link';
 import { advanceAndGo, saveReviewDraft, takeReviewDraft, type ReviewDraft } from '../lib/session-head';
 import type { CommentThread } from '../components/comments/types';
 import {
@@ -110,12 +111,14 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     setRestored(true);
   };
 
+  // The session link the post screen adds to the summary; part of what is sent, not of the summary the reader edits.
+  const [link, setLink] = useState<string | null>(null);
   const isChosen = (id: string) => selected.has(`+${id}`) || (selected.has(id) && !undecided.has(id));
   const chosen = submittable.filter(thread => isChosen(thread.id));
   const canSubmit = !!details && canSubmitReview({
     event,
     comments: chosen.length,
-    summary,
+    summary: reviewBody(summary, link),
     reviewInProgress,
   });
 
@@ -154,7 +157,10 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     setSummaryOpen(true);
   };
 
-  /** With `allowOutdated` the review goes to the reviewed commit although the pull request moved on. */
+  /**
+   * With `allowOutdated` the review goes to the reviewed commit although the pull request moved on.
+   * The session link is added to the summary in what is sent only, so posting again adds it once.
+   */
   const submit = async (allowOutdated = false) => {
     if (!canSubmit || !details) {
       return;
@@ -163,7 +169,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     try {
       const result = await createReviewOnGitHub({
         event,
-        body: summary,
+        body: reviewBody(summary, link),
         comments: chosen.map(threadToPayload),
         ...(allowOutdated ? { allowOutdated } : {}),
       });
@@ -255,6 +261,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     undecided,
     setUndecided,
     canSubmit,
+    setLink,
     event,
     setEvent,
     toggle,
