@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useContext } from 'react';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
 /** With a promise, the text stays until it resolves, and stays for another try when it rejects. */
 type Send = (body: string) => void | Promise<void>;
@@ -24,6 +25,7 @@ export function CommentForm(props: CommentFormProps) {
   const listening = useContext(AgentListeningContext);
   const called = useContext(AgentCalledContext);
   const reachable = useContext(AgentReachableContext) || listening;
+  const readOnly = useReadOnly();
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -36,7 +38,7 @@ export function CommentForm(props: CommentFormProps) {
 
   const send = (to: Send) => {
     const trimmed = body.trim();
-    if (!trimmed || sending) {
+    if (!trimmed || sending || readOnly) {
       return;
     }
     const saved = to(trimmed);
@@ -83,6 +85,8 @@ export function CommentForm(props: CommentFormProps) {
           onChange={(e) => setBody(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
+          readOnly={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
           rows={3}
           className="w-full px-3 py-2 text-sm bg-bg text-text resize-y outline-none placeholder:text-text-muted min-h-[80px]"
         />
@@ -97,14 +101,14 @@ export function CommentForm(props: CommentFormProps) {
         </button>
         {onAsk && (
           <span
-            title={listening
+            title={readOnly ? READ_ONLY_TITLE : listening
               ? 'Ask the agent that wrote this review; it answers in this thread.'
               : called ? 'Agent called, starting…'
                 : reachable ? 'Ask; diffity calls your routine to answer' : 'No agent is listening on this review'}
           >
             <button
               onClick={() => send(onAsk)}
-              disabled={!reachable || !body.trim() || sending}
+              disabled={readOnly || !reachable || !body.trim() || sending}
               className="px-3 py-1.5 text-xs font-medium rounded-md border border-accent/40 text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               Ask Claude
@@ -114,7 +118,8 @@ export function CommentForm(props: CommentFormProps) {
         {onSubmit && (
           <button
             onClick={handleSubmit}
-            disabled={!body.trim() || sending}
+            disabled={readOnly || !body.trim() || sending}
+            title={readOnly ? READ_ONLY_TITLE : undefined}
             className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitLabel}

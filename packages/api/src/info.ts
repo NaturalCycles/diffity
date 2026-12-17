@@ -43,6 +43,22 @@ export interface RepoInfoResponse {
    * The flow takes the reader's decisions from the newest of them on a first visit.
    */
   earlierSessions?: string[];
+  /** `guest`: the signed-in user opened another user's session through its link and sees it read-only. */
+  access?: SessionAccess;
+  /** For a guest: the display name of the user the session belongs to. */
+  sharedBy?: string;
+}
+
+/** Whether the signed-in user owns the session or sees it read-only through its link. */
+export type SessionAccess = 'owner' | 'guest';
+
+/** What `POST /copy` answers: the caller's own session of the same change. */
+export interface CopySessionResponse {
+  sessionId: string;
+  /** The page of the caller's session. */
+  url: string;
+  /** False when the caller's session already held work, which was then left as it was. */
+  copied: boolean;
 }
 
 /** The commits between the head a carried review was made at and the session's head. */

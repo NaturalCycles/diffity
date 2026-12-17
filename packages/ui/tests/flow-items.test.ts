@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import type { Tour, TourStep } from '@diffity/api';
 import { buildFindings } from '../src/lib/findings';
 import {
+  asidesAt,
+  asideSteps,
   buildFlowItems,
   countFlowItems,
   firstItemKey,
@@ -112,6 +114,45 @@ describe('moving through the queue', () => {
     expect(countFlowItems(items, new Set(['finding:late', 'step:i1', 'step:gone']))).toEqual({
       findings: 2, decisions: 2, interfaces: 1, decided: 2,
     });
+  });
+});
+
+describe('asidesAt', () => {
+  const at = (id: string, sortOrder: number, startLine: number, endLine: number): TourStep =>
+    ({ ...step(id, sortOrder, 'decision'), startLine, endLine });
+  // Decision 1 and 2 overlap on line 4; decision 3 has decision 2's lines exactly.
+  const first = at('d1', 1, 3, 5);
+  const second = at('d2', 2, 4, 6);
+  const third = at('d3', 3, 4, 6);
+  const walk = tour([first, second, third]);
+  const steps = asideSteps(buildFlowItems([], walk).flatMap(item => (item.step ? [item.step] : [])), [walk]);
+  const aside = (id: string, startLine: number, endLine: number, stepId: string | null) => makeThread({
+    id, filePath: 'a.ts', startLine, endLine, stepId,
+    comments: [makeComment({ kind: 'aside', body: 'Why?', author: { name: 'You', type: 'user' } })],
+  });
+  const shownOn = (threads: ReturnType<typeof aside>[]) =>
+    [first, second, third].map(candidate => asidesAt(threads, candidate, steps).map(thread => thread.id));
+
+  it('shows a question asked on a step on that step only, whatever lines it shares with others', () => {
+    expect(shownOn([aside('q', 3, 5, 'd1')])).toEqual([['q'], [], []]);
+    expect(shownOn([aside('q', 4, 6, 'd3')])).toEqual([[], [], ['q']]);
+  });
+
+  it('shows a thread without a step only on the first step with exactly its lines', () => {
+    expect(shownOn([aside('legacy', 3, 5, null)])).toEqual([['legacy'], [], []]);
+    expect(shownOn([aside('same', 4, 6, null)])).toEqual([[], ['same'], []]);
+    expect(shownOn([aside('inside', 4, 5, null)])).toEqual([[], [], []]);
+  });
+
+  it('places a thread whose step is gone by its lines, as one without a step', () => {
+    expect(shownOn([aside('stale', 4, 6, 'rewritten'), aside('stale-elsewhere', 4, 5, 'rewritten')])).toEqual([[], ['stale'], []]);
+  });
+
+  it('keeps a finding, an empty thread and the old side out of the conversation', () => {
+    const finding = makeThread({ id: 'finding', filePath: 'a.ts', startLine: 3, endLine: 5, stepId: 'd1', comments: [makeComment({ body: 'P2: x.' })] });
+    const empty = makeThread({ id: 'empty', filePath: 'a.ts', startLine: 3, endLine: 5, stepId: 'd1' });
+    const old = { ...aside('old', 3, 5, null), side: 'old' as const };
+    expect(shownOn([finding, empty, old])).toEqual([[], [], []]);
   });
 });
 

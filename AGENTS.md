@@ -33,6 +33,9 @@ on in-memory PGlite; nothing needs a database or network.
 
 - Node 26. The version lives only in the root `package.json`; the server build embeds it.
 - Every session, thread, comment and tour belongs to one user: a store query takes the user id, and
-  another user's id answers as not found. Keep the isolation tests passing.
+  another user's id answers as not found. The one exception is `ReviewService.viewSession`: a user
+  whose GitHub token can read the repository sees another user's session read-only by its full id,
+  and the UI API refuses every request of theirs but reads and `POST /copy`. Keep the isolation
+  tests passing.
 - Schema changes are new numbered migrations in `packages/server/src/db.ts`; never edit an applied one.
 - Comments explain a non-obvious current state only; no change history in code or docs.

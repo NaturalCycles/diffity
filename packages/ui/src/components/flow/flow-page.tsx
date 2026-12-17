@@ -9,9 +9,11 @@ import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow'
 import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import type { FlowReview } from '../../hooks/use-flow-review';
-import { buildFindings, countBySeverity, isOwnAgentFinding } from '../../lib/findings';
+import { buildFindings, countBySeverity } from '../../lib/findings';
+import { isUnreviewed } from '../../lib/review-status';
 import {
   asidesAt,
+  asideSteps,
   buildFlowItems,
   findingDecidedKey,
   findingKey,
@@ -27,6 +29,7 @@ import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress';
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
 import { pickActiveTour } from '../../lib/tour-order';
+import { useReadOnly } from '../../lib/read-only';
 import { Brief } from './brief';
 import { ChangesScreen } from './changes-screen';
 import { FindingCard } from './finding-card';
@@ -76,6 +79,7 @@ export function FlowPage(props: FlowPageProps) {
     diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff, flowReview,
   } = props;
   const severities = info.severities;
+  const readOnly = useReadOnly();
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
   const filesByPath = useMemo(() => new Map(diff.files.map(file => [getFilePath(file), file])), [diff]);
   const prAuthor = (info.github && githubDetails?.prAuthor) || null;
@@ -105,8 +109,7 @@ export function FlowPage(props: FlowPageProps) {
     [update, info.headSha],
   );
   const carriedFrom = info.review?.state === 'none' ? info.update?.previousHead ?? null : null;
-  // A dismissed finding or a walkthrough is still an agent's work, and the reader's own comment is not.
-  const unreviewed = info.review?.state === 'none' && !info.update && !tours?.length && !threads.some(isOwnAgentFinding);
+  const unreviewed = isUnreviewed(info, tours, threads);
   const groups = useMemo(
     () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
@@ -127,7 +130,14 @@ export function FlowPage(props: FlowPageProps) {
   const [draft, setDraft] = useState<{ key: string; body: string } | null>(null);
   const formOpen = !!current && formFor?.key === current.key;
   const openForm = formOpen ? formFor?.form ?? null : null;
-  const conversation = useMemo(() => (current?.step ? asidesAt(threads, current.step) : []), [threads, current]);
+  const stepsForAsides = useMemo(
+    () => asideSteps(items.flatMap(item => (item.step ? [item.step] : [])), tours),
+    [items, tours],
+  );
+  const conversation = useMemo(
+    () => (current?.step ? asidesAt(threads, current.step, stepsForAsides) : []),
+    [threads, current, stepsForAsides],
+  );
   const draftBody = current && draft?.key === current.key ? draft.body : null;
 
   const openInDiff = useCallback((item: FlowItem) => {
@@ -163,9 +173,9 @@ export function FlowPage(props: FlowPageProps) {
     }
   }, [edit, commentActions]);
 
-  /** Keeping a finding keeps it as the reader last worded it. */
+  /** Keeping a finding keeps it as the reader last worded it. Agreeing to a step is only marked in the browser. */
   const keep = useCallback(() => {
-    if (!current || formOpen) {
+    if (!current || formOpen || (readOnly && current.kind === 'finding')) {
       return;
     }
     if (!edit) {
@@ -178,10 +188,10 @@ export function FlowPage(props: FlowPageProps) {
         flow.decide();
       }
     });
-  }, [current, formOpen, edit, saveDraft, flow]);
+  }, [current, formOpen, readOnly, edit, saveDraft, flow]);
 
   const notAProblem = useCallback(async () => {
-    if (current?.finding?.origin !== 'local' || formOpen || saving.current) {
+    if (current?.finding?.origin !== 'local' || formOpen || saving.current || readOnly) {
       return;
     }
     // Taken before the threads are refetched, while the queue still holds the finding to count the next item from.
@@ -197,7 +207,7 @@ export function FlowPage(props: FlowPageProps) {
     }
     setDraft(null);
     decideLeft();
-  }, [current, formOpen, commentActions, flow]);
+  }, [current, formOpen, readOnly, commentActions, flow]);
 
   /** The new-side lines an item covers, kept with a thread made on them. */
   const anchorOf = useCallback((item: FlowItem): string | undefined => {
@@ -225,7 +235,7 @@ export function FlowPage(props: FlowPageProps) {
       return;
     }
     try {
-      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current), true);
+      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current), true, current.step?.id);
       setFormFor(null);
     } catch (err) {
       toast.error('Could not ask the agent', { description: err instanceof Error ? err.message : 'Unknown error' });
@@ -237,7 +247,7 @@ export function FlowPage(props: FlowPageProps) {
     onKeep: keep,
     onNotAProblem: notAProblem,
     onQuestion: () => {
-      if (current) {
+      if (current && !readOnly) {
         setFormFor({ key: current.key, form: current.kind === 'finding' ? 'ask' : 'question' });
       }
     },

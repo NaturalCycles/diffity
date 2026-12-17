@@ -13,13 +13,15 @@ import {
   type CommentAuthor,
   type FileContentResponse,
   type AdvanceResponse,
+  type CopySessionResponse,
   type LiveStatusResponse,
   type ParseResult,
   type RepoInfoResponse,
   type ReviewRequestResponse,
+  type SessionAccess,
   type UserPreferences,
 } from '@diffity/api';
-import type { ReviewSessionRecord } from './reviews.js';
+import { UnknownStepError, type ReviewSessionRecord } from './reviews.js';
 import { describeSession, ServiceError, type ReviewService } from './service.js';
 import { splitLines } from './anchor.js';
 import type { User, Users } from './users.js';
@@ -38,7 +40,14 @@ export interface UiApiDeps {
 interface Scoped {
   user: User;
   session: ReviewSessionRecord;
+  /** A guest reads the session's data as its owner and may change nothing but make a copy. */
+  access: SessionAccess;
 }
+
+export const READ_ONLY_MESSAGE = 'This session is shared with you read-only. Copy it to work on it.';
+
+/** The one request a guest may make other than a read. */
+const GUEST_WRITE = { method: 'POST', path: '/copy' };
 
 function fail(res: Response, status: number, message: string, details?: Record<string, unknown>): void {
   res.status(status).json({ ...details, error: message });
@@ -65,27 +74,36 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       fail(res, 401, 'Sign in first');
       return null;
     }
-    const session = await reviews.getSession(user.id, String(req.params.sid));
-    // Somebody else's session answers exactly like one that does not exist.
-    if (!session || session.id !== req.params.sid) {
+    const view = await service.viewSession(user.id, String(req.params.sid));
+    // A session the user can neither own nor read through its repository answers exactly like one that does not exist.
+    if (!view || view.session.id !== req.params.sid) {
       fail(res, 404, 'Session not found');
       return null;
     }
-    return { user, session };
+    return { user, session: view.session, access: view.access };
   };
+
+  const guestMayNot = (req: Request): boolean =>
+    req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === GUEST_WRITE.method && req.path === GUEST_WRITE.path);
+
 
   const handle = (work: (scoped: Scoped, req: Request, res: Response) => Promise<void> | void) =>
     async (req: Request, res: Response): Promise<void> => {
       try {
         const scoped = await scope(req, res);
-        if (scoped) {
-          await work(scoped, req, res);
+        if (!scoped) {
+          return;
         }
+        if (scoped.access === 'guest' && guestMayNot(req)) {
+          fail(res, 403, READ_ONLY_MESSAGE);
+          return;
+        }
+        await work(scoped, req, res);
       } catch (err) {
         if (!res.headersSent) {
           fail(
             res,
-            err instanceof ServiceError ? err.status : 500,
+            statusOf(err),
             err instanceof Error ? err.message : String(err),
             err instanceof ServiceError ? err.details : undefined,
           );
@@ -156,7 +174,8 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     }
   }));
 
-  router.get('/info', handle(async ({ session }, _req, res) => {
+  router.get('/info', handle(async ({ session, access }, _req, res) => {
+    const guest = access === 'guest';
     res.json({
       name: `${session.owner}/${session.repo}`,
       branch: session.prMeta?.headRef ?? session.headSha.slice(0, 7),
@@ -171,7 +190,9 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       postedReview: session.postedReview,
       headSha: session.headSha,
       update: await service.reviewUpdate(session),
-      earlierSessions: await service.earlierSessions(session),
+      earlierSessions: guest ? [] : await service.earlierSessions(session),
+      access,
+      ...(guest ? { sharedBy: (await users.get(session.userId))?.name ?? 'another user' } : {}),
     } satisfies RepoInfoResponse);
   }));
 
@@ -199,7 +220,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     res.json({ path, content: splitLines(content) } satisfies FileContentResponse);
   }));
 
-  router.get('/threads', handle(async ({ user, session }, req, res) => {
+  router.get('/threads', handle(async ({ session }, req, res) => {
     if (!sessionMatches(res, session, req.query.session)) {
       return;
     }
@@ -208,7 +229,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       fail(res, 400, `status must be one of: ${THREAD_STATUSES.join(', ')}`);
       return;
     }
-    res.json(await reviews.threadsForSession(user.id, session.id, status));
+    res.json(await reviews.threadsForSession(session.userId, session.id, status));
   }));
 
   router.post('/threads', handle(async (scoped, req, res) => {
@@ -228,6 +249,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       author: author(user),
       anchorContent: body.anchorContent,
       kind: body.ask ? 'aside' : body.kind ?? 'review',
+      stepId: body.stepId,
     });
     if (body.ask) {
       await ask(scoped, thread.id, thread.comments[0].id);
@@ -302,14 +324,18 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     res.json({ ok: true });
   }));
 
-  router.get('/tours', handle(async ({ user, session }, req, res) => {
+  router.get('/tours', handle(async ({ session }, req, res) => {
     if (!sessionMatches(res, session, req.query.session)) {
       return;
     }
-    res.json(await reviews.toursForSession(user.id, session.id));
+    res.json(await reviews.toursForSession(session.userId, session.id));
   }));
 
-  router.get('/live/status', handle(async ({ user, session }, _req, res) => {
+  router.get('/live/status', handle(async ({ user, session, access }, _req, res) => {
+    if (access === 'guest') {
+      res.json({ listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false } satisfies LiveStatusResponse);
+      return;
+    }
     res.json({ ...(await live.status(user.id, session.id)), routine: await routine.callableFor(user.id, session) } satisfies LiveStatusResponse);
   }));
 
@@ -319,8 +345,10 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     res.json({ ...(await reviews.getSession(user.id, current.id))!.review, sessionId: current.id } satisfies ReviewRequestResponse);
   }));
 
-  router.get('/github/details', handle(async ({ session }, _req, res) => {
-    res.json(await service.gitHubDetails(session));
+  // Asked with the viewer's own token: GitHub lists a pending review only to its author, so a guest
+  // does not see the owner's.
+  router.get('/github/details', handle(async ({ user, session }, _req, res) => {
+    res.json(await service.gitHubDetails(session, user.id));
   }));
 
   router.post('/github/create-review', handle(async ({ session }, req, res) => {
@@ -328,6 +356,11 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     if (body) {
       res.json(await service.postReview(session, body));
     }
+  }));
+
+  router.post('/copy', handle(async ({ user, session }, _req, res) => {
+    const copy = await service.copySession(user.id, session);
+    res.json({ sessionId: copy.session.id, url: service.sessionUrl(copy.session.id), copied: copy.copied } satisfies CopySessionResponse);
   }));
 
   router.post('/github/pull-comments', handle(async ({ session }, req, res) => {
@@ -339,4 +372,11 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.use((_req: Request, res: Response) => fail(res, 404, 'Not found'));
   return router;
+}
+
+function statusOf(err: unknown): number {
+  if (err instanceof ServiceError) {
+    return err.status;
+  }
+  return err instanceof UnknownStepError ? 400 : 500;
 }

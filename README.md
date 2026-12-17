@@ -58,6 +58,7 @@ pull request. On each item the reader keeps a finding for the pull request or ag
 author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept in
 the browser. On a decision or an interface change, **Ask the agent** (no key) asks the agent about
 the step's lines; the step stays shown and undecided, and lists that conversation under its code.
+The conversation belongs to that step only, even where other steps cover the same lines.
 The reader can reorder the decisions, interface changes and findings by dragging a section's
 heading in the left rail by its handle, or with the arrow keys on the handle; the queue follows that
 order in every review.
@@ -98,10 +99,15 @@ connected, the page brings in the pull request's GitHub threads once per page lo
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
 GitHub's search with the user's own access (cached for a minute). Each row links the user's newest
 session on that pull request, or has a button that creates one; the first session on a repository
-clones it, which can take half a minute. On **Settings** the user filters the list: titles
-containing any of a list of patterns (one per line, ignoring case) are left out, and drafts are
-unless they tick **List drafts too**. The `list_review_requests` tool answers the same list, so an
-agent can be asked to review what is waiting.
+clones it, which can take half a minute. Below it the page lists the user's own open pull
+requests. On **Settings** the user filters the review list: titles containing any of a list of
+patterns (one per line, ignoring case) are left out, and drafts are unless they tick **List drafts
+too**. Both lists leave out the repositories the user skips and the pull requests they hide: the
+`⋯` menu at the end of a row has **Hide this pull request** and **Skip repository owner/name**, and
+Settings lists every repository seen in the two lists with a checkbox (unchecked is skipped) and the
+hidden pull requests with **Show again**. The note "N hidden by your filters" under a list links
+there. The `list_review_requests` tool answers the same filtered list, so an agent can be asked to
+review what is waiting.
 
 #### Updated reviews
 
@@ -119,6 +125,31 @@ steps, how many steps were removed, and how many findings were kept or not reche
 On the first visit to the newer session, however it is opened, the flow takes the reader's
 decisions from their newest earlier session of the pull request. A finding or step the agent
 reworded or amended is decided again, once per revision.
+
+### Sharing a session
+
+A session is shared by its link. The owner copies it with **Copy link to share** in the header
+menu (⋮); the link leaves out the flow position. Anyone who can sign in and whose GitHub
+connection can read the session's repository opens the link. diffity asks GitHub with that user's
+token, and keeps a yes for five minutes and a no for 30 seconds. A shortened id opens only the
+user's own sessions. There is no share switch and no invite list.
+
+A guest sees the session read-only, in its current state, as the owner sees it: the findings as
+the owner left them, the walkthrough, the file groups and the discussions with the agent. Every
+control that changes the session is shown greyed out, with the tooltip "Copy the session to do
+this", and the server refuses every request from a guest that is not a read. Navigation, the
+switch between Flow and Diff, and marking items decided in the browser keep working. A guest gets
+no answer alerts and no agent status, and the page does not pull comments from GitHub or move to a
+newer head for them.
+
+A banner, "Shared by <name> · read-only", offers **Copy session**. It makes the guest's own session
+of the same change, without asking GitHub again, copies the review into it (threads with their
+comments in every status, walkthroughs, file groups and the review's times and note) and opens it.
+A thread the owner posted to GitHub arrives as a comment that is already on the pull request. A
+question the owner asked the agent arrives as a plain comment. The owner's posted review, queued
+requests and live tokens stay with the owner. When the guest already has a session of the change
+with any thread or walkthrough in it, nothing is copied and that session opens. The guest then uses
+their own agent on the copy.
 
 ### Live questions and the attendant
 
@@ -143,8 +174,10 @@ the queue, the **Sessions** page says **Agent listening** and each waiting pull 
 becomes **Create and review**: it creates the session, queues it for the agent, and opens the page,
 whose banner follows the review from *Queued for your agent* and *Your agent picked this up…*
 through *Reviewing… n findings so far* to **Review ready · Open the review**, which takes in the
-findings and the reading order and opens the flow on its brief. An existing session goes to the agent from its banner's **Ask your agent to
-review**, or from the **review** button beside it on the Sessions page; an agent hands a session
+findings and the reading order and opens the flow on its brief. An existing session that no agent
+has reviewed yet goes to the agent from its banner's **Ask your agent to review**, or from the
+**review** button beside it on the Sessions page. A session that already holds a review shows no
+such banner; its toolbar's options menu has **Review again** instead. An agent hands a session
 over with `create_session { …, review: true }`. While the agent works on requests, the Sessions
 page says **Agent working on n requests**. One review waits per session;
 `review_done` settles it, a review an agent has started is not handed to another, and one nobody
@@ -301,8 +334,11 @@ The deploy runs one instance (pending OAuth consents are held in memory), sets
 
 ## Access and isolation
 
-- Every session, thread, comment and walkthrough belongs to one user; another user's ids answer as
-  if they did not exist.
+- Every session, thread, comment and walkthrough belongs to one user. Another user's session opens
+  read-only, by its full id and only for a user whose GitHub token can read the session's
+  repository (see "Sharing a session"); to everyone else it answers as if it did not exist, also
+  for a user without a GitHub connection. MCP tools, live tokens and the queue reach only the
+  user's own sessions.
 - Behind IAP the user is whoever IAP's signed `x-goog-iap-jwt-assertion` names, verified on every
   request against Google's keys and `DIFFITY_IAP_AUDIENCE`; a request without it gets 401.
 - Before a session is created, GitHub is asked whether the user's token can read the repository.

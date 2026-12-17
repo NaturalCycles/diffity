@@ -10,6 +10,7 @@ import {
   type ReviewResult,
   type ReviewSubmission,
   type ReviewUpdate,
+  type SessionAccess,
   type Suppressed,
   UPDATE_COMMIT_LIMIT,
 } from '@diffity/api';
@@ -84,6 +85,8 @@ export interface ReviewRequests {
 
 export interface OwnPulls {
   requests: ReviewRequestRow[];
+  /** How many the user's skipped repositories and hidden pull requests left out. */
+  hidden: number;
   /** When GitHub was asked, in epoch milliseconds; the answer is cached for a minute. */
   fetchedAt: number;
 }
@@ -103,6 +106,22 @@ const PULL_HEAD_TTL_MS = 60_000;
 const ADVANCE_CONCURRENCY = 4;
 const MOVED_ON_WAIT_MS = 2_000;
 const HEAD_LOOKUP_BUDGET_MS = 3_000;
+const REPO_ACCESS_TTL_MS = 5 * 60_000;
+const REPO_DENIED_TTL_MS = 30_000;
+
+/** A session and whether the user looking at it owns it or sees it through its link. */
+export interface SessionView {
+  session: ReviewSessionRecord;
+  access: SessionAccess;
+}
+
+interface RepoAccessEntry {
+  token: string;
+  at: number;
+  /** Null while GitHub has not answered. */
+  readable: boolean | null;
+  answer: Promise<boolean>;
+}
 
 interface PullHead {
   headSha: string;
@@ -120,8 +139,19 @@ async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Prom
 
 export function filterReviewRequests(requests: ReviewRequest[], settings: UserSettings): ReviewRequest[] {
   const skip = settings.skipTitles.map(pattern => pattern.trim().toLowerCase()).filter(Boolean);
-  return requests.filter(request =>
+  return filterSkipped(requests, settings).filter(request =>
     (settings.includeDrafts || !request.draft) && !skip.some(pattern => request.title.toLowerCase().includes(pattern)));
+}
+
+/** Leaves out the pull requests in the user's skipped repositories and the ones they hid, ignoring case. */
+export function filterSkipped(requests: ReviewRequest[], settings: Pick<UserSettings, 'skipRepos' | 'hiddenPulls'>): ReviewRequest[] {
+  if (settings.skipRepos.length === 0 && settings.hiddenPulls.length === 0) {
+    return requests;
+  }
+  const repos = new Set(settings.skipRepos.map(slug => slug.toLowerCase()));
+  const pulls = new Set(settings.hiddenPulls.map(key => key.toLowerCase()));
+  return requests.filter(request =>
+    !repos.has(`${request.owner}/${request.repo}`.toLowerCase()) && !pulls.has(prKey(request.owner, request.repo, request.number)));
 }
 
 export function parseRepoSlug(slug: string): { owner: string; repo: string } {
@@ -200,6 +230,7 @@ export class ReviewService {
   private readonly githubLock = keyedSerializer();
   private readonly reviewRequestCache = new Map<string, { token: string; at: number; requests: Promise<ReviewRequest[]> }>();
   private readonly pullHeads = new Map<string, { at: number; head: Promise<PullHead | null> }>();
+  private readonly repoAccess = new Map<string, RepoAccessEntry>();
 
   constructor(
     readonly reviews: Reviews,
@@ -236,7 +267,35 @@ export class ReviewService {
     if (!found) {
       return null;
     }
-    return { requests: await this.withSessions(userId, await found.requests), fetchedAt: found.at };
+    const all = await found.requests;
+    const shown = filterSkipped(all, await this.users.settings(userId));
+    return { requests: await this.withSessions(userId, shown), hidden: all.length - shown.length, fetchedAt: found.at };
+  }
+
+  /**
+   * The repositories, as `owner/name`, of the pull requests in both of the user's lists before any filter,
+   * from the cache where it is fresh. None when GitHub cannot be asked.
+   */
+  async pullRepos(userId: string): Promise<string[]> {
+    const lists = await Promise.all([
+      this.searchPulls(userId, 'review', token => this.github.reviewRequests(token), {}),
+      this.searchPulls(userId, 'own', token => this.github.ownPulls(token), {}),
+    ].map(async search => {
+      try {
+        const found = await search;
+        return found ? await found.requests : [];
+      } catch {
+        return [];
+      }
+    }));
+    const repos = new Map<string, string>();
+    for (const request of lists.flat()) {
+      const slug = `${request.owner}/${request.repo}`;
+      if (!repos.has(slug.toLowerCase())) {
+        repos.set(slug.toLowerCase(), slug);
+      }
+    }
+    return [...repos.values()];
   }
 
   private async searchPulls(
@@ -425,6 +484,88 @@ export class ReviewService {
       : null;
   }
 
+  /**
+   * The session as this user may see it: their own session (by its id or a prefix) as its owner,
+   * or another user's session, named by its full id, as a guest when GitHub confirms that this
+   * user's token can read the session's repository. Null otherwise, also for a user without a
+   * GitHub connection.
+   */
+  async viewSession(userId: string, idOrPrefix: string, now = Date.now()): Promise<SessionView | null> {
+    const own = await this.reviews.getSession(userId, idOrPrefix);
+    if (own) {
+      return { session: own, access: 'owner' };
+    }
+    const shared = await this.reviews.sharedSession(idOrPrefix);
+    if (!shared || shared.userId === userId || !(await this.canReadRepo(userId, shared.owner, shared.repo, now))) {
+      return null;
+    }
+    return { session: shared, access: 'guest' };
+  }
+
+  /**
+   * GitHub's answer to whether the user's token can read the repository. A yes is kept for five
+   * minutes and a no for 30 seconds, per user and repository and only while the token is the same,
+   * so that a polling page does not ask GitHub on every request.
+   */
+  private async canReadRepo(userId: string, owner: string, repo: string, now: number): Promise<boolean> {
+    const token = await this.access.tokenFor(userId);
+    if (!token) {
+      return false;
+    }
+    for (const [key, entry] of this.repoAccess) {
+      if (entry.readable !== null && now - entry.at >= (entry.readable ? REPO_ACCESS_TTL_MS : REPO_DENIED_TTL_MS)) {
+        this.repoAccess.delete(key);
+      }
+    }
+    const key = `${userId}\0${owner.toLowerCase()}/${repo.toLowerCase()}`;
+    const cached = this.repoAccess.get(key);
+    if (cached && cached.token === token) {
+      return cached.answer;
+    }
+    const entry: RepoAccessEntry = {
+      token,
+      at: now,
+      readable: null,
+      answer: this.github.getRepo(token, owner, repo).then(found => found !== null),
+    };
+    this.repoAccess.set(key, entry);
+    try {
+      entry.readable = await entry.answer;
+      return entry.readable;
+    } catch (err) {
+      if (this.repoAccess.get(key) === entry) {
+        this.repoAccess.delete(key);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * The caller's own session of the same change as `source`, found or made without asking GitHub,
+   * with the source's review copied into it. A session of the caller's that already holds any
+   * thread or walkthrough is left as it is, so that the caller's own work is never overwritten.
+   */
+  async copySession(userId: string, source: ReviewSessionRecord): Promise<{ session: ReviewSessionRecord; copied: boolean }> {
+    const { session } = await this.reviews.findOrCreateSession({
+      userId,
+      owner: source.owner,
+      repo: source.repo,
+      kind: source.kind,
+      prNumber: source.prNumber,
+      prMeta: source.prMeta,
+      baseSha: source.baseSha,
+      headSha: source.headSha,
+    });
+    if (session.id === source.id || (await this.reviews.hasWork(userId, session.id))) {
+      return { session, copied: false };
+    }
+    const copied = await this.reviews.copySessionReview(
+      { userId: source.userId, sessionId: source.id },
+      { userId, sessionId: session.id },
+    );
+    return { session, copied };
+  }
+
   async requireSession(userId: string, idOrPrefix: string): Promise<ReviewSessionRecord> {
     const session = await this.reviews.getSession(userId, idOrPrefix);
     if (!session) {
@@ -605,7 +746,11 @@ export class ReviewService {
     if (session.prNumber === null) {
       throw new ServiceError('since works on a pull request session only');
     }
-    if (!isSha(since) || !(await this.reviews.isPrSessionHead(session.userId, session.repoId, session.prNumber, since))) {
+    // The head the session's own review was carried from counts too: a copied session names a head that only the
+    // session it was copied from has.
+    const known = since === session.updateFromSha
+      || (isSha(since) && await this.reviews.isPrSessionHead(session.userId, session.repoId, session.prNumber, since));
+    if (!known) {
       throw new ServiceError(`since must be the full head sha of one of your sessions of this pull request, such as the update's previousHead`);
     }
     if (options.path !== undefined && !isSafeRepoPath(options.path)) {
@@ -808,9 +953,9 @@ export class ReviewService {
   }
 
   /** The stored details, brought up to date from GitHub where the user's access allows. */
-  async gitHubDetails(session: ReviewSessionRecord): Promise<GitHubDetails | null> {
+  async gitHubDetails(session: ReviewSessionRecord, viewerId: string = session.userId): Promise<GitHubDetails | null> {
     const stored = gitHubDetailsFor(session);
-    const token = stored ? await this.access.tokenFor(session.userId) : null;
+    const token = stored ? await this.access.tokenFor(viewerId) : null;
     if (!stored || !token) {
       return stored;
     }

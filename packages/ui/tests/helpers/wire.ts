@@ -30,6 +30,7 @@ export function makeThread(overrides: Partial<CommentThread> = {}): CommentThrea
     submittedHeadSha: null,
     submittedBody: null,
     githubCommentId: null,
+    stepId: null,
     comments: [],
     ...overrides,
   };

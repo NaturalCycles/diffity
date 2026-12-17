@@ -30,6 +30,7 @@ import { DiffView, type DiffViewHandle } from './diff-view';
 import { Sidebar } from '../layout/sidebar';
 import { ShortcutModal } from '../layout/shortcut-modal';
 import { ReviewBanner } from '../layout/review-banner';
+import { canAskForReview, canReviewAgain, isUnreviewed } from '../../lib/review-status';
 import { MovedOnBanner } from '../layout/moved-on-banner';
 import { PullRequestPanel } from '../layout/pull-request-panel';
 import { AnswerBubble } from '../layout/answer-bubble';
@@ -55,6 +56,8 @@ import { PLAIN_TITLE, pageTitle } from '../../lib/page-title';
 import { liveStatusOptions } from '../../queries/live';
 import { repoInfoOptions } from '../../queries/info';
 import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
+import { ReadOnlyContext } from '../../lib/read-only';
+import { SharedBanner } from '../layout/shared-banner';
 
 export function DiffPage() {
   const { theme: initialTheme, view: initialViewMode } = useLoaderData<{
@@ -80,6 +83,8 @@ export function DiffPage() {
 
   const sessionId = info?.sessionId ?? null;
   const reviewsEnabled = sessionId !== null;
+  // A guest sees another user's session through its link and changes nothing on it.
+  const readOnly = info?.access === 'guest';
   const [githubDetails, setGithubDetails] = useState<GitHubDetails | null>(null);
   /** False once the request for the details has ended, with or without them. */
   const [githubDetailsLoading, setGithubDetailsLoading] = useState(true);
@@ -96,8 +101,9 @@ export function DiffPage() {
 
   const { data: serverThreads, isFetched: threadsFetched } = useReviewThreads(reviewsEnabled ? sessionId : null);
   const threads = reviewsEnabled && serverThreads ? serverThreads : [];
-  const commentActions = useCommentActions(sessionId, reviewsEnabled);
-  const answerAlerts = useAnswerAlerts(reviewsEnabled ? serverThreads : undefined, isThreadOnScreen);
+  const commentActions = useCommentActions(sessionId, reviewsEnabled && !readOnly);
+  // The questions on a shared session are its owner's, so their answers alert nobody else.
+  const answerAlerts = useAnswerAlerts(reviewsEnabled && !readOnly ? serverThreads : undefined, isThreadOnScreen);
   useTabBadge(answerAlerts.unseenWhileHidden);
   const liveStatus = useQuery(liveStatusOptions(sessionId)).data;
   const agentListening = !!liveStatus?.listening;
@@ -133,6 +139,8 @@ export function DiffPage() {
   // A review's reading order arrives while it is written; it is applied when the reader reloads.
   const tours = useHeld(liveTours, arrival.watching);
   const activeTour = useMemo(() => pickActiveTour(readingOrderTours(tours)), [tours]);
+  const unreviewed = !!info && isUnreviewed(info, tours, threads);
+  const reviewAgain = !!info?.review && canAskForReview(agentListening, agentReachable) && canReviewAgain(info.review, unreviewed);
   const [reviewOrderEnabled, setReviewOrderEnabled] = useState(true);
   const [tourStepIndex, setTourStepIndex] = useState(TOUR_NOT_STARTED);
 
@@ -461,7 +469,7 @@ export function DiffPage() {
     }
     refreshAfterPost();
   }, [queryClient, refreshAfterPost]);
-  const pullNote = useAutoPull(sessionId, !!info?.github && !!githubDetails, refreshThreads);
+  const pullNote = useAutoPull(sessionId, !readOnly && !!info?.github && !!githubDetails, refreshThreads);
   const flowReview = useFlowReview({
     details: githubDetails,
     threads,
@@ -470,7 +478,7 @@ export function DiffPage() {
     mode: review.mode,
     onPosted,
   });
-  const head = useFollowHead(sessionId, info?.movedOn, isReviewPending(info?.review?.state), flowReview.review);
+  const head = useFollowHead(readOnly ? null : sessionId, info?.movedOn, isReviewPending(info?.review?.state), flowReview.review);
 
   useKeyboard({
     onNextFile: () => navigateFile(1),
@@ -561,17 +569,21 @@ export function DiffPage() {
 
   if (diff.files.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-bg text-text font-sans gap-2">
-        <div className="text-added opacity-40 mb-1">
-          <CheckCircleIcon />
+      <div className="flex flex-col min-h-screen bg-bg text-text font-sans">
+        {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
+        <div className="flex flex-1 flex-col items-center justify-center gap-2">
+          <div className="text-added opacity-40 mb-1">
+            <CheckCircleIcon />
+          </div>
+          <h2 className="text-base font-medium text-text-secondary">No changes found</h2>
+          <p className="text-xs text-text-muted">There are no differences to display.</p>
         </div>
-        <h2 className="text-base font-medium text-text-secondary">No changes found</h2>
-        <p className="text-xs text-text-muted">There are no differences to display.</p>
       </div>
     );
   }
 
   return (
+    <ReadOnlyContext.Provider value={readOnly}>
     <AgentListeningContext.Provider value={agentListening}><AgentCalledContext.Provider value={agentCalled}><AgentReachableContext.Provider value={agentReachable}>
       <div className="flex flex-col h-screen bg-bg text-text font-sans">
         <Toolbar
@@ -599,7 +611,9 @@ export function DiffPage() {
           onGitHubPulled={refreshAfterPost}
           mode={review.mode}
           onModeChange={review.setMode}
+          onReviewAgain={reviewAgain ? () => requestReview.mutate() : undefined}
         />
+        {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
         {review.mode !== 'flow' && (
           <PullRequestPanel details={githubDetails} hasPullRequest={!!info?.github} repoRoot={repoRoot} />
         )}
@@ -609,6 +623,7 @@ export function DiffPage() {
             review={info.review}
             findings={threads.length}
             ready={arrival.ready}
+            unreviewed={unreviewed}
             onOpenReview={() => {
               arrival.reload();
               review.setMode('flow', { brief: true });
@@ -616,7 +631,7 @@ export function DiffPage() {
             agentListening={agentListening}
             agentCalled={agentCalled}
             agentReachable={agentReachable}
-            onRequestReview={() => requestReview.mutate()}
+            onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
           />
         )}
         {review.mode === 'flow' && sessionId && info ? <>
@@ -692,5 +707,6 @@ export function DiffPage() {
         {showHelp && <ShortcutModal onClose={() => setShowHelp(false)} />}
       </div>
     </AgentReachableContext.Provider></AgentCalledContext.Provider></AgentListeningContext.Provider>
+    </ReadOnlyContext.Provider>
   );
 }

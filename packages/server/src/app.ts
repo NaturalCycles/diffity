@@ -11,10 +11,11 @@ import type { Config } from './config.js';
 import { WEB_SESSION_MAX_AGE_SECONDS, type Users, type User, type WebSessions } from './users.js';
 import { hashPresentedClientSecret, type OAuthProvider } from './oauth.js';
 import type { AutomationTokens } from './automation.js';
-import { ServiceError, describeSession, type ReviewRequestRow, type ReviewService } from './service.js';
+import { ServiceError, describeSession, parseRepoSlug, type ReviewRequestRow, type ReviewService } from './service.js';
 import type { DevLoginProvider, IapLogin } from './login.js';
 import { GitHubConnectError, type GitHubAppAccess } from './github-app.js';
 import { createMcpServer } from './mcp.js';
+import { prKey } from './reviews.js';
 import { MAX_WAIT_SECONDS, type Live } from './live.js';
 import { routinePrompt, type Routine } from './routine.js';
 import { requestReview, requestUpdateIfDue } from './review-request.js';
@@ -357,6 +358,7 @@ export function createApp(deps: AppDeps): express.Express {
       side: thread.side,
       line: thread.startLine,
       endLine: thread.endLine,
+      step: thread.stepId,
       from: question.author.name,
       question: question.body,
       hint: `Answer with reply { id: "${thread.id}", body, aside: true }, then run the command again.`,
@@ -465,21 +467,27 @@ export function createApp(deps: AppDeps): express.Express {
       notSignedIn(res, req.originalUrl);
       return;
     }
-    const settings = await users.settings(user.id);
-    const routineSettings = await users.routineSettings(user.id);
+    const [settings, routineSettings, pullRepos] = await Promise.all([
+      users.settings(user.id),
+      users.routineSettings(user.id),
+      service.pullRepos(user.id),
+    ]);
     sendPage(res, 200, 'Settings', `
       <h1>Settings</h1>
       <h2>GitHub access</h2>
       ${await gitHubSection(user)}
-      <h2>Pull requests awaiting your review</h2>
-      <p>The Sessions page lists the open pull requests that ask for your review. Drafts and titles containing any of
-        these lines, ignoring case, are left out.</p>
+      <h2 id="review-requests">Pull request lists</h2>
+      <p>The Sessions page lists the open pull requests that ask for your review and your own open pull requests.
+        Pull requests in a repository you skip, and the ones you hide, are left out of both lists. Drafts and titles
+        containing any of the lines below, ignoring case, are left out of the pull requests awaiting your review only.</p>
       <form method="post" action="/settings/review-requests">
+        ${repositoryChoices(pullRepos, settings.skipRepos)}
         <p><label>Skip titles containing, one per line<br>
           <textarea name="skipTitles" rows="4" cols="50">${escapeHtml(settings.skipTitles.join('\n'))}</textarea></label></p>
         <p><label><input type="checkbox" name="includeDrafts" value="1"${settings.includeDrafts ? ' checked' : ''}> List drafts too</label></p>
         <button type="submit">Save</button>
       </form>
+      ${hiddenPullsList(settings.hiddenPulls)}
       <h2>Call an agent</h2>
       <p>When you ask for a review from this page, or ask a question while no agent is listening, diffity fires this Claude
         routine with the session and a token that works on that session only.</p>
@@ -540,11 +548,30 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const raw: string = typeof req.body?.skipTitles === 'string' ? req.body.skipTitles : '';
-    await users.setSettings(user.id, {
+    const listed = new Set(formValues(req.body?.repos).map(slug => slug.toLowerCase()));
+    const known = new Set(formValues(req.body?.knownRepos).map(slug => slug.toLowerCase()).filter(isRepoSlug));
+    // Only the repositories this page showed change; one skipped elsewhere since the page loaded stays skipped.
+    await users.updateSettings(user.id, current => ({
       skipTitles: [...new Set(raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean))],
       includeDrafts: req.body?.includeDrafts === '1',
-    });
+      skipRepos: [...current.skipRepos.filter(slug => !known.has(slug)), ...[...known].filter(slug => !listed.has(slug))],
+    }));
     res.redirect(303, '/settings');
+  });
+
+  app.post('/settings/unhide-pull', sameOrigin, forms, async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      notSignedIn(res, '/settings');
+      return;
+    }
+    const pull = pullFromForm(req.body);
+    if (!pull) {
+      sendPage(res, 400, 'Settings', '<p class="error">That is not a pull request.</p><p><a href="/settings">Settings</a></p>', user);
+      return;
+    }
+    await users.unhidePull(user.id, pull);
+    res.redirect(303, '/settings#review-requests');
   });
 
   app.post('/settings/routine', sameOrigin, forms, async (req, res) => {
@@ -670,7 +697,7 @@ export function createApp(deps: AppDeps): express.Express {
     if (!found) {
       return { html: section(heading, `<p class="muted"><a href="/settings">Connect GitHub on Settings</a> to see ${connectFor}.</p>`), fetchedAt: null };
     }
-    const hidden = found.hidden > 0 ? ` <span class="muted">(${found.hidden} hidden by your <a href="/settings">filters</a>)</span>` : '';
+    const hidden = found.hidden > 0 ? ` <span class="muted">(${found.hidden} hidden by your <a href="/settings#review-requests">filters</a>)</span>` : '';
     if (found.rows.length === 0) {
       return { html: section(heading, `<p>${empty}${hidden}</p>`, 0), fetchedAt: found.fetchedAt };
     }
@@ -696,11 +723,12 @@ export function createApp(deps: AppDeps): express.Express {
         <td>${own ? ownStatus(request) : escapeHtml(request.author)}</td>
         <td class="muted">${escapeHtml(request.updatedAt.slice(0, 16).replace('T', ' '))}</td>
         <td>${action}</td>
+        <td>${pullMenu(slug, request.number)}</td>
       </tr>`;
     }).join('');
     return {
       html: section(heading, `
-      <table><tr><th>Pull request</th><th>Title</th><th>${own ? 'Status' : 'Author'}</th><th>Updated</th><th></th></tr>${rows}</table>
+      <table><tr><th>Pull request</th><th>Title</th><th>${own ? 'Status' : 'Author'}</th><th>Updated</th><th></th><th></th></tr>${rows}</table>
       ${hidden ? `<p>${hidden}</p>` : ''}`, found.rows.length),
       fetchedAt: found.fetchedAt,
     };
@@ -722,7 +750,7 @@ export function createApp(deps: AppDeps): express.Express {
       }, reachable),
       pullsSection('Your open pull requests', 'your open pull requests', 'You have no open pull requests.', async () => {
         const found = await service.ownPulls(user.id, { now, fresh });
-        return found && { rows: found.requests, hidden: 0, fetchedAt: found.fetchedAt };
+        return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt };
       }, reachable, true),
       reviews.listSessions(user.id),
     ]);
@@ -811,6 +839,37 @@ export function createApp(deps: AppDeps): express.Express {
     res.redirect(303, '/');
   });
 
+  app.post('/sessions/skip-repo', sameOrigin, forms, async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      notSignedIn(res, '/');
+      return;
+    }
+    const repo = typeof req.body?.repo === 'string' ? req.body.repo : '';
+    if (!isRepoSlug(repo)) {
+      sendPage(res, 400, 'Sessions', '<p class="error">That is not a repository.</p><p><a href="/">Back to your sessions</a></p>', user);
+      return;
+    }
+    const slug = parseRepoSlug(repo);
+    await users.skipRepo(user.id, `${slug.owner}/${slug.repo}`);
+    res.redirect(303, '/');
+  });
+
+  app.post('/sessions/hide-pull', sameOrigin, forms, async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      notSignedIn(res, '/');
+      return;
+    }
+    const pull = pullFromForm(req.body);
+    if (!pull) {
+      sendPage(res, 400, 'Sessions', '<p class="error">That is not a pull request.</p><p><a href="/">Back to your sessions</a></p>', user);
+      return;
+    }
+    await users.hidePull(user.id, pull);
+    res.redirect(303, '/');
+  });
+
   app.get('/api/live/status', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const user = await userFor(req);
@@ -833,11 +892,14 @@ export function createApp(deps: AppDeps): express.Express {
       notSignedIn(res, req.originalUrl);
       return;
     }
-    const session = await reviews.getSession(user.id, req.params.sid);
-    if (!session || session.id !== req.params.sid) {
-      sendPage(res, 404, 'Not found', '<h1>No such session</h1><p><a href="/">Your sessions</a></p>', user);
+    const view = await service.viewSession(user.id, req.params.sid);
+    if (!view || view.session.id !== req.params.sid) {
+      sendPage(res, 404, 'Not found', `<h1>No such session</h1>
+        <p>No such session, or you cannot read its repository. Connect GitHub on <a href="/settings">Settings</a> if you have not.</p>
+        <p><a href="/">Your sessions</a></p>`, user);
       return;
     }
+    const { session } = view;
     const html = indexHtml();
     if (!html) {
       sendPage(res, 503, 'Not built', '<h1>The review UI is not built</h1><p>Run <code>pnpm build</code> at the repository root.</p>', user);
@@ -866,4 +928,81 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   return app;
+}
+
+/** The `⋯` menu at the end of a pull request row on the Sessions page; works without script. */
+function pullMenu(slug: string, number: number): string {
+  const repo = `<input type="hidden" name="repo" value="${escapeHtml(slug)}">`;
+  return `<details class="menu"><summary aria-label="More actions" title="More actions">⋯</summary><div class="menu-items">
+    <form method="post" action="/sessions/hide-pull">${repo}<input type="hidden" name="pr" value="${number}"><button type="submit">Hide this pull request</button></form>
+    <form method="post" action="/sessions/skip-repo">${repo}<button type="submit">Skip repository ${escapeHtml(slug)}</button></form>
+  </div></details>`;
+}
+
+/**
+ * A checkbox per repository in the user's pull request lists or skipped, checked where it is listed. An unchecked
+ * box is not submitted, so each one also names its repository in `knownRepos`.
+ */
+function repositoryChoices(pullRepos: string[], skipRepos: string[]): string {
+  const repos = new Map(pullRepos.map(slug => [slug.toLowerCase(), slug]));
+  for (const slug of skipRepos) {
+    if (!repos.has(slug)) {
+      repos.set(slug, slug);
+    }
+  }
+  if (repos.size === 0) {
+    return '<p class="muted">No repositories yet. Use ⋯ on a row of the Sessions page to skip one.</p>';
+  }
+  const skipped = new Set(skipRepos);
+  const items = [...repos].sort(([a], [b]) => a.localeCompare(b)).map(([key, slug]) => `
+          <li><label><input type="checkbox" name="repos" value="${escapeHtml(key)}"${skipped.has(key) ? '' : ' checked'}> ${escapeHtml(slug)}</label><input type="hidden" name="knownRepos" value="${escapeHtml(key)}"></li>`).join('');
+  return `<p>Repositories, unchecked ones are skipped</p>
+        <ul class="plain">${items}
+        </ul>`;
+}
+
+/** Outside the settings form, since its buttons are forms of their own. */
+function hiddenPullsList(hiddenPulls: string[]): string {
+  if (hiddenPulls.length === 0) {
+    return '';
+  }
+  const items = [...hiddenPulls].reverse().map(key => {
+    const at = key.lastIndexOf('#');
+    const repo = key.slice(0, at);
+    const number = key.slice(at + 1);
+    return `
+        <li><a href="${escapeHtml(`https://github.com/${repo}/pull/${number}`)}">${escapeHtml(key)}</a>
+          <form class="inline" method="post" action="/settings/unhide-pull"><input type="hidden" name="repo" value="${escapeHtml(repo)}"><input type="hidden" name="pr" value="${escapeHtml(number)}"><button type="submit" class="small">Show again</button></form></li>`;
+  }).join('');
+  return `<h3>Hidden pull requests</h3>
+      <ul class="plain">${items}
+      </ul>`;
+}
+
+/** The pull request a form names by `repo` and `pr`, as `owner/name#number`; null when either is not one. */
+function pullFromForm(body: Record<string, unknown> | undefined): string | null {
+  const repo = typeof body?.repo === 'string' ? body.repo : '';
+  const pr = typeof body?.pr === 'string' ? body.pr : '';
+  if (!isRepoSlug(repo) || !/^[1-9]\d{0,9}$/.test(pr)) {
+    return null;
+  }
+  const slug = parseRepoSlug(repo);
+  return prKey(slug.owner, slug.repo, Number(pr));
+}
+
+function isRepoSlug(value: string): boolean {
+  try {
+    parseRepoSlug(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A urlencoded field given once arrives as a string, given more than once as an array. */
+function formValues(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return [value];
+  }
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
