@@ -41,7 +41,7 @@ export function subscribeNewVersion(listener: () => void): () => void {
 
 /** No comment form, editor or dialog is open, and nothing typed or being saved would be lost by a reload. */
 export function pageIdle(doc: Document = document): boolean {
-  const open = doc.querySelector('textarea, [contenteditable="true"], dialog[open], [role="dialog"]') !== null;
+  const open = doc.querySelector('textarea, [contenteditable="true"], dialog[open], [role="dialog"], [role="alertdialog"]') !== null;
   return !open && safeToLeave(readPageState(doc));
 }
 

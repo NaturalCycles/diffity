@@ -351,6 +351,8 @@ export const SESSIONS_SCRIPT = `(() => {
         signOut();
         return;
       }
+      // Before the status check: a failed refresh still names the version that answered it.
+      if (typeof window.diffityVersionSeen === 'function') window.diffityVersionSeen(res.headers.get('X-Version'));
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const template = document.createElement('template');
       template.innerHTML = await res.text();
@@ -360,7 +362,6 @@ export const SESSIONS_SCRIPT = `(() => {
       const fetchedAt = res.headers.get('X-Fetched-At');
       if (fetchedAt) container.dataset.fetchedAt = fetchedAt;
       showUnread(res.headers.get('X-Changelog-Unread'));
-      if (typeof window.diffityVersionSeen === 'function') window.diffityVersionSeen(res.headers.get('X-Version'));
       loadedAt = Date.now();
       failed = false;
     } catch {
