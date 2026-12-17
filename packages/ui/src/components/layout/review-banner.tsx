@@ -1,5 +1,5 @@
 import type { ReviewRun } from '../../lib/api';
-import { canAskForReview, reviewStatus } from '../../lib/review-status';
+import { canAskForReview, offersReviewRequest, reviewStatus } from '../../lib/review-status';
 import { Spinner } from '../icons/spinner';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
@@ -10,6 +10,8 @@ interface ReviewBannerProps {
   ready: boolean;
   /** Takes the finished review in and shows it from its brief. */
   onOpenReview: () => void;
+  /** No agent has done any review work on the session, so the bar asks for the first review. */
+  unreviewed: boolean;
   /** An agent waits on this session or on the user's queue, so a review asked for now gets picked up. */
   agentListening?: boolean;
   /** Diffity called the user's routine for this session and it has not started listening yet. */
@@ -26,7 +28,7 @@ const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
  * finished looking" is the difference between approving a change and approving it too early.
  */
 export function ReviewBanner(props: ReviewBannerProps) {
-  const { review, findings, ready, onOpenReview, agentListening = false, agentCalled = false, agentReachable = false, onRequestReview } = props;
+  const { review, findings, ready, onOpenReview, unreviewed, agentListening = false, agentCalled = false, agentReachable = false, onRequestReview } = props;
   const readOnly = useReadOnly();
   const canRequest = canAskForReview(agentListening, agentReachable) && !!onRequestReview;
   const status = reviewStatus(review, { findings, agentCalled, ready });
@@ -98,11 +100,11 @@ export function ReviewBanner(props: ReviewBannerProps) {
     );
   }
 
-  if (canRequest && (review.state === 'none' || review.state === 'done')) {
+  if (canRequest && offersReviewRequest(review, unreviewed)) {
     return (
       <div data-testid="review-banner" data-state={review.state} className={`${BAR} border-border bg-bg-secondary`}>
         <span className="text-text-secondary">An agent is listening.</span>
-        {requestButton(review.state === 'none' && review.update ? 'Ask your agent to update the review' : 'Ask your agent to review')}
+        {requestButton(review.update ? 'Ask your agent to update the review' : 'Ask your agent to review')}
       </div>
     );
   }

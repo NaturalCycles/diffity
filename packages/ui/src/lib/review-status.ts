@@ -1,6 +1,8 @@
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
-import type { ReviewRun, ReviewState } from './api';
+import type { CommentThread, RepoInfoResponse } from '@diffity/api';
+import type { ReviewRun, ReviewState, Tour } from './api';
+import { isOwnAgentFinding } from './findings';
 import { isReviewPending } from '../hooks/use-review-arrival';
 
 dayjs.extend(relativeTime);
@@ -19,6 +21,31 @@ export function isReviewOutstanding(state: ReviewState | undefined): boolean {
 /** Whether asking for a review now gets it picked up. */
 export function canAskForReview(agentListening: boolean, agentReachable: boolean): boolean {
   return agentListening || agentReachable;
+}
+
+/**
+ * No agent has done any review work on the session. A dismissed finding or a walkthrough is still
+ * an agent's work, and the reader's own comment is not.
+ */
+export function isUnreviewed(
+  info: Pick<RepoInfoResponse, 'review' | 'update'>,
+  tours: Tour[] | undefined,
+  threads: CommentThread[],
+): boolean {
+  return info.review?.state === 'none' && !info.update && !tours?.length && !threads.some(isOwnAgentFinding);
+}
+
+/** The session holds a review at its head, which the reader can ask an agent to do again. */
+export function canReviewAgain(review: ReviewRun, unreviewed: boolean): boolean {
+  return (review.state === 'done' || review.state === 'none') && !offersReviewRequest(review, unreviewed);
+}
+
+/**
+ * The request bar asks for a review only when it would be the first one, or an update of a review
+ * carried from an older head, so a finished review does not look outdated.
+ */
+export function offersReviewRequest(review: ReviewRun, unreviewed: boolean): boolean {
+  return review.state === 'none' && (!!review.update || unreviewed);
 }
 
 const UPDATING = 'Updating the review for the new commits';

@@ -173,8 +173,10 @@ the queue, the **Sessions** page says **Agent listening** and each waiting pull 
 becomes **Create and review**: it creates the session, queues it for the agent, and opens the page,
 whose banner follows the review from *Queued for your agent* and *Your agent picked this up…*
 through *Reviewing… n findings so far* to **Review ready · Open the review**, which takes in the
-findings and the reading order and opens the flow on its brief. An existing session goes to the agent from its banner's **Ask your agent to
-review**, or from the **review** button beside it on the Sessions page; an agent hands a session
+findings and the reading order and opens the flow on its brief. An existing session that no agent
+has reviewed yet goes to the agent from its banner's **Ask your agent to review**, or from the
+**review** button beside it on the Sessions page. A session that already holds a review shows no
+such banner; its toolbar's options menu has **Review again** instead. An agent hands a session
 over with `create_session { …, review: true }`. While the agent works on requests, the Sessions
 page says **Agent working on n requests**. One review waits per session;
 `review_done` settles it, a review an agent has started is not handed to another, and one nobody
