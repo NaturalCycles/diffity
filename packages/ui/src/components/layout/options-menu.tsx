@@ -45,7 +45,7 @@ export function OptionsMenu(props: OptionsMenuProps) {
         <EllipsisIcon className="w-4 h-4" />
       </button>
       {showMenu && (
-        <div className="absolute right-0 top-full mt-1 w-48 py-1 bg-bg-secondary rounded-md shadow-lg ring-1 ring-border z-50">
+        <div className="absolute right-0 top-full mt-1 w-52 py-1 bg-bg-secondary rounded-md shadow-lg ring-1 ring-border z-50">
           {renderExtraItems && renderExtraItems(close)}
           <button
             className={menuItemClass}
