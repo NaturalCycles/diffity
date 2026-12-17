@@ -21,11 +21,19 @@ vi.mock('../src/lib/clamp', async importOriginal => ({
   exceedsClamp: (content: HTMLElement) => clamp.exceeds(content),
 }));
 
+// The hosted server serves each session under its own path; a test sets one where it needs to.
+const served = vi.hoisted(() => ({ base: '' }));
+vi.mock('../src/lib/base', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/lib/base')>(),
+  appBase: () => served.base,
+}));
+
 import { FlowPage } from '../src/components/flow/flow-page';
 import { useCommentActions } from '../src/hooks/use-comment-actions';
 import { useFlowReview } from '../src/hooks/use-flow-review';
 import type { ReviewMode } from '../src/lib/review-mode';
 import { AgentReachableContext } from '../src/lib/agent-listening';
+import { ReadOnlyContext } from '../src/lib/read-only';
 import { saveDecided } from '../src/lib/flow-progress';
 import { hasReviewDraft, saveReviewDraft } from '../src/lib/session-head';
 
@@ -158,6 +166,8 @@ interface HarnessProps {
   leaving?: boolean;
   /** Fields of the session's info that a test sets, such as the review and its update. */
   infoExtra?: Partial<RepoInfoResponse>;
+  /** The reader sees another user's session through its link. */
+  readOnly?: boolean;
 }
 
 let setPageMode: (mode: ReviewMode | null) => void = () => {};
@@ -175,6 +185,7 @@ function Harness(props: HarnessProps) {
     return null;
   }
   return (
+    <ReadOnlyContext.Provider value={props.readOnly ?? false}>
     <AgentReachableContext.Provider value={props.agentReachable ?? true}>
     <FlowPage
       diff={diff}
@@ -199,6 +210,7 @@ function Harness(props: HarnessProps) {
       flowReview={flowReview}
     />
     </AgentReachableContext.Provider>
+    </ReadOnlyContext.Provider>
   );
 }
 
@@ -264,6 +276,7 @@ afterEach(() => {
   cleanup();
   queryClient?.clear();
   vi.unstubAllGlobals();
+  served.base = '';
 });
 
 describe('the findings', () => {
@@ -1562,6 +1575,108 @@ describe('posting from the last screen', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post 2 comments' }).disabled).toBe(true);
     expect(screen.getByText('Posting needs a pull request session.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Review type' })).toBeNull();
+  });
+});
+
+describe('a link to the session in the posted review', () => {
+  const details: GitHubDetails = {
+    prNumber: 7, prTitle: 'Make run return more', prUrl: 'https://github.com/acme/widgets/pull/7', prCreatedAt: '2026-12-01T00:00:00Z',
+    headSha: 'abc1234567', commentCount: 0, prAuthor: 'octo-author', viewerDidAuthor: false, prBody: '', reviews: [],
+  };
+  const LABEL = 'Add a link to this review in diffity';
+
+  function linkLine(): string {
+    return `Walkthrough and discussion in diffity: ${window.location.origin}/s/s1/diff?mode=flow`;
+  }
+
+  function posted(): Promise<Response> {
+    return Promise.resolve(Response.json({
+      submitted: 2, submittedThreadIds: [], commentIds: [], skipped: 0, failed: 0, errors: [], commitSha: details.headSha,
+    }));
+  }
+
+  function sentBodies(): string[] {
+    return requests
+      .filter(request => request.method === 'POST' && request.path === '/api/github/create-review')
+      .map(request => (request.body as { body: string }).body);
+  }
+
+  function savedPreferences(): unknown[] {
+    return requests.filter(request => request.method === 'PATCH' && request.path === '/api/preferences').map(request => request.body);
+  }
+
+  beforeEach(() => {
+    served.base = '/s/s1';
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? posted() : undefined);
+    saveDecided('s1', ['finding:minor', 'finding:major']);
+  });
+
+  afterEach(() => sessionStorage.clear());
+
+  it('is not offered where the page is not served by the hosted server', () => {
+    served.base = '';
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+    expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull();
+  });
+
+  it('is not offered to a reader who sees another user\'s session', () => {
+    mount({ threads, details, readOnly: true }, '/diff?mode=flow&at=post');
+    expect(screen.queryByRole('checkbox', { name: LABEL })).toBeNull();
+  });
+
+  it('is off by default, shows the line it adds once checked, and keeps the choice', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: LABEL });
+    expect(box.checked).toBe(false);
+    expect(screen.getByText('Anyone signed in to diffity who can read acme/widgets can open it read-only.')).toBeTruthy();
+    expect(screen.queryByTestId('review-link-line')).toBeNull();
+
+    await user.click(box);
+    expect(box.checked).toBe(true);
+    expect(screen.getByTestId('review-link-line').textContent).toBe(`Adds: ${linkLine()}`);
+    await waitFor(() => expect(savedPreferences()).toContainEqual({ linkInReview: true }));
+
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+    await waitFor(() => expect(sentBodies()).toEqual([linkLine()]));
+  });
+
+  it('is checked from the reader\'s saved choice, and follows their summary after a blank line', async () => {
+    answer = (method, path) => {
+      if (method === 'GET' && path === '/api/preferences') {
+        return Promise.resolve(Response.json({ linkInReview: true }));
+      }
+      return method === 'POST' && path === '/api/github/create-review' ? posted() : undefined;
+    };
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('checkbox', { name: LABEL }).checked).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Fine.');
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+
+    await waitFor(() => expect(sentBodies()).toEqual([`Fine.\n\n${linkLine()}`]));
+  });
+
+  it('adds the link once when the reader posts again after a failure', async () => {
+    let fail = true;
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? (fail ? failure() : posted()) : undefined);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(screen.getByRole('checkbox', { name: LABEL }));
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Fine.');
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+    await waitFor(() => expect(sentBodies()).toHaveLength(1));
+    expect(await screen.findByText('Failed to submit review')).toBeTruthy();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+    await waitFor(() => expect(sentBodies()).toHaveLength(2));
+    expect(sentBodies()).toEqual([`Fine.\n\n${linkLine()}`, `Fine.\n\n${linkLine()}`]);
   });
 });
 

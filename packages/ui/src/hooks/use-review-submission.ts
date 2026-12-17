@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ReviewResult } from '@diffity/api';
 import { createReviewOnGitHub, MovedOnError, type GitHubDetails, type ReviewEvent } from '../lib/api';
+import { reviewBody } from '../lib/review-link';
 import { advanceAndGo, saveReviewDraft, takeReviewDraft, type ReviewDraft } from '../lib/session-head';
 import type { CommentThread } from '../components/comments/types';
 import {
@@ -154,8 +155,11 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     setSummaryOpen(true);
   };
 
-  /** With `allowOutdated` the review goes to the reviewed commit although the pull request moved on. */
-  const submit = async (allowOutdated = false) => {
+  /**
+   * With `allowOutdated` the review goes to the reviewed commit although the pull request moved on.
+   * A `link` to the session is added to the summary in what is sent only, so posting again adds it once.
+   */
+  const submit = async (allowOutdated = false, link: string | null = null) => {
     if (!canSubmit || !details) {
       return;
     }
@@ -163,7 +167,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     try {
       const result = await createReviewOnGitHub({
         event,
-        body: summary,
+        body: reviewBody(summary, link),
         comments: chosen.map(threadToPayload),
         ...(allowOutdated ? { allowOutdated } : {}),
       });
