@@ -914,7 +914,7 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const body = await sessionsBody(user);
-    await sendPage(res, 200, 'Sessions', sessionsStatus(body.fetchedAt, Date.now())
+    await sendPage(res, 200, 'Sessions', '<h1>Sessions</h1>' + sessionsStatus(body.fetchedAt, Date.now())
       + `<div id="sessions" data-fetched-at="${new Date(body.fetchedAt).toISOString()}">${body.html}</div>`
       + '<script src="/version.js" data-poll="off"></script><script src="/sections.js"></script><script src="/sessions.js"></script>',
     user, { selfScripts: true, changelogUnread: body.changelogUnread });

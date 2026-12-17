@@ -357,6 +357,19 @@ export function useFlow(
    */
   const decideLeft = useCallback(() => decideShown(true), [decideShown]);
 
+  /** Returns an item to the ones still to decide, such as a dismissed finding the reader restored. */
+  const undecide = useCallback((key: string) => {
+    setDecided(prev => {
+      if (!prev.has(key)) {
+        return prev;
+      }
+      const updated = new Set(prev);
+      updated.delete(key);
+      saveDecided(sessionId, updated);
+      return updated;
+    });
+  }, [sessionId]);
+
   const start = useCallback((kind: FlowItemKind) => {
     const key = firstItemKey(items, kind);
     if (key !== null) {
@@ -364,5 +377,5 @@ export function useFlow(
     }
   }, [items, goToItem]);
 
-  return { screen: shown, current, decided, onPrRead: decided.has(readKey), setScreen, next, previous, decide, decideLeft, start };
+  return { screen: shown, current, decided, onPrRead: decided.has(readKey), setScreen, next, previous, decide, decideLeft, undecide, start };
 }

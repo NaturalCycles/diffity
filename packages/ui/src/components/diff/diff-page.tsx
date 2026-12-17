@@ -573,18 +573,55 @@ export function DiffPage() {
     return <PageLoader />;
   }
 
-  if (diff.files.length === 0) {
+  const hasFiles = diff.files.length > 0;
+  // With no changes there is nothing to read in either mode, so the toolbar shows the session as in the diff.
+  const toolbar = (
+    <Toolbar
+      viewMode={viewMode}
+      onViewModeChange={setViewMode}
+      hideWhitespace={hideWhitespace}
+      onHideWhitespaceChange={setHideWhitespace}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      wrapLines={wrapLines}
+      onToggleWrapLines={toggleWrapLines}
+      onShowHelp={() => setShowHelp(true)}
+      diff={diff || undefined}
+      threads={threads}
+      onDeleteAllComments={commentActions.deleteAllThreads}
+      onScrollToThread={review.mode === 'flow' ? (threadId, filePath) => review.openInDiff({ filePath, threadId }) : handleScrollToThread}
+      repoName={info?.name || null}
+      branch={info?.branch || null}
+      description={whitespaceNotice ?? info?.description ?? null}
+      githubDetails={githubDetails}
+      reviewInProgress={info?.review?.state === 'reviewing'}
+      agentListening={agentListening}
+      agentWorking={liveStatus?.working ?? 0}
+      sessionId={sessionId}
+      onGitHubPulled={refreshAfterPost}
+      mode={hasFiles ? review.mode : 'diff'}
+      onModeChange={hasFiles ? review.setMode : undefined}
+      onReviewAgain={reviewAgain ? () => requestReview.mutate() : undefined}
+    />
+  );
+  const shortcuts = showHelp && <ShortcutModal mode={review.mode} onClose={() => setShowHelp(false)} />;
+
+  if (!hasFiles) {
     return (
-      <div className="flex flex-col min-h-screen bg-bg text-text font-sans">
-        {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
-        <div className="flex flex-1 flex-col items-center justify-center gap-2">
-          <div className="text-added opacity-40 mb-1">
-            <CheckCircleIcon />
+      <ReadOnlyContext.Provider value={readOnly}>
+        <div className="flex flex-col h-screen bg-bg text-text font-sans">
+          {toolbar}
+          {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
+          <div className="flex flex-1 flex-col items-center justify-center gap-2" data-testid="no-changes">
+            <div className="text-added opacity-40 mb-1">
+              <CheckCircleIcon />
+            </div>
+            <h2 className="text-base font-medium text-text-secondary">No changes found</h2>
+            <p className="text-xs text-text-muted">There are no differences to display.</p>
           </div>
-          <h2 className="text-base font-medium text-text-secondary">No changes found</h2>
-          <p className="text-xs text-text-muted">There are no differences to display.</p>
+          {shortcuts}
         </div>
-      </div>
+      </ReadOnlyContext.Provider>
     );
   }
 
@@ -593,33 +630,7 @@ export function DiffPage() {
     <AgentListeningContext.Provider value={agentListening}><AgentCalledContext.Provider value={agentCalled}><AgentReachableContext.Provider value={agentReachable}>
     <AgentCallFailedContext.Provider value={callFailedContext}>
       <div className="flex flex-col h-screen bg-bg text-text font-sans">
-        <Toolbar
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          hideWhitespace={hideWhitespace}
-          onHideWhitespaceChange={setHideWhitespace}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          wrapLines={wrapLines}
-          onToggleWrapLines={toggleWrapLines}
-          onShowHelp={() => setShowHelp(true)}
-          diff={diff || undefined}
-          threads={threads}
-          onDeleteAllComments={commentActions.deleteAllThreads}
-          onScrollToThread={review.mode === 'flow' ? (threadId, filePath) => review.openInDiff({ filePath, threadId }) : handleScrollToThread}
-          repoName={info?.name || null}
-          branch={info?.branch || null}
-          description={whitespaceNotice ?? info?.description ?? null}
-          githubDetails={githubDetails}
-          reviewInProgress={info?.review?.state === 'reviewing'}
-          agentListening={agentListening}
-          agentWorking={liveStatus?.working ?? 0}
-          sessionId={sessionId}
-          onGitHubPulled={refreshAfterPost}
-          mode={review.mode}
-          onModeChange={review.setMode}
-          onReviewAgain={reviewAgain ? () => requestReview.mutate() : undefined}
-        />
+        {toolbar}
         {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
         {review.mode !== 'flow' && (
           <PullRequestPanel details={githubDetails} hasPullRequest={!!info?.github} repoRoot={repoRoot} />
@@ -640,6 +651,7 @@ export function DiffPage() {
             agentReachable={agentReachable}
             callFailed={callFailed}
             onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
+            prUrl={githubDetails?.prUrl ?? null}
           />
         )}
         {review.mode === 'flow' && sessionId && info ? <>
@@ -713,7 +725,7 @@ export function DiffPage() {
           </div>
         </div>
         </>}
-        {showHelp && <ShortcutModal onClose={() => setShowHelp(false)} />}
+        {shortcuts}
       </div>
     </AgentCallFailedContext.Provider>
     </AgentReachableContext.Provider></AgentCalledContext.Provider></AgentListeningContext.Provider>

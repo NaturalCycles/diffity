@@ -2,6 +2,8 @@ import type { ReviewRun } from '../../lib/api';
 import { canAskForReview, offersReviewRequest, reviewStatus } from '../../lib/review-status';
 import { Spinner } from '../icons/spinner';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { appBase } from '../../lib/base';
+import { sessionFlowUrl } from '../../lib/review-link';
 
 interface ReviewBannerProps {
   review: ReviewRun;
@@ -21,6 +23,8 @@ interface ReviewBannerProps {
   /** Diffity's last call to the user's routine for this session failed, and no agent is listening. */
   callFailed?: boolean;
   onRequestReview?: () => void;
+  /** The pull request on GitHub, which a hint names for the agent; null for a session without one. */
+  prUrl?: string | null;
 }
 
 const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
@@ -32,7 +36,7 @@ const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
 export function ReviewBanner(props: ReviewBannerProps) {
   const {
     review, findings, ready, onOpenReview, unreviewed, agentListening = false, agentCalled = false, agentReachable = false, callFailed = false,
-    onRequestReview,
+    onRequestReview, prUrl = null,
   } = props;
   const readOnly = useReadOnly();
   const canRequest = canAskForReview(agentListening, agentReachable) && !!onRequestReview;
@@ -94,7 +98,7 @@ export function ReviewBanner(props: ReviewBannerProps) {
     return (
       <div role="status" data-testid="review-banner" data-state="stale" className={`${BAR} border-border bg-bg-secondary`}>
         <span className="font-medium">{status.label}</span>
-        <span className="text-text-secondary"><StaleReviewHint /></span>
+        <span className="text-text-secondary"><AskInChatHint prUrl={prUrl} /></span>
         {canRequest && <span className="ml-auto">{requestButton('Ask again')}</span>}
       </div>
     );
@@ -132,7 +136,18 @@ export function RoutineFailedHint() {
   return <>Check the fire URL and key under “Call an agent” on <a href="/settings#call-agent" className="text-accent underline">Settings</a>, then ask again.</>;
 }
 
-/** What to do about a review nobody picked up. */
-export function StaleReviewHint() {
-  return <>Ask an agent to review it with the diffity <code>review</code> prompt, or to attend your queue.</>;
+/**
+ * How to get a review when no agent takes one from diffity: ask one in a chat. A session of commits or a patch has
+ * no pull request, so the agent is pointed at the session itself.
+ */
+export function AskInChatHint(props: { prUrl: string | null }) {
+  const subject = props.prUrl ?? sessionFlowUrl() ?? 'this change';
+  // Only the hosted server serves a review under a base path, and only it has the Settings page.
+  const hosted = appBase() !== '';
+  return (
+    <>
+      To get a review, ask an agent that has the diffity connector, in a chat: “Review {subject} with diffity”.
+      {hosted && <> <a href="/settings#connect-agent" className="text-accent underline">Settings</a> shows how to connect one.</>}
+    </>
+  );
 }

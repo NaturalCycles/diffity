@@ -1,7 +1,7 @@
 import type { ReviewRun } from '../../lib/api';
 import { canAskForReview, reviewStatus } from '../../lib/review-status';
 import { Spinner } from '../icons/spinner';
-import { RoutineFailedHint, StaleReviewHint } from '../layout/review-banner';
+import { AskInChatHint, RoutineFailedHint } from '../layout/review-banner';
 import { FlowButton } from './flow-button';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
 
@@ -45,7 +45,7 @@ export function ReviewWaiting(props: ReviewWaitingProps) {
           </div>
           {stopped && (
             <>
-              <p className="max-w-[60ch] text-sm text-text-secondary">{failed ? <RoutineFailedHint /> : <StaleReviewHint />}</p>
+              <p className="max-w-[60ch] text-sm text-text-secondary">{failed ? <RoutineFailedHint /> : <AskInChatHint prUrl={prUrl} />}</p>
               {canAskForReview(agentListening, agentReachable) && (
                 <FlowButton variant="primary" onClick={onRequestReview} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
                   Ask again

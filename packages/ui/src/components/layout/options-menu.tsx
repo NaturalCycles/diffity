@@ -14,10 +14,12 @@ interface OptionsMenuProps {
   wrapLines: boolean;
   onToggleWrapLines: () => void;
   renderExtraItems?: (close: () => void) => ReactNode;
+  /** Items after all the others, set apart, such as one that cannot be undone. */
+  renderLastItems?: (close: () => void) => ReactNode;
 }
 
 export function OptionsMenu(props: OptionsMenuProps) {
-  const { theme, onToggleTheme, wrapLines, onToggleWrapLines, renderExtraItems } = props;
+  const { theme, onToggleTheme, wrapLines, onToggleWrapLines, renderExtraItems, renderLastItems } = props;
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -96,6 +98,12 @@ export function OptionsMenu(props: OptionsMenuProps) {
             <GitHubIcon className="w-3.5 h-3.5" />
             diffity on GitHub
           </a>
+          {renderLastItems && (
+            <>
+              <div className="border-t border-border my-1" />
+              {renderLastItems(close)}
+            </>
+          )}
         </div>
       )}
     </div>

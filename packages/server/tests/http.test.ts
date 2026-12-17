@@ -151,6 +151,7 @@ describe('web pages', () => {
 
   it('lists the signed-in user’s sessions only', async () => {
     const page = await api('/', { cookie: aliceCookie });
+    expect(page.body).toContain('<main><h1>Sessions</h1>');
     expect(page.body).toContain(`/s/${session.id}/`);
     expect(page.body).toContain('#1 Change line ten');
     expect(page.body).not.toContain(bobSession.id);
