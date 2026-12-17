@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 38,
+    date: '2026-12-17',
+    title: 'Which repositories Settings lists',
+    text: 'Settings says that the repositories to skip are the ones with an open pull request in your lists, so a repository appears there once it has one.',
+  },
+  {
     id: 37,
     date: '2026-12-17',
     title: 'Headings for screen readers',

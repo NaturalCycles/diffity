@@ -713,7 +713,7 @@ describe('pull requests awaiting review', () => {
 
   it('lists the repositories on Settings, skips the unchecked ones on save, and shows a hidden pull request again', async () => {
     expect((await api('/settings', { cookie: aliceCookie })).body)
-      .toContain('<p class="muted">No repositories yet. Use ⋯ on a row of the Sessions page to skip one.</p>');
+      .toContain('<p class="muted">No repositories yet. One appears here once a pull request in it asks for your review or is your own.</p>');
     github.reviewRequests['alice-token-repos'] = [
       { owner: 'acme', repo: 'widgets', number: 1, title: 'Change line ten', author: 'octocat', updatedAt: '2026-10-03T09:15:00Z' },
     ];
@@ -734,6 +734,7 @@ describe('pull requests awaiting review', () => {
         expect(settingsForm).toContain(repo);
       }
       expect(repos.map(repo => settingsForm.indexOf(repo))).toEqual(repos.map(repo => settingsForm.indexOf(repo)).sort((a, b) => a - b));
+      expect(settingsForm).toContain('Repositories with an open pull request in your lists. Uncheck one to leave its pull requests out.');
       expect(settingsForm).not.toContain('unhide-pull');
       const hiddenList = page.slice(page.indexOf('<h3>Hidden pull requests</h3>'));
       expect(hiddenList).toContain('<a href="https://github.com/acme/widgets/pull/2">acme/widgets#2</a>');
