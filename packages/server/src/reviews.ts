@@ -678,9 +678,11 @@ export class Reviews {
     githubCommentId?: number | null;
     /** A step of a walkthrough of this session; any other id throws `UnknownStepError`. */
     stepId?: string;
+    /** When the first comment was written, for one written elsewhere first; now by default. */
+    createdAt?: string;
   }): Promise<CommentThread> {
     const threadId = randomUUID();
-    const now = new Date().toISOString();
+    const now = input.createdAt ?? new Date().toISOString();
     await this.db.transaction(async tx => {
       if (input.stepId !== undefined && !(await stepInSession(tx, input.userId, input.sessionId, input.stepId))) {
         throw new UnknownStepError(`Step ${input.stepId} is not in a walkthrough of this session`);
@@ -754,8 +756,14 @@ export class Reviews {
     return rows.map(row => rowToThread(row, comments.get(row.id) ?? []));
   }
 
-  async addReply(userId: string, threadId: string, body: string, author: CommentAuthor, kind: CommentKind = 'review'): Promise<Comment> {
-    const now = new Date().toISOString();
+  async addReply(
+    userId: string,
+    threadId: string,
+    body: string,
+    author: CommentAuthor,
+    kind: CommentKind = 'review',
+    now = new Date().toISOString(),
+  ): Promise<Comment> {
     const id = await this.db.transaction(async tx => {
       const commentId = await insertComment(tx, userId, threadId, author, body, kind, now);
       // A person answering a finding reopens it; an agent's note on it does not.

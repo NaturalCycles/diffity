@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { ReviewRun, ReviewState } from '@diffity/api';
 import { ReviewBanner } from '../src/components/layout/review-banner';
@@ -112,11 +112,35 @@ describe('the review banner', () => {
     expect(screen.getByTestId('review-banner').textContent).toContain('Updating the review for the new commits');
   });
 
-  it('offers a review with nobody listening when diffity has a routine to call', () => {
+  it('offers a review with nobody listening when diffity has a routine to call, and says the routine is called', () => {
     const onRequestReview = vi.fn();
     render(<ReviewBanner review={run('none')} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentReachable onRequestReview={onRequestReview} />);
+    expect(screen.getByTestId('review-banner').textContent).toContain('Diffity calls your routine when you ask.');
+    expect(screen.getByTestId('review-banner').textContent).not.toContain('An agent is listening');
     fireEvent.click(screen.getByRole('button', { name: 'Ask your agent to review' }));
     expect(onRequestReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a queued review called the routine rather than waiting on a listening agent', () => {
+    render(<ReviewBanner review={run('queued')} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentReachable agentCalled />);
+    expect(screen.getByTestId('review-banner').textContent).toContain('Agent called, starting…');
+  });
+
+  it('says a failed routine call, what to check on Settings, and offers to ask again', () => {
+    const onRequestReview = vi.fn();
+    for (const state of ['queued', 'stale'] as const) {
+      render(
+        <ReviewBanner review={run(state)} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentReachable callFailed onRequestReview={onRequestReview} />,
+      );
+      const shown = screen.getByRole('alert');
+      expect(shown.dataset.state).toBe('call-failed');
+      expect(shown.textContent).toContain('Diffity could not call your routine');
+      expect(shown.textContent).toContain('Check the fire URL and key');
+      expect(within(shown).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings#call-agent');
+      fireEvent.click(within(shown).getByRole('button', { name: 'Ask again' }));
+      cleanup();
+    }
+    expect(onRequestReview).toHaveBeenCalledTimes(2);
   });
 
   it('offers to open only a review that finished while the page was open', () => {

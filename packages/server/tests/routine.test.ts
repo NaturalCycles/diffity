@@ -154,8 +154,10 @@ describe('calling the routine', () => {
     expect(await firedAt(session.id)).toBeNull();
   });
 
-  it('answers the request as usual when the routine fails, and lets the next one try again', async () => {
+  it('answers the request as usual when the routine fails, tells the page, and lets the next one try again', async () => {
     const session = await shasSession(aliceId, fixture.base, fixture.mainTip);
+    const status = async () =>
+      (await fetch(`${server.base}/s/${session.id}/api/live/status`, { headers: { cookie: aliceCookie } })).json() as Promise<LiveStatusResponse>;
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       answer = 500;
@@ -163,11 +165,15 @@ describe('calling the routine', () => {
       expect(fired).toHaveLength(1);
       expect(await firedAt(session.id)).toBeNull();
       expect(errors).toHaveBeenCalledWith(`routine fire failed for session ${session.id}: 500`);
+      const failed = await status();
+      expect(failed.calledAt).toBeNull();
+      expect(Date.now() - Date.parse(failed.callFailedAt!)).toBeLessThan(5000);
 
       answer = 200;
       expect((await ask(session.id)).status).toBe(200);
       expect(fired).toHaveLength(2);
       expect(await firedAt(session.id)).not.toBeNull();
+      expect((await status()).callFailedAt).toBeNull();
     } finally {
       errors.mockRestore();
     }

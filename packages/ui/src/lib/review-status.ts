@@ -49,20 +49,31 @@ export function offersReviewRequest(review: ReviewRun, unreviewed: boolean): boo
 }
 
 const UPDATING = 'Updating the review for the new commits';
+const AGENT_CALLED = 'Agent called, starting…';
+const ROUTINE_FAILED = 'Diffity could not call your routine';
 
 /**
  * How far the agent's review has come, in words; null when there is nothing to say. A review being
- * updated for a newer head says so in place of the first review's label.
+ * updated for a newer head says so in place of the first review's label. `agentCalled` and
+ * `callFailed` hold only while no agent listens: diffity called the user's routine, or the call failed.
  */
 export function reviewStatus(
   review: ReviewRun,
-  context: { findings: number; agentCalled: boolean; ready: boolean },
+  context: { findings: number; agentCalled: boolean; ready: boolean; callFailed?: boolean },
   now: Date = new Date(),
 ): ReviewStatus | null {
   const ago = (at: string) => dayjs(at).from(now);
+  if ((review.state === 'queued' || review.state === 'stale') && context.callFailed) {
+    return { label: ROUTINE_FAILED, detail: '' };
+  }
   switch (review.state) {
-    case 'queued':
-      return { label: review.update ? UPDATING : 'Queued for your agent', detail: review.queuedAt ? `since ${ago(review.queuedAt)}` : '' };
+    case 'queued': {
+      const since = review.queuedAt ? `since ${ago(review.queuedAt)}` : '';
+      if (review.update) {
+        return { label: UPDATING, detail: since };
+      }
+      return { label: context.agentCalled ? AGENT_CALLED : 'Queued for your agent', detail: since };
+    }
     case 'claimed':
       return { label: review.update ? UPDATING : 'Your agent picked this up…', detail: review.queuedAt ? `queued ${ago(review.queuedAt)}` : '' };
     case 'reviewing': {
@@ -73,7 +84,7 @@ export function reviewStatus(
       return { label: review.update ? UPDATING : 'Reviewing…', detail: `${found}${started}${note}` };
     }
     case 'stale':
-      return { label: context.agentCalled ? 'Agent called, starting…' : 'No agent picked this up', detail: '' };
+      return { label: context.agentCalled ? AGENT_CALLED : 'No agent picked this up', detail: '' };
     case 'done':
       return context.ready ? { label: 'Review ready', detail: '' } : null;
     default:

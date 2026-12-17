@@ -90,7 +90,7 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     '/api/threads': threads,
     '/api/tours': [],
     '/api/github/details': details,
-    '/api/live/status': { listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false },
+    '/api/live/status': { listening: false, lastPollAt: null, working: 0, calledAt: null, callFailedAt: null, routine: false },
     '/api/github/pull-comments': { pulled: 0, resolved: 0, skipped: 0, resolutionUnavailable: false, unmapped: 0 },
     '/api/copy': copyAnswer,
   };

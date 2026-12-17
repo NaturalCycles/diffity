@@ -129,6 +129,8 @@ export interface LiveStatusResponse {
   working: number;
   /** When diffity last fired the user's routine for this session, while that call is still expected to arrive. */
   calledAt: string | null;
+  /** When diffity's last call to the user's routine for this session failed; null once a later call went through. */
+  callFailedAt: string | null;
   /** Diffity has a routine to call for this user when no agent is listening. */
   routine: boolean;
 }

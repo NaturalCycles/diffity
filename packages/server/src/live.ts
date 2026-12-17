@@ -82,16 +82,22 @@ export interface LiveStatus {
   lastPollAt: string | null;
   working: number;
   calledAt: string | null;
+  callFailedAt: string | null;
 }
 
 /** An agent that holds a request has stopped polling to work on it, and still counts as listening. */
-function liveStatus(polls: (number | null | undefined)[], working: number, now: number, calledAt: string | null = null): LiveStatus {
+function liveStatus(
+  polls: (number | null | undefined)[],
+  working: number,
+  now: number,
+  routine: { calledAt: string | null; callFailedAt: string | null } = { calledAt: null, callFailedAt: null },
+): LiveStatus {
   const latest = Math.max(...polls.map(poll => poll ?? -Infinity));
   return {
     listening: now - latest < LISTENING_WINDOW_MS || working > 0,
     lastPollAt: Number.isFinite(latest) ? new Date(latest).toISOString() : null,
     working,
-    calledAt,
+    ...routine,
   };
 }
 
@@ -289,14 +295,17 @@ export class Live {
 
   /** An agent listens on a session when it waits on that session or on everything of the user's. */
   async status(userId: string, sessionId: string, now = Date.now()): Promise<LiveStatus> {
-    const row = await this.db.one<{ session_poll: number | null; user_poll: number | null; fired: number | null }>(
-      `SELECT s.live_polled_at AS session_poll, u.live_polled_at AS user_poll, s.routine_fired_at AS fired
+    const row = await this.db.one<{ session_poll: number | null; user_poll: number | null; fired: number | null; failed: number | null }>(
+      `SELECT s.live_polled_at AS session_poll, u.live_polled_at AS user_poll, s.routine_fired_at AS fired, s.routine_failed_at AS failed
          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1 AND s.user_id = $2`,
       [sessionId, userId],
     );
     const fired = row?.fired ?? null;
-    const calledAt = fired !== null && now - fired < ROUTINE_COOLDOWN_MS ? new Date(fired).toISOString() : null;
-    return liveStatus([row?.session_poll, row?.user_poll], row ? await this.working(userId, sessionId, now) : 0, now, calledAt);
+    const failed = row?.failed ?? null;
+    return liveStatus([row?.session_poll, row?.user_poll], row ? await this.working(userId, sessionId, now) : 0, now, {
+      calledAt: fired !== null && now - fired < ROUTINE_COOLDOWN_MS ? new Date(fired).toISOString() : null,
+      callFailedAt: failed !== null ? new Date(failed).toISOString() : null,
+    });
   }
 
   /** Whether an agent waits on the user's whole queue, which is what a new session's review needs. */
@@ -307,12 +316,15 @@ export class Live {
 
   /**
    * Requests an agent holds and has not answered yet, plus reviews it has started and not finished,
-   * on one session or across the user's. A review outlasts its claim, so it counts on its own.
+   * on one session or across the user's. A review outlasts its claim, so it counts on its own, and
+   * its claimed request is not counted a second time.
    */
   private async working(userId: string, sessionId: string | null, now: number): Promise<number> {
     const row = await this.db.one<{ n: number | string }>(
-      `SELECT (SELECT count(*) FROM live_requests
-                WHERE user_id = $1 AND ($2::text IS NULL OR session_id = $2) AND answered_at IS NULL AND claim_expires_at > $3)
+      `SELECT (SELECT count(*) FROM live_requests q
+                WHERE q.user_id = $1 AND ($2::text IS NULL OR q.session_id = $2) AND q.answered_at IS NULL AND q.claim_expires_at > $3
+                  AND NOT (q.kind = 'review' AND EXISTS (
+                    SELECT 1 FROM sessions s WHERE s.id = q.session_id AND s.review_started_at IS NOT NULL AND s.review_finished_at IS NULL)))
             + (SELECT count(*) FROM sessions
                 WHERE user_id = $1 AND ($2::text IS NULL OR id = $2) AND review_started_at IS NOT NULL AND review_finished_at IS NULL) AS n`,
       [userId, sessionId, now],

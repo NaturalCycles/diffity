@@ -17,14 +17,15 @@ function form(listening: boolean, onAsk?: (body: string) => void, onSubmit = vi.
   return onSubmit;
 }
 
-describe('Ask Claude on the comment box', () => {
+describe('Ask the agent on the comment box', () => {
   it('hands the text to the agent while one is listening', async () => {
     const user = userEvent.setup({ delay: null });
     const onAsk = vi.fn();
     const onSubmit = form(true, onAsk);
 
-    const ask = screen.getByRole('button', { name: 'Ask Claude' });
+    const ask = screen.getByRole('button', { name: 'Ask the agent' });
     expect(ask).toHaveProperty('disabled', true);
+    expect(screen.queryByTestId('ask-note')).toBeNull();
     await user.type(screen.getByPlaceholderText('Leave a comment'), 'why this?');
     expect(ask).toHaveProperty('disabled', false);
     await user.click(ask);
@@ -38,9 +39,9 @@ describe('Ask Claude on the comment box', () => {
     form(false, vi.fn());
 
     await user.type(screen.getByPlaceholderText('Leave a comment'), 'why this?');
-    const ask = screen.getByRole('button', { name: 'Ask Claude' });
+    const ask = screen.getByRole('button', { name: 'Ask the agent' });
     expect(ask).toHaveProperty('disabled', true);
-    expect(ask.parentElement?.getAttribute('title')).toBe('No agent is listening on this review');
+    expect(screen.getByTestId('ask-note').textContent).toBe('No agent is listening on this review, and no routine is set up to call one.');
   });
 
   it('asks with nobody listening when diffity has a routine to call', async () => {
@@ -53,15 +54,15 @@ describe('Ask Claude on the comment box', () => {
     );
 
     await user.type(screen.getByPlaceholderText('Leave a comment'), 'why this?');
-    const ask = screen.getByRole('button', { name: 'Ask Claude' });
-    expect(ask.parentElement?.getAttribute('title')).toBe('Ask; diffity calls your routine to answer');
+    const ask = screen.getByRole('button', { name: 'Ask the agent' });
+    expect(screen.getByTestId('ask-note').textContent).toBe('Diffity calls your routine to answer.');
     await user.click(ask);
     expect(onAsk).toHaveBeenCalledWith('why this?');
   });
 
   it('is not offered where nothing can be asked', () => {
     form(true);
-    expect(screen.queryByRole('button', { name: 'Ask Claude' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask the agent' })).toBeNull();
   });
 
   it('asks from a reply', async () => {
@@ -82,7 +83,7 @@ describe('Ask Claude on the comment box', () => {
 
     await user.click(screen.getByText('Reply'));
     await user.type(screen.getByPlaceholderText('Reply...'), 'really?');
-    await user.click(screen.getByRole('button', { name: 'Ask Claude' }));
+    await user.click(screen.getByRole('button', { name: 'Ask the agent' }));
 
     expect(onAskReply).toHaveBeenCalledWith('really?');
   });

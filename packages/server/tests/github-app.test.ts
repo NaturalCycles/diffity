@@ -229,3 +229,18 @@ describe('the App acting as itself', () => {
     await expect(app.installationToken('acme', 'elsewhere')).rejects.toThrow(/404 for GET \/repos\/acme\/elsewhere\/installation: Not Found/);
   });
 });
+
+describe('checking a pasted token', () => {
+  it('names the login, a refused token, and a GitHub that gave no answer about it', async () => {
+    github.logins['ghp_known'] = 'alice';
+    const api = new GitHubApi(github.url);
+    expect(await api.checkToken('ghp_known')).toEqual({ login: 'alice' });
+    expect(await api.checkToken('ghp_unknown')).toBe('rejected');
+    const down = new GitHubApi(github.url, async () => new Response('{"message":"Server Error"}', { status: 502 }));
+    expect(await down.checkToken('ghp_known')).toBe('unreachable');
+    const offline = new GitHubApi(github.url, async () => {
+      throw new TypeError('fetch failed');
+    });
+    expect(await offline.checkToken('ghp_known')).toBe('unreachable');
+  });
+});

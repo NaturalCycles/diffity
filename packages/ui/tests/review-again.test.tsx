@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { parseDiff } from '@diffity/parser';
@@ -75,7 +75,7 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     '/api/diff': diff,
     '/api/threads': threads,
     '/api/tours': [],
-    '/api/live/status': { listening: true, lastPollAt: new Date().toISOString(), working: 0, calledAt: null, routine: false },
+    '/api/live/status': { listening: true, lastPollAt: new Date().toISOString(), working: 0, calledAt: null, callFailedAt: null, routine: false },
   };
   if (!(pathname in answers)) {
     return Promise.resolve(Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 }));
@@ -178,7 +178,8 @@ describe.each(['flow', 'diff'] as const)('an unreviewed session in the %s', mode
     expect(screen.getByTestId('review-banner').dataset.state).toBe('none');
     openMenu();
     expect(screen.queryByRole('button', { name: REVIEW_AGAIN })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Ask your agent to review' }));
+    expect(screen.queryAllByTestId('review-next-step')).toHaveLength(mode === 'flow' ? 1 : 0);
+    fireEvent.click(within(screen.getByTestId('review-banner')).getByRole('button', { name: 'Ask your agent to review' }));
     await waitFor(() => expect(posted).toEqual(['/api/review-request']));
   });
 });

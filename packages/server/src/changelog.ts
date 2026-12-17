@@ -12,6 +12,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 32,
+    date: '2026-12-17',
+    title: 'Settings says what happened',
+    text: 'Settings shows “Saved.” after a save, shows errors on the page itself, and fits a phone screen. A pasted GitHub token is checked with GitHub first, and a token GitHub refuses is not saved.',
+  },
+  {
+    id: 31,
+    date: '2026-12-17',
+    title: 'Clearer counts on Sessions',
+    text: 'One review counts once in “Agent working on”, and drafts left out of the pull requests awaiting your review are counted apart from the filters you set. Comments brought in from GitHub show when they were written.',
+  },
+  {
+    id: 30,
+    date: '2026-12-17',
+    title: 'Ask the agent',
+    text: 'The button that sends a question to the agent is called “Ask the agent” everywhere. When nobody can answer, the reason shows next to it.',
+  },
+  {
+    id: 29,
+    date: '2026-12-17',
+    title: 'Next step for an unreviewed session',
+    text: 'The brief of a session no agent has reviewed offers to ask your agent, or says how to get one, and links to the plain diff.',
+  },
+  {
+    id: 28,
+    date: '2026-12-17',
+    title: 'Routine calls you can see',
+    text: 'The review page says when diffity calls your routine, rather than that an agent is listening. When the call fails, it says so and points to the fire URL and key on Settings.',
+  },
+  {
     id: 27,
     date: '2026-12-17',
     title: 'Back and unknown addresses',

@@ -202,10 +202,11 @@ describe('pulling comments', () => {
     expect(threads.find(t => t.id === sent.id)?.status).toBe('resolved');
     const pulled = threads.find(t => t.githubCommentId === 1)!;
     expect(pulled).toMatchObject({ filePath: 'src.ts', side: 'new', startLine: 12, endLine: 12 });
-    expect(pulled.comments.map(c => [c.author, c.body])).toEqual([
-      [{ name: 'carol', type: 'user' }, 'Why?'],
-      [{ name: 'ci-bot', type: 'agent' }, 'Because'],
+    expect(pulled.comments.map(c => [c.author, c.body, c.createdAt])).toEqual([
+      [{ name: 'carol', type: 'user' }, 'Why?', '2026-09-03T10:00:00.000Z'],
+      [{ name: 'ci-bot', type: 'agent' }, 'Because', '2026-09-03T10:00:00.000Z'],
     ]);
+    expect(pulled.createdAt).toBe('2026-09-03T10:00:00.000Z');
 
     const again = await post(prSession.id, '/github/pull-comments', { sessionId: prSession.id });
     expect(again.body).toMatchObject({ pulled: 0, skipped: 2 });

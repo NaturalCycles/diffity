@@ -108,6 +108,7 @@ export function DiffPage() {
   const liveStatus = useQuery(liveStatusOptions(sessionId)).data;
   const agentListening = !!liveStatus?.listening;
   const agentCalled = !agentListening && !!liveStatus?.calledAt;
+  const callFailed = !agentListening && !!liveStatus?.callFailedAt;
   const agentReachable = agentListening || !!liveStatus?.routine;
   const requestReview = useRequestReview();
 
@@ -631,6 +632,7 @@ export function DiffPage() {
             agentListening={agentListening}
             agentCalled={agentCalled}
             agentReachable={agentReachable}
+            callFailed={callFailed}
             onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
           />
         )}
@@ -638,7 +640,7 @@ export function DiffPage() {
           {waitingFor && (
             <ReviewWaiting
               review={waitingFor} findings={countOwnAgentFindings(threads)} agentListening={agentListening} agentCalled={agentCalled}
-              agentReachable={agentReachable} onRequestReview={() => requestReview.mutate()}
+              agentReachable={agentReachable} callFailed={callFailed} onRequestReview={() => requestReview.mutate()}
               prUrl={githubDetails?.prUrl ?? null} onOpenDiff={() => review.setMode('diff')}
             />
           )}
@@ -648,6 +650,7 @@ export function DiffPage() {
               githubDetailsLoading={githubDetailsLoading}
               theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
               pullNote={pullNote} onOpenInDiff={review.openInDiff} flowReview={flowReview} leaving={head.updating}
+              onOpenDiff={() => review.setMode('diff')} onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
             />
           )}
         </> : <>

@@ -23,8 +23,10 @@ const STYLE = `
   .error { color: var(--danger); }
   table { border-collapse: collapse; width: 100%; }
   td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  input[type=email], input[type=password], input[type=text] { font: inherit; padding: 6px 8px; min-width: 280px; }
-  textarea { font: inherit; padding: 6px 8px; max-width: 100%; }
+  input[type=email], input[type=password], input[type=text] { font: inherit; padding: 6px 8px; width: 280px; max-width: 100%; box-sizing: border-box; }
+  input.wide { width: 36em; }
+  textarea { font: inherit; padding: 6px 8px; max-width: 100%; box-sizing: border-box; }
+  .notice { color: var(--done); }
   button { font: inherit; padding: 6px 12px; cursor: pointer; }
   form.inline { display: inline; }
   summary { cursor: pointer; }
@@ -141,8 +143,16 @@ document.addEventListener('toggle', event => {
 }, true);
 `;
 
-/** A `button[data-copy]` copies the text of the element whose id it names. */
-export const SETTINGS_SCRIPT = `document.addEventListener('click', async event => {
+/**
+ * A `button[data-copy]` copies the text of the element whose id it names. The flag that shows the saved
+ * notice leaves the address, so a reload does not show it again.
+ */
+export const SETTINGS_SCRIPT = `if (new URLSearchParams(location.search).has('saved')) {
+  const url = new URL(location.href);
+  url.searchParams.delete('saved');
+  history.replaceState(null, '', url.pathname + url.search + url.hash);
+}
+document.addEventListener('click', async event => {
   const button = event.target instanceof Element ? event.target.closest('button[data-copy]') : null;
   if (!button) return;
   const source = document.getElementById(button.dataset.copy);

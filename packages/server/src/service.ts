@@ -77,8 +77,10 @@ export interface ReviewRequestRow extends ReviewRequest {
 
 export interface ReviewRequests {
   requests: ReviewRequestRow[];
-  /** How many the user's filters left out. */
+  /** How many the filters the user set left out: skipped repositories, hidden pull requests and skipped titles. */
   hidden: number;
+  /** How many drafts the rest left out because the user has not chosen to list drafts. */
+  drafts: number;
   /** When GitHub was asked, in epoch milliseconds; the answer is cached for a minute. */
   fetchedAt: number;
 }
@@ -257,8 +259,15 @@ export class ReviewService {
       return null;
     }
     const all = await found.requests;
-    const shown = filterReviewRequests(all, await this.users.settings(userId));
-    return { requests: await this.withSessions(userId, shown), hidden: all.length - shown.length, fetchedAt: found.at };
+    const settings = await this.users.settings(userId);
+    const filtered = filterReviewRequests(all, { ...settings, includeDrafts: true });
+    const shown = filterReviewRequests(all, settings);
+    return {
+      requests: await this.withSessions(userId, shown),
+      hidden: all.length - filtered.length,
+      drafts: filtered.length - shown.length,
+      fetchedAt: found.at,
+    };
   }
 
   /** Null when the user has no GitHub access to ask with. */
@@ -1230,15 +1239,22 @@ export class ReviewService {
           body: first.body,
           author: { name: first.authorName, type: first.authorType },
           githubCommentId: thread.firstCommentId,
+          createdAt: storedTime(first.createdAt),
         });
         for (const reply of rest) {
-          await this.reviews.addReply(userId, created.id, reply.body, { name: reply.authorName, type: reply.authorType });
+          await this.reviews.addReply(userId, created.id, reply.body, { name: reply.authorName, type: reply.authorType }, 'review', storedTime(reply.createdAt));
         }
         pulled++;
       }
       return { pulled, skipped, resolved: settled.length, resolutionUnavailable: remoteState === null, unmapped: unmappable.size };
     });
   }
+}
+
+/** A time from GitHub in the form this server stores; one it cannot read is now. */
+function storedTime(at: string): string {
+  const ms = Date.parse(at);
+  return new Date(Number.isNaN(ms) ? Date.now() : ms).toISOString();
 }
 
 /** Only the finding travels, never the conversation that followed it. */

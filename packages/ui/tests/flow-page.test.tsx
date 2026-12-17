@@ -158,6 +158,8 @@ interface HarnessProps {
   leaving?: boolean;
   /** Fields of the session's info that a test sets, such as the review and its update. */
   infoExtra?: Partial<RepoInfoResponse>;
+  onOpenDiff?: () => void;
+  onRequestReview?: () => void;
 }
 
 let setPageMode: (mode: ReviewMode | null) => void = () => {};
@@ -196,6 +198,8 @@ function Harness(props: HarnessProps) {
       leaving={props.leaving ?? false}
       pullNote={null}
       onOpenInDiff={vi.fn()}
+      onOpenDiff={props.onOpenDiff ?? vi.fn()}
+      onRequestReview={props.onRequestReview}
       flowReview={flowReview}
     />
     </AgentReachableContext.Provider>
@@ -566,7 +570,8 @@ describe('a decision', () => {
     await user.click(screen.getByRole('button', { name: 'Ask the agent' }));
     await user.type(screen.getByPlaceholderText('What do you want to know?'), 'Why one more?{Control>}{Enter}{/Control}');
 
-    expect(screen.getByRole('button', { name: 'Ask Claude' })).toHaveProperty('disabled', true);
+    expect(sendToAgent()).toHaveProperty('disabled', true);
+    expect(screen.getByTestId('ask-note').textContent).toContain('No agent is listening on this review');
     expect(requests.some(request => request.method === 'POST' && request.path === '/api/threads')).toBe(false);
   });
 
@@ -577,9 +582,9 @@ describe('a decision', () => {
     await user.click(screen.getByRole('button', { name: /Start here/ }));
     await user.click(screen.getByRole('button', { name: 'Ask the agent' }));
     expect(screen.queryByPlaceholderText(/What should the author explain/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Ask Claude' })).toBeTruthy();
+    expect(sendToAgent()).toBeTruthy();
     await user.type(screen.getByPlaceholderText('What do you want to know?'), 'Why one more?');
-    await user.click(screen.getByRole('button', { name: 'Ask Claude' }));
+    await user.click(sendToAgent());
 
     await waitFor(() => expect(requests.some(request => request.method === 'POST' && request.path === '/api/threads')).toBe(true));
     expect(requests.find(request => request.method === 'POST' && request.path === '/api/threads')?.body).toMatchObject({
@@ -870,6 +875,28 @@ describe('the brief before an agent has reviewed the change', () => {
 
     await user.click(groups.getByRole('button', { name: /^src/ }));
     expect(groups.getByRole('button', { name: 'src/core.ts' })).toBeTruthy();
+  });
+
+  it('offers to ask the agent diffity can reach, and the plain diff', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onRequestReview = vi.fn();
+    const onOpenDiff = vi.fn();
+    mount({ threads: [], infoExtra: { review: none }, onRequestReview, onOpenDiff });
+
+    const next = within(screen.getByTestId('review-next-step'));
+    await user.click(next.getByRole('button', { name: 'Ask your agent to review' }));
+    await user.click(next.getByRole('button', { name: 'Read the plain diff' }));
+    expect(onRequestReview).toHaveBeenCalledTimes(1);
+    expect(onOpenDiff).toHaveBeenCalledTimes(1);
+  });
+
+  it('says how to get a review when no agent can be asked', () => {
+    mount({ threads: [], agentReachable: false, infoExtra: { review: none }, onRequestReview: vi.fn() });
+
+    const next = screen.getByTestId('review-next-step');
+    expect(within(next).queryByRole('button', { name: 'Ask your agent to review' })).toBeNull();
+    expect(next.textContent).toContain('ask an agent that has the diffity connector, in a chat: “Review this pull request with diffity”');
+    expect(within(next).getByRole('button', { name: 'Read the plain diff' })).toBeTruthy();
   });
 
   it('shows the counts once an agent has left a finding', () => {
@@ -1748,3 +1775,8 @@ describe('the comment editor of a finding', () => {
     expect(box.style.height).toBe('200px');
   });
 });
+
+/** The question form's own button: it comes before the card's button that opened the form, which shares its name. */
+function sendToAgent(): HTMLElement {
+  return screen.getAllByRole('button', { name: 'Ask the agent' })[0];
+}

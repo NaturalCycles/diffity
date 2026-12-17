@@ -1,8 +1,12 @@
+import { useContext } from 'react';
 import type { DiffFile } from '@diffity/parser';
+import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
+import { appBase } from '../../lib/base';
 import type { FlowItemKind } from '../../lib/flow-items';
 import type { GroupSummary } from '../../lib/file-groups';
 import { cn } from '../../lib/cn';
 import { BriefGroup } from './brief-group';
+import { FlowButton } from './flow-button';
 import { SeverityChip } from './severity-chip';
 
 interface BriefProps {
@@ -22,6 +26,11 @@ interface BriefProps {
   carriedFrom: string | null;
   /** No agent has reviewed the change and the session holds nothing to decide, so the counts would read as a result. */
   unreviewed: boolean;
+  /** The pull request on GitHub; null for a session without one. */
+  prUrl: string | null;
+  /** Absent where the reader may not ask for a review. */
+  onRequestReview?: () => void;
+  onOpenDiff: () => void;
   /** The order the reader chose for the three parts, which the entry cards follow. */
   sectionOrder: readonly FlowItemKind[];
   groups: GroupSummary[];
@@ -35,8 +44,8 @@ interface BriefProps {
 
 export function Brief(props: BriefProps) {
   const {
-    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, unreviewed, sectionOrder, groups, filesByPath, theme,
-    onStart, onOpenFile, onReviewFinding, onOpenOnPr,
+    title, summary, files, linesChanged, severityCounts, severities, findings, decisions, interfaces, onPr, carriedFrom, unreviewed, prUrl, sectionOrder, groups,
+    filesByPath, theme, onRequestReview, onOpenDiff, onStart, onOpenFile, onReviewFinding, onOpenOnPr,
   } = props;
   // Without an agent's review the counts would read as its result, unless the reader has items of their own.
   const showCounts = !unreviewed || findings + decisions + interfaces > 0;
@@ -57,7 +66,10 @@ export function Brief(props: BriefProps) {
           </p>
         )}
         {unreviewed && (
-          <p className="text-base text-text" data-testid="not-reviewed">No agent has reviewed this change yet.</p>
+          <>
+            <p className="text-base text-text" data-testid="not-reviewed">No agent has reviewed this change yet.</p>
+            <ReviewNextStep prUrl={prUrl} onRequestReview={onRequestReview} onOpenDiff={onOpenDiff} />
+          </>
         )}
       </section>
 
@@ -134,6 +146,35 @@ export function Brief(props: BriefProps) {
           ))}
         </ul>
       </section>
+    </div>
+  );
+}
+
+/**
+ * What to do about a change no agent reviewed: ask the agent diffity can reach, or else how to get one,
+ * and the plain diff to read meanwhile.
+ */
+function ReviewNextStep(props: { prUrl: string | null; onRequestReview?: () => void; onOpenDiff: () => void }) {
+  const { prUrl, onRequestReview, onOpenDiff } = props;
+  const listening = useContext(AgentListeningContext);
+  const reachable = useContext(AgentReachableContext) || listening;
+  // Only the hosted server serves a review under a base path, and only it has the Settings page.
+  const hosted = appBase() !== '';
+  return (
+    <div className="flex flex-col gap-3" data-testid="review-next-step">
+      {reachable && onRequestReview ? (
+        <div>
+          <FlowButton variant="primary" onClick={onRequestReview}>Ask your agent to review</FlowButton>
+        </div>
+      ) : (
+        <p className="max-w-[64ch] text-sm text-text-secondary">
+          To get a review, ask an agent that has the diffity connector, in a chat: “Review {prUrl ?? 'this pull request'} with diffity”.
+          {hosted && <> <a href="/settings#connect-agent" className="text-accent underline">Settings</a> shows how to connect one.</>}
+        </p>
+      )}
+      <div>
+        <FlowButton variant="secondary" onClick={onOpenDiff}>Read the plain diff</FlowButton>
+      </div>
     </div>
   );
 }

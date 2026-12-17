@@ -26,6 +26,10 @@ export function CommentForm(props: CommentFormProps) {
   const called = useContext(AgentCalledContext);
   const reachable = useContext(AgentReachableContext) || listening;
   const readOnly = useReadOnly();
+  const askNote = readOnly ? READ_ONLY_TITLE
+    : !reachable ? 'No agent is listening on this review, and no routine is set up to call one.'
+      : listening ? null
+        : called ? 'Agent called, starting…' : 'Diffity calls your routine to answer.';
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -91,8 +95,10 @@ export function CommentForm(props: CommentFormProps) {
           className="w-full px-3 py-2 text-sm bg-bg text-text resize-y outline-none placeholder:text-text-muted min-h-[80px]"
         />
       </div>
-      <div className="flex items-center gap-2 px-1.5 pb-1.5">
-        <div className="flex-1" />
+      <div className="flex flex-wrap items-center gap-2 px-1.5 pb-1.5">
+        {onAsk && askNote
+          ? <span className="flex-1 min-w-0 px-1.5 text-xs text-text-secondary" data-testid="ask-note">{askNote}</span>
+          : <div className="flex-1" />}
         <button
           onClick={onCancel}
           className="px-3 py-1.5 text-xs font-medium rounded-md text-text-secondary hover:bg-hover transition-colors cursor-pointer"
@@ -100,20 +106,14 @@ export function CommentForm(props: CommentFormProps) {
           Cancel
         </button>
         {onAsk && (
-          <span
-            title={readOnly ? READ_ONLY_TITLE : listening
-              ? 'Ask the agent that wrote this review; it answers in this thread.'
-              : called ? 'Agent called, starting…'
-                : reachable ? 'Ask; diffity calls your routine to answer' : 'No agent is listening on this review'}
+          <button
+            onClick={() => send(onAsk)}
+            disabled={readOnly || !reachable || !body.trim() || sending}
+            title={listening ? 'Ask the agent that wrote this review; it answers in this thread.' : undefined}
+            className="px-3 py-1.5 text-xs font-medium rounded-md border border-accent/40 text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            <button
-              onClick={() => send(onAsk)}
-              disabled={readOnly || !reachable || !body.trim() || sending}
-              className="px-3 py-1.5 text-xs font-medium rounded-md border border-accent/40 text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-            >
-              Ask Claude
-            </button>
-          </span>
+            Ask the agent
+          </button>
         )}
         {onSubmit && (
           <button

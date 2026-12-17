@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 
-/** Whether an agent is waiting for questions on this session, which is what "Ask Claude" needs. */
+/** Whether an agent is waiting for questions on this session, which is what "Ask the agent" needs. */
 export const AgentListeningContext = createContext(false);
 
 /** Diffity called the user's routine for this session, and no agent is listening yet. */

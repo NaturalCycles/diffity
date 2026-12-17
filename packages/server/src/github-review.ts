@@ -103,7 +103,8 @@ export interface PulledThread {
   startLine: number;
   endLine: number;
   firstCommentId: number;
-  comments: { body: string; authorName: string; authorType: 'user' | 'agent' }[];
+  /** `createdAt` is when the comment was written on GitHub. */
+  comments: { body: string; authorName: string; authorType: 'user' | 'agent'; createdAt: string }[];
 }
 
 /** Review comments as threads: each root on a line, with its replies. Outdated roots have no line. */
@@ -126,6 +127,7 @@ export function groupPulledThreads(comments: ReviewComment[]): PulledThread[] {
         body: c.body,
         authorName: c.login,
         authorType: c.isBot ? 'agent' as const : 'user' as const,
+        createdAt: c.createdAt,
       })),
     }));
 }

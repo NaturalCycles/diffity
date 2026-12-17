@@ -333,7 +333,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.get('/live/status', handle(async ({ user, session, access }, _req, res) => {
     if (access === 'guest') {
-      res.json({ listening: false, lastPollAt: null, working: 0, calledAt: null, routine: false } satisfies LiveStatusResponse);
+      res.json({ listening: false, lastPollAt: null, working: 0, calledAt: null, callFailedAt: null, routine: false } satisfies LiveStatusResponse);
       return;
     }
     res.json({ ...(await live.status(user.id, session.id)), routine: await routine.callableFor(user.id, session) } satisfies LiveStatusResponse);

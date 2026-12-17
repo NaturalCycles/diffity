@@ -109,8 +109,8 @@ describe('groupPulledThreads', () => {
     expect(threads).toEqual([{
       filePath: 'src.ts', side: 'old', startLine: 1, endLine: 2, firstCommentId: 1,
       comments: [
-        { body: 'Finding', authorName: 'me', authorType: 'user' },
-        { body: 'Reply', authorName: 'bot', authorType: 'agent' },
+        { body: 'Finding', authorName: 'me', authorType: 'user', createdAt: '2026-09-01T00:00:00Z' },
+        { body: 'Reply', authorName: 'bot', authorType: 'agent', createdAt: '2026-09-01T00:00:00Z' },
       ],
     }]);
   });

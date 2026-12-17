@@ -289,6 +289,12 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE github_oauth_states ADD COLUMN next TEXT;
     `,
   },
+  {
+    version: 12,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN routine_failed_at BIGINT;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

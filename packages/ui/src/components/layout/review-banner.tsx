@@ -18,6 +18,8 @@ interface ReviewBannerProps {
   agentCalled?: boolean;
   /** Diffity has a routine to call for this user, so a review asked for now gets picked up even with no agent listening. */
   agentReachable?: boolean;
+  /** Diffity's last call to the user's routine for this session failed, and no agent is listening. */
+  callFailed?: boolean;
   onRequestReview?: () => void;
 }
 
@@ -28,10 +30,13 @@ const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
  * finished looking" is the difference between approving a change and approving it too early.
  */
 export function ReviewBanner(props: ReviewBannerProps) {
-  const { review, findings, ready, onOpenReview, unreviewed, agentListening = false, agentCalled = false, agentReachable = false, onRequestReview } = props;
+  const {
+    review, findings, ready, onOpenReview, unreviewed, agentListening = false, agentCalled = false, agentReachable = false, callFailed = false,
+    onRequestReview,
+  } = props;
   const readOnly = useReadOnly();
   const canRequest = canAskForReview(agentListening, agentReachable) && !!onRequestReview;
-  const status = reviewStatus(review, { findings, agentCalled, ready });
+  const status = reviewStatus(review, { findings, agentCalled, ready, callFailed });
   const requestButton = (label: string) => (
     <button
       type="button"
@@ -43,6 +48,16 @@ export function ReviewBanner(props: ReviewBannerProps) {
       {label}
     </button>
   );
+
+  if ((review.state === 'queued' || review.state === 'stale') && callFailed && status) {
+    return (
+      <div role="alert" data-testid="review-banner" data-state="call-failed" className={`${BAR} flex-wrap border-deleted/40 bg-deleted/10`}>
+        <span className="font-medium">{status.label}</span>
+        <span className="text-text-secondary"><RoutineFailedHint /></span>
+        {canRequest && <span className="ml-auto">{requestButton('Ask again')}</span>}
+      </div>
+    );
+  }
 
   if (review.state === 'queued' && status) {
     return (
@@ -103,13 +118,18 @@ export function ReviewBanner(props: ReviewBannerProps) {
   if (canRequest && offersReviewRequest(review, unreviewed)) {
     return (
       <div data-testid="review-banner" data-state={review.state} className={`${BAR} border-border bg-bg-secondary`}>
-        <span className="text-text-secondary">An agent is listening.</span>
+        <span className="text-text-secondary">{agentListening ? 'An agent is listening.' : 'Diffity calls your routine when you ask.'}</span>
         {requestButton(review.update ? 'Ask your agent to update the review' : 'Ask your agent to review')}
       </div>
     );
   }
 
   return null;
+}
+
+/** What to do about a routine diffity could not call. */
+export function RoutineFailedHint() {
+  return <>Check the fire URL and key under “Call an agent” on <a href="/settings#call-agent" className="text-accent underline">Settings</a>, then ask again.</>;
 }
 
 /** What to do about a review nobody picked up. */

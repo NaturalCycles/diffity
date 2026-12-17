@@ -274,7 +274,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
             url: request.url,
             session: request.session ? { ...request.session, url: service.sessionUrl(request.session.id) } : null,
           })),
-          hidden: found.hidden,
+          hidden: found.hidden + found.drafts,
         });
       }),
     );

@@ -18,6 +18,8 @@ export function useRequestReview() {
   return useMutation({
     mutationFn: requestReview,
     onSuccess: ({ sessionId, ...review }) => {
+      // The request called the user's routine, so whether that call went through is news.
+      void queryClient.invalidateQueries({ queryKey: ['live-status'] });
       const info = queryClient.getQueryData(repoInfoOptions().queryKey);
       // The review was asked for on the pull request's current head, which is another session.
       if (sessionId && info && sessionId !== info.sessionId) {
