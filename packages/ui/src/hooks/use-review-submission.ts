@@ -43,7 +43,13 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   const [restored, setRestored] = useState(draft !== null);
   const [event, setEvent] = useState<ReviewEvent>(draft?.event ?? 'COMMENT');
   const submittable = useMemo(() => threads.filter(isSubmittable), [threads]);
+  /**
+   * A thread's id when it goes by default, `+id` when the reader checked it, and `-id` when the
+   * reader unchecked it.
+   */
   const [selected, setSelected] = useState<Set<string>>(() => new Set(draft?.deselected.map(id => `-${id}`)));
+  /** Threads that go only when the reader checks them: on the flow's post screen, the findings not decided yet. */
+  const [undecided, setUndecided] = useState<ReadonlySet<string>>(NONE);
   const [summary, setSummary] = useState(draft?.summary ?? '');
   // A review needs no summary: each finding stands on its line. One is written only on request.
   const [summaryOpen, setSummaryOpen] = useState(draft?.summary != null);
@@ -53,7 +59,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   const [updating, setUpdating] = useState(false);
 
   // Everything open is selected by default, including threads arriving from the agent while
-  // the review is being put together; deselecting is the deliberate act.
+  // the review is being put together, unless `undecided` holds it; deselecting is the deliberate act.
   useEffect(() => {
     // The same set back when nothing is added, so a new but equal list of threads settles.
     setSelected(prev => {
@@ -88,6 +94,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       const next = new Set(prev);
       for (const id of late.deselected) {
         next.delete(id);
+        next.delete(`+${id}`);
         next.add(`-${id}`);
       }
       return next;
@@ -95,7 +102,8 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     setRestored(true);
   };
 
-  const chosen = submittable.filter(thread => selected.has(thread.id));
+  const isChosen = (id: string) => selected.has(`+${id}`) || (selected.has(id) && !undecided.has(id));
+  const chosen = submittable.filter(thread => isChosen(thread.id));
   const canSubmit = !!details && canSubmitReview({
     event,
     comments: chosen.length,
@@ -104,15 +112,18 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   });
 
   const toggle = (id: string) => {
+    const checked = isChosen(id);
     setSelected(prev => {
       const next = new Set(prev);
-      if (next.has(id)) {
+      if (checked) {
         next.delete(id);
+        next.delete(`+${id}`);
         // Remembered so the default-select effect does not re-add it.
         next.add(`-${id}`);
       } else {
         next.delete(`-${id}`);
         next.add(id);
+        next.add(`+${id}`);
       }
       return next;
     });
@@ -123,7 +134,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       setSelected(new Set(submittable.map(thread => `-${thread.id}`)));
       return;
     }
-    setSelected(new Set(submittable.map(thread => thread.id)));
+    setSelected(new Set(submittable.flatMap(thread => [thread.id, `+${thread.id}`])));
   };
 
   /** Opens the summary, starting from the general comments. */
@@ -167,6 +178,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         const next = new Set(prev);
         for (const id of sent) {
           next.delete(id);
+          next.delete(`+${id}`);
         }
         return next;
       });
@@ -227,7 +239,9 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     submittable,
     chosen,
     /** Whether a thread goes with the review. */
-    isChosen: (id: string) => selected.has(id),
+    isChosen,
+    undecided,
+    setUndecided,
     canSubmit,
     event,
     setEvent,
@@ -246,6 +260,8 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     submitLabel: submitLabel(event, chosen.length),
   };
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The comments the reader unchecked, from the markers alone: the list of threads can be empty

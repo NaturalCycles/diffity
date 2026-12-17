@@ -1006,7 +1006,13 @@ export function createApp(deps: AppDeps): express.Express {
       .send(html.replace('<head>', `<head><script>window.__DIFFITY_BASE__=${base};window.__DIFFITY_VERSION__=${version}</script>`));
   });
 
-  app.use((_req, res) => {
+  app.use(async (req, res) => {
+    if (req.method === 'GET' && !isProgramPath(req.path) && req.accepts(['json', 'html']) === 'html') {
+      await sendPage(res, 404, 'Not found', `<h1>Page not found</h1>
+        <p>There is no page at this address.</p>
+        <p><a href="/">Your sessions</a></p>`, await userFor(req));
+      return;
+    }
     res.status(404).json({ error: 'Not found' });
   });
 
@@ -1020,6 +1026,11 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   return app;
+}
+
+/** The API, MCP and discovery paths, whose clients take a 404 as JSON whatever they accept. */
+function isProgramPath(path: string): boolean {
+  return /^\/(api|mcp|\.well-known)(\/|$)/.test(path) || /^\/s\/[^/]+\/api(\/|$)/.test(path);
 }
 
 /**

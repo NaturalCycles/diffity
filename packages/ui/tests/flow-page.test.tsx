@@ -1159,6 +1159,7 @@ describe('threads already on the pull request', () => {
   });
 
   it('are not rows on the post screen, which leads to them from one line', async () => {
+    saveDecided('s1', ['finding:minor', 'finding:major']);
     const user = userEvent.setup({ delay: null });
     mount({ threads: all, details }, '/diff?mode=flow&at=post');
 
@@ -1284,9 +1285,24 @@ describe('posting from the last screen', () => {
 
   beforeEach(() => {
     answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? posted() : undefined);
+    saveDecided('s1', ['finding:minor', 'finding:major']);
   });
 
   afterEach(() => sessionStorage.clear());
+
+  it('leaves the findings passed with Decide later unchecked, and checks one once it is kept', async () => {
+    saveDecided('s1', ['step:d1']);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details });
+
+    await user.keyboard('jj');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    await user.keyboard('k');
+    expect(current()).toBe('Post');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(true);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+  });
 
   it('approves with the chosen comments in place, and stays on the screen', async () => {
     const user = userEvent.setup({ delay: null });
@@ -1376,6 +1392,27 @@ describe('posting from the last screen', () => {
     expect(link.getAttribute('rel')).toBe('noreferrer');
     expect(link.className).toContain('bg-accent');
     expect(note.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('leaves a finding not decided yet unchecked and says so, and sends it once the reader checks it', async () => {
+    saveDecided('s1', ['finding:major']);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    const undecided = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' });
+    expect(undecided.checked).toBe(false);
+    expect(undecided.closest('li')?.textContent).toContain('not decided');
+    const kept = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' });
+    expect(kept.checked).toBe(true);
+    expect(kept.closest('li')?.textContent).not.toContain('not decided');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 comment ready for the PR');
+
+    await user.click(undecided);
+    expect(undecided.checked).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].comments.map(comment => comment.threadId).sort()).toEqual(['major', 'minor']);
   });
 
   it('links to the pull request when GitHub gave no review link, and keeps the heading while there are new comments', () => {
@@ -1629,6 +1666,10 @@ describe('a review updated for a newer head', () => {
 describe('the comments on the post screen', () => {
   const long = finding('long', 'src/core.ts', 1, 'P2: `isReversal` checks only the sign.\n\nConsider also requiring `Math.abs(difference)`, and add a test for this case.');
   const short = finding('short', 'src/view.ts', 2, 'P3: The name is vague.');
+
+  beforeEach(() => {
+    saveDecided('s1', ['finding:long', 'finding:short']);
+  });
 
   afterEach(() => {
     clamp.exceeds = () => false;

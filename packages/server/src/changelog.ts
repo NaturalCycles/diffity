@@ -12,6 +12,30 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 27,
+    date: '2026-12-17',
+    title: 'Back and unknown addresses',
+    text: 'Back on the review page goes to the page you came from. An address with no page shows “Page not found” with a link to your sessions, or to the review inside a session.',
+  },
+  {
+    id: 26,
+    date: '2026-12-17',
+    title: 'Hide whitespace changes',
+    text: 'The options menu item now always reads “Hide whitespace changes” and shows On or Off, as Wrap lines does.',
+  },
+  {
+    id: 25,
+    date: '2026-12-17',
+    title: 'Sessions and Settings from a review',
+    text: 'The review page’s options menu links to Sessions and Settings. Its link to diffity’s own repository is now called “diffity on GitHub”.',
+  },
+  {
+    id: 24,
+    date: '2026-12-17',
+    title: 'Undecided findings are not posted',
+    text: 'On the post screen, a finding you have neither kept nor dismissed is unchecked and marked “not decided”. Check it to post it anyway.',
+  },
+  {
     id: 23,
     date: '2026-12-17',
     title: 'Changelog',

@@ -20,6 +20,7 @@ vi.mock('../src/hooks/use-highlighter', () => ({
 }));
 
 import { DiffPage } from '../src/components/diff/diff-page';
+import { saveDecided } from '../src/lib/flow-progress';
 
 const RAW_DIFF = `diff --git a/src/greeter.ts b/src/greeter.ts
 index 1111111..2222222 100644
@@ -276,6 +277,8 @@ describe('posting from the flow', () => {
     });
     try {
       document.title = 'diffity';
+      // Kept in the flow, so the post screen checks it.
+      saveDecided('s1', ['finding:t1']);
       mountDiffPage('/diff?mode=flow&at=post');
       const post = await screen.findByRole('button', { name: 'Post 1 comment' }, { timeout: 4000 });
       await waitFor(() => expect(document.title).toBe('● Greet the reviewer · acme/widgets#7'), { timeout: 4000 });
@@ -291,6 +294,7 @@ describe('posting from the flow', () => {
       await waitFor(() => expect(infoRequests).toBeGreaterThan(before));
     } finally {
       vi.stubGlobal('fetch', stubbedFetch);
+      localStorage.clear();
     }
   });
 });

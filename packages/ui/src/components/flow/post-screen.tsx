@@ -80,6 +80,7 @@ export function PostScreen(props: PostScreenProps) {
                   key={row.thread.id}
                   row={row}
                   checked={review.isChosen(row.thread.id)}
+                  undecided={review.undecided.has(row.thread.id)}
                   onToggle={() => review.toggle(row.thread.id)}
                 />
               ))}
@@ -230,8 +231,9 @@ function postRows(submittable: CommentThread[], toPost: Finding[]): PostRow[] {
   return rows;
 }
 
-function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => void }) {
-  const { row, checked, onToggle } = props;
+/** `undecided`: a finding the reader has neither kept nor dismissed, which goes only when they check it. */
+function PostRowItem(props: { row: PostRow; checked: boolean; undecided: boolean; onToggle: () => void }) {
+  const { row, checked, undecided, onToggle } = props;
   const readOnly = useReadOnly();
   const { thread, finding } = row;
   const place = placeOf(thread);
@@ -256,6 +258,7 @@ function PostRowItem(props: { row: PostRow; checked: boolean; onToggle: () => vo
             <SeverityChip severity={finding.severity} rank={finding.rank} className={checked ? undefined : 'opacity-60'} />
           )}
           <span className="font-mono text-xs text-text-secondary break-all">{place}</span>
+          {undecided && <span className="text-xs text-text-muted">not decided</span>}
         </label>
         <ClampedMarkdown content={findingOf(thread) ?? ''} className={cn('text-sm break-words', checked ? 'text-text' : 'opacity-70')} />
       </div>
