@@ -122,7 +122,7 @@ export function FlowPage(props: FlowPageProps) {
   // post screen. A comment the reader wrote, such as a question to the author, goes without a decision.
   const undecided = useMemo(
     () => new Set(readOnly ? [] : toDecide
-      .filter(finding => finding.thread.comments[0]?.author.type === 'agent' && !decided.has(findingDecidedKey(finding)))
+      .filter(finding => finding.thread.comments.find(comment => comment.kind === 'review')?.author.type === 'agent' && !decided.has(findingDecidedKey(finding)))
       .map(finding => finding.thread.id)),
     [readOnly, toDecide, decided],
   );
