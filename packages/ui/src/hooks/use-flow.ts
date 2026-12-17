@@ -321,14 +321,23 @@ export function useFlow(
     }
   }, [changesSeenKey, markDecided]);
 
+  // A dismissal calls `decideLeft` after its request, from an older render. The reader may have gone to another item
+  // and decided it meanwhile, so the screen and the decisions are read as they are now.
+  const latest = useRef({ screen, decided });
+  latest.current = { screen, decided };
+
   const decideShown = useCallback((replace: boolean) => {
     if (!current) {
       return;
     }
     markDecided(current.decidedKey);
-    const key = nextToDecideKey(items, current.key, decided);
+    const now = latest.current;
+    if (now.screen.kind !== 'item' || now.screen.key !== current.key) {
+      return;
+    }
+    const key = nextToDecideKey(items, current.key, now.decided);
     setScreen(key === null ? { kind: 'post' } : { kind: 'item', key }, { replace });
-  }, [current, items, decided, markDecided, setScreen]);
+  }, [current, items, markDecided, setScreen]);
 
   /**
    * Marks the shown item as decided and goes on to the next item after it that is still to decide, or to posting

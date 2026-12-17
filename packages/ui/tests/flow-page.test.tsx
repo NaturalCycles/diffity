@@ -359,6 +359,29 @@ describe('the findings', () => {
     expect(current()).toBe('Post');
   });
 
+  it('leaves the reader where they went while a dismissal was still under way', async () => {
+    const user = userEvent.setup({ delay: null });
+    let settle: () => void = () => {};
+    answer = (method, path) => (method === 'PATCH' && path === '/api/threads/major/status'
+      ? new Promise<Response>(resolve => {
+        settle = () => resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      })
+      : undefined);
+    const router = mount({ threads }, '/diff?mode=flow&at=finding%3Amajor');
+
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }));
+    await waitFor(() => expect(requests.some(request => request.method === 'PATCH')).toBe(true));
+    await user.keyboard('j');
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy();
+    await user.keyboard('k');
+    expect(current()).toBe('Post');
+
+    await act(async () => settle());
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toContain('finding:major'));
+    expect(new URLSearchParams(router.state.location.search).get('at')).toBe('post');
+    expect(current()).toBe('Post');
+  });
+
   it('answers the keys: j moves on without deciding, k keeps, p goes back', async () => {
     const user = userEvent.setup({ delay: null });
     mount({ threads });
