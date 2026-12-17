@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ReviewResult } from '@diffity/api';
 import { createReviewOnGitHub, MovedOnError, type GitHubDetails, type ReviewEvent } from '../lib/api';
@@ -49,7 +49,11 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
    */
   const [selected, setSelected] = useState<Set<string>>(() => new Set(draft ? draftMarkers(draft) : []));
   /** Threads that go only when the reader checks them: on the flow's post screen, the findings not decided yet. */
-  const [undecided, setUndecided] = useState<ReadonlySet<string>>(NONE);
+  const [undecided, setUndecidedState] = useState<ReadonlySet<string>>(NONE);
+  // The caller may hand over a new set with the same ids on every render; keeping the old one ends the update there.
+  const setUndecided = useCallback((next: ReadonlySet<string>) => {
+    setUndecidedState(prev => (sameIds(prev, next) ? prev : next));
+  }, []);
   const [summary, setSummary] = useState(draft?.summary ?? '');
   // A review needs no summary: each finding stands on its line. One is written only on request.
   const [summaryOpen, setSummaryOpen] = useState(draft?.summary != null);
@@ -270,6 +274,10 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+
+function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every(id => b.has(id));
+}
 
 /**
  * The comments the reader unchecked, from the markers alone: the list of threads can be empty

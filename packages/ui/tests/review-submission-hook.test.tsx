@@ -36,6 +36,14 @@ describe('a restored review whose threads are not loaded', () => {
     expect(takeReviewDraft('s2')).toEqual({ summary: null, event: 'COMMENT', deselected: [], included: ['minor'] });
   });
 
+  it('keeps the same set of undecided findings when handed an equal one', () => {
+    const { result } = renderHook(() => useReviewSubmission({ details: null, threads: [], sessionId: 's1', onSubmitted: vi.fn() }));
+    act(() => result.current.setUndecided(new Set(['minor'])));
+    const first = result.current.undecided;
+    act(() => result.current.setUndecided(new Set(['minor'])));
+    expect(result.current.undecided).toBe(first);
+  });
+
   it('is unchanged without a draft', () => {
     const { result } = renderHook(() => useReviewSubmission({ details: null, threads: [], sessionId: 's1', onSubmitted: vi.fn() }));
 
