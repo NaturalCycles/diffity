@@ -14,12 +14,12 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
   );
 
   /** Settles once the thread is saved, for a caller that acts only after that. */
-  const addThread = useCallback((filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, anchorContent?: string, ask?: boolean): Promise<void> => {
+  const addThread = useCallback((filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, anchorContent?: string, ask?: boolean, stepId?: string): Promise<void> => {
     if (!enabled || !sessionId) {
       return Promise.resolve();
     }
     return api.createThread({
-      sessionId, filePath, side, startLine, endLine, body, author, anchorContent, ...(ask ? { ask } : {}),
+      sessionId, filePath, side, startLine, endLine, body, author, anchorContent, ...(ask ? { ask } : {}), ...(stepId ? { stepId } : {}),
     }).then(() => {
       invalidateThreads();
     });

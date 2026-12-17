@@ -507,16 +507,16 @@ describe('a decision', () => {
     await waitFor(() => expect(requests.some(request => request.method === 'POST' && request.path === '/api/threads')).toBe(true));
     expect(requests.find(request => request.method === 'POST' && request.path === '/api/threads')?.body).toMatchObject({
       sessionId: 's1', filePath: 'src/core.ts', side: 'new', startLine: 3, endLine: 4, body: 'Why one more?',
-      author: { type: 'user' }, anchorContent: '  return a + 1;\n}', ask: true,
+      author: { type: 'user' }, anchorContent: '  return a + 1;\n}', ask: true, stepId: 'd1',
     });
     await waitFor(() => expect(screen.queryByPlaceholderText('What do you want to know?')).toBeNull());
     expect(screen.getByText('Decision 1 of 1')).toBeTruthy();
     expect(rail().queryByText(/decided/)).toBeNull();
   });
 
-  it('shows the conversation with the agent on the step\'s lines', () => {
+  it('shows the conversation with the agent asked on the step', () => {
     const aside = makeThread({
-      id: 'aside', sessionId: 's1', filePath: 'src/core.ts', startLine: 4, endLine: 4,
+      id: 'aside', sessionId: 's1', filePath: 'src/core.ts', startLine: 3, endLine: 4, stepId: 'd1',
       comments: [
         makeComment({ id: 'c-asked', kind: 'aside', body: 'Why one more?', author: { name: 'You', type: 'user' } }),
         makeComment({ id: 'c-answer', kind: 'aside', body: 'Callers count from one.' }),

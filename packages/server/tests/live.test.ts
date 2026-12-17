@@ -434,6 +434,33 @@ describe('over HTTP', () => {
     await tool(alice, 'reply', { id: finding.thread, body: 'Yes.' });
   });
 
+  it('keeps the walkthrough step a question was asked on, and refuses a step of no walkthrough of the session', async () => {
+    const stepOf = async (session: string) => {
+      const { tour } = await tool<{ tour: string }>(alice, 'tour_start', { session, topic: 'Walkthrough' });
+      return (await tool<{ id: string }>(alice, 'tour_step', { tour, file: 'src.ts', line: 10, body: 'Why', annotation: 'A choice', kind: 'decision' })).id;
+    };
+    const stepId = await stepOf(sessionId);
+    const otherStepId = await stepOf(otherSessionId);
+    const askOnStep = (step: string) => page('/threads', {
+      json: { sessionId, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10, body: 'Why this?', author: { name: 'You', type: 'user' }, ask: true, stepId: step },
+    });
+
+    for (const refused of [otherStepId, 'no-such-step']) {
+      const res = await askOnStep(refused);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('is not in a walkthrough of this session');
+    }
+    const asked = await askOnStep(stepId);
+    expect(asked.body).toMatchObject({ stepId });
+
+    const { token } = await liveToken();
+    const request = await (await poll({ Authorization: `Bearer ${token}` })).json();
+    expect(request).toMatchObject({ thread: asked.body.id, step: stepId });
+    const listed = await tool<{ id: string; step: string | null }[]>(alice, 'list_comments', { session: sessionId });
+    expect(listed.find(thread => thread.id === asked.body.id)?.step).toBe(stepId);
+    await tool(alice, 'reply', { id: asked.body.id, body: 'Because.', aside: true });
+  });
+
   it('shows a taken question as worked on, and a reply on the session keeps the agent’s other questions its own', async () => {
     const { token } = await liveToken();
     const first = await askOnLine('First?');

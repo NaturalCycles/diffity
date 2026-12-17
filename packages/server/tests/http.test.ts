@@ -222,7 +222,7 @@ describe('web pages', () => {
 });
 
 describe('pull requests awaiting review', () => {
-  const form = (path: string, body: Record<string, string>, cookie: string, headers: Record<string, string> = {}) => api(path, {
+  const form = (path: string, body: Record<string, string> | [string, string][], cookie: string, headers: Record<string, string> = {}) => api(path, {
     method: 'POST',
     cookie,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
@@ -492,6 +492,7 @@ describe('pull requests awaiting review', () => {
       expect(sessionsScript.body).toContain("redirect: 'manual'");
       expect(sessionsScript.body).toContain("res.type === 'opaqueredirect' || res.status === 401");
       expect(sessionsScript.body).toContain('location.reload()');
+      expect(sessionsScript.body).toContain("container.querySelector('details.menu[open]')");
       expect(page).toContain('<span class="error" id="sessions-signed-out" hidden>Signed out · reload to sign in again</span>');
       const script = await api('/sections.js');
       expect(script.headers.get('content-type')).toContain('javascript');
@@ -505,19 +506,148 @@ describe('pull requests awaiting review', () => {
   it('saves the filters from the settings form, and only from this site', async () => {
     expect(await form('/settings/review-requests', { skipTitles: 'Bump ', includeDrafts: '1' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))
       .toMatchObject({ status: 403 });
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] });
 
     const saved = await form('/settings/review-requests', { skipTitles: 'Bump \r\n\r\n release\nBump', includeDrafts: '1' }, aliceCookie);
     expect(saved.status).toBe(303);
     expect(saved.headers.get('location')).toBe('/settings');
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [] });
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
     expect(settings).toContain('>Bump\nrelease</textarea>');
     expect(settings).toContain('value="1" checked>');
 
     await form('/settings/review-requests', { skipTitles: '' }, aliceCookie);
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false });
-    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] });
+    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] });
+  });
+
+  it('hides a pull request or skips its repository from the menu on each row, counting both as hidden', async () => {
+    github.reviewRequests['alice-token-skip'] = [
+      { owner: 'acme', repo: 'widgets', number: 1, title: 'Change line ten', author: 'octocat', updatedAt: '2026-10-03T09:15:00Z' },
+      { owner: 'acme', repo: 'widgets', number: 2, title: 'Rename a file', author: 'carol', updatedAt: '2026-10-02T09:00:00Z' },
+      { owner: 'Other', repo: 'tools', number: 3, title: 'Tooling', author: 'carol', updatedAt: '2026-10-02T09:00:00Z' },
+    ];
+    github.ownPulls['alice-token-skip'] = [
+      { owner: 'acme', repo: 'widgets', number: 5, title: 'Mine', author: 'alice', updatedAt: '2026-10-04T09:15:00Z' },
+      { owner: 'other', repo: 'tools', number: 6, title: 'Also mine', author: 'alice', updatedAt: '2026-10-04T09:15:00Z' },
+    ];
+    await server.users.setGitHubToken(aliceId, 'alice-token-skip');
+    const sections = async () => {
+      const page = (await api('/', { cookie: aliceCookie })).body as string;
+      return {
+        review: page.slice(page.indexOf('Awaiting your review'), page.indexOf('Your open pull requests')),
+        own: page.slice(page.indexOf('Your open pull requests'), page.indexOf('Your review sessions')),
+      };
+    };
+    try {
+      const before = await sections();
+      expect(before.review.match(/<details class="menu"><summary aria-label="More actions" title="More actions">⋯<\/summary>/g)).toHaveLength(3);
+      expect(before.own.match(/<details class="menu">/g)).toHaveLength(2);
+      expect(before.review).toContain('<form method="post" action="/sessions/hide-pull"><input type="hidden" name="repo" value="acme/widgets">'
+        + '<input type="hidden" name="pr" value="2"><button type="submit">Hide this pull request</button></form>');
+      expect(before.review).toContain('<form method="post" action="/sessions/skip-repo"><input type="hidden" name="repo" value="Other/tools">'
+        + '<button type="submit">Skip repository Other/tools</button></form>');
+      expect(before.review).not.toContain('hidden by your');
+
+      expect(await form('/sessions/hide-pull', { repo: 'acme/widgets', pr: '2' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))
+        .toMatchObject({ status: 403 });
+      const hidden = await form('/sessions/hide-pull', { repo: 'ACME/widgets', pr: '2' }, aliceCookie);
+      expect(hidden.status).toBe(303);
+      expect(hidden.headers.get('location')).toBe('/');
+      const afterHide = await sections();
+      expect(afterHide.review).toContain('Awaiting your review (2)</h2>');
+      expect(afterHide.review).not.toContain('acme/widgets#2<');
+      expect(afterHide.review).toContain('<span class="muted">(1 hidden by your <a href="/settings#review-requests">filters</a>)</span>');
+      expect(afterHide.own).toContain('Your open pull requests (2)</h2>');
+
+      const skipped = await form('/sessions/skip-repo', { repo: 'other/Tools' }, aliceCookie);
+      expect(skipped.status).toBe(303);
+      expect(skipped.headers.get('location')).toBe('/');
+      const afterSkip = await sections();
+      expect(afterSkip.review).toContain('Awaiting your review (1)</h2>');
+      expect(afterSkip.review).not.toContain('Other/tools#3');
+      expect(afterSkip.review).toContain('(2 hidden by your');
+      expect(afterSkip.own).toContain('Your open pull requests (1)</h2>');
+      expect(afterSkip.own).not.toContain('other/tools#6');
+      expect(afterSkip.own).toContain('(1 hidden by your <a href="/settings#review-requests">filters</a>)');
+      expect(await server.users.settings(aliceId)).toMatchObject({ skipRepos: ['other/tools'], hiddenPulls: ['acme/widgets#2'] });
+      expect(await server.users.settings(bobId)).toMatchObject({ skipRepos: [], hiddenPulls: [] });
+
+      for (const [path, body] of [
+        ['/sessions/skip-repo', { repo: 'nothing' }],
+        ['/sessions/skip-repo', {}],
+        ['/sessions/hide-pull', { repo: 'acme/widgets', pr: 'x' }],
+        ['/sessions/hide-pull', { repo: 'acme/widgets', pr: '0' }],
+        ['/sessions/hide-pull', { repo: 'acme/widgets', pr: '1.5' }],
+        ['/sessions/hide-pull', { repo: 'acme', pr: '1' }],
+      ] as const) {
+        expect(await form(path, body, aliceCookie), `${path} ${JSON.stringify(body)}`).toMatchObject({ status: 400 });
+      }
+      expect(await server.users.settings(aliceId)).toMatchObject({ skipRepos: ['other/tools'], hiddenPulls: ['acme/widgets#2'] });
+    } finally {
+      await server.users.setGitHubToken(aliceId, null);
+      await server.users.setSettings(aliceId, { skipRepos: [], hiddenPulls: [] });
+    }
+  });
+
+  it('lists the repositories on Settings, skips the unchecked ones on save, and shows a hidden pull request again', async () => {
+    expect((await api('/settings', { cookie: aliceCookie })).body)
+      .toContain('<p class="muted">No repositories yet. Use ⋯ on a row of the Sessions page to skip one.</p>');
+    github.reviewRequests['alice-token-repos'] = [
+      { owner: 'acme', repo: 'widgets', number: 1, title: 'Change line ten', author: 'octocat', updatedAt: '2026-10-03T09:15:00Z' },
+    ];
+    github.ownPulls['alice-token-repos'] = [
+      { owner: 'Other', repo: 'tools', number: 6, title: 'Mine', author: 'alice', draft: true, updatedAt: '2026-10-04T09:15:00Z' },
+    ];
+    await server.users.setGitHubToken(aliceId, 'alice-token-repos');
+    await server.users.setSettings(aliceId, { skipRepos: ['gone/away'], hiddenPulls: ['acme/widgets#2', 'acme/widgets#<3>'] });
+    const checkbox = (key: string, label: string, checked: boolean) =>
+      `<li><label><input type="checkbox" name="repos" value="${key}"${checked ? ' checked' : ''}> ${label}</label>`
+      + `<input type="hidden" name="knownRepos" value="${key}"></li>`;
+    try {
+      const page = (await api('/settings', { cookie: aliceCookie })).body as string;
+      expect(page).toContain('<h2 id="review-requests">Pull request lists</h2>');
+      const settingsForm = page.slice(page.indexOf('action="/settings/review-requests"'), page.indexOf('</form>', page.indexOf('action="/settings/review-requests"')));
+      const repos = [checkbox('acme/widgets', 'acme/widgets', true), checkbox('gone/away', 'gone/away', false), checkbox('other/tools', 'Other/tools', true)];
+      for (const repo of repos) {
+        expect(settingsForm).toContain(repo);
+      }
+      expect(repos.map(repo => settingsForm.indexOf(repo))).toEqual(repos.map(repo => settingsForm.indexOf(repo)).sort((a, b) => a - b));
+      expect(settingsForm).not.toContain('unhide-pull');
+      const hiddenList = page.slice(page.indexOf('<h3>Hidden pull requests</h3>'));
+      expect(hiddenList).toContain('<a href="https://github.com/acme/widgets/pull/2">acme/widgets#2</a>');
+      expect(hiddenList).toContain('<form class="inline" method="post" action="/settings/unhide-pull"><input type="hidden" name="repo" value="acme/widgets">'
+        + '<input type="hidden" name="pr" value="2"><button type="submit" class="small">Show again</button></form>');
+      expect(hiddenList).toContain('acme/widgets#&lt;3&gt;');
+      expect(hiddenList).not.toContain('<3>');
+
+      const saved = await form('/settings/review-requests', [
+        ['skipTitles', ''],
+        ['knownRepos', 'acme/widgets'], ['knownRepos', 'gone/away'], ['knownRepos', 'other/tools'], ['knownRepos', 'not a repo'],
+        ['repos', 'acme/widgets'], ['repos', 'Gone/Away'],
+      ], aliceCookie);
+      expect(saved.status).toBe(303);
+      expect(await server.users.settings(aliceId)).toMatchObject({ skipRepos: ['other/tools'], hiddenPulls: ['acme/widgets#2', 'acme/widgets#<3>'] });
+      expect((await api('/', { cookie: aliceCookie })).body).not.toContain('Other/tools#6');
+      expect((await api('/settings', { cookie: aliceCookie })).body).toContain(checkbox('other/tools', 'Other/tools', false));
+
+      // A repository skipped since the page was loaded is not on it, and stays skipped when the page is saved.
+      await server.users.skipRepo(aliceId, 'later/skipped');
+      await form('/settings/review-requests', [['skipTitles', ''], ['knownRepos', 'other/tools']], aliceCookie);
+      expect((await server.users.settings(aliceId)).skipRepos).toEqual(['later/skipped', 'other/tools']);
+      await server.users.setSettings(aliceId, { skipRepos: ['other/tools'] });
+
+      const shown = await form('/settings/unhide-pull', { repo: 'Acme/widgets', pr: '2' }, aliceCookie);
+      expect(shown.status).toBe(303);
+      expect(shown.headers.get('location')).toBe('/settings#review-requests');
+      expect((await server.users.settings(aliceId)).hiddenPulls).toEqual(['acme/widgets#<3>']);
+      expect(await form('/settings/unhide-pull', { repo: 'acme/widgets', pr: '' }, aliceCookie)).toMatchObject({ status: 400 });
+      expect(await form('/settings/unhide-pull', { repo: 'acme/widgets', pr: '2' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))
+        .toMatchObject({ status: 403 });
+    } finally {
+      await server.users.setGitHubToken(aliceId, null);
+      await server.users.setSettings(aliceId, { skipRepos: [], hiddenPulls: [] });
+    }
   });
 
   it('creates a pull request session from the button, for the signed-in user only', async () => {

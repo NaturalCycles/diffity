@@ -45,6 +45,8 @@ export interface CreateThreadRequest {
   kind?: CommentKind;
   /** Hands the comment to the agent listening on the session as a question; it is then an aside. */
   ask?: boolean;
+  /** The walkthrough step of this session the thread is asked on. */
+  stepId?: string;
 }
 
 /** What `POST /api/threads/:id/reply` accepts. */
@@ -88,6 +90,7 @@ export function parseCreateThreadRequest(body: unknown): ParseResult<CreateThrea
     anchorContent: optStr(obj.anchorContent, 'anchorContent'),
     kind: optMember(obj.kind, 'kind', COMMENT_KINDS),
     ask: optBool(obj.ask, 'ask'),
+    stepId: optStr(obj.stepId, 'stepId'),
   }));
 }
 

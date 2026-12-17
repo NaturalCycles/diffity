@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import type { ReviewRun, ReviewState } from '@diffity/api';
-import { canAskForReview, isReviewOutstanding, reviewStatus } from '../src/lib/review-status';
+import type { ReviewRun, ReviewState, ReviewUpdate, Tour } from '@diffity/api';
+import { canAskForReview, canReviewAgain, isReviewOutstanding, isUnreviewed, offersReviewRequest, reviewStatus } from '../src/lib/review-status';
+import { makeComment, makeThread } from './helpers/wire';
 
 const now = new Date('2026-12-10T12:00:00Z');
 const fiveMinutesAgo = '2026-12-10T11:55:00Z';
@@ -47,5 +48,37 @@ describe('asking for a review', () => {
     expect(canAskForReview(true, false)).toBe(true);
     expect(canAskForReview(false, true)).toBe(true);
     expect(canAskForReview(false, false)).toBe(false);
+  });
+});
+
+describe('asking an agent for a review', () => {
+  const finding = makeThread({ comments: [makeComment({ body: 'P2: Greet the reviewer by name.' })] });
+  const ownComment = makeThread({ comments: [makeComment({ body: 'A note to self.', author: { name: 'You', type: 'user' } })] });
+  const tour: Tour = { id: 'tour', sessionId: 's', topic: 'Walkthrough', body: '', status: 'ready', createdAt: '', steps: [] };
+  const carried = { previousHead: 'a'.repeat(40) };
+
+  it('counts a session as unreviewed only with no agent work on it', () => {
+    expect(isUnreviewed({ review: run('none') }, undefined, [])).toBe(true);
+    expect(isUnreviewed({ review: run('none') }, [], [ownComment])).toBe(true);
+    expect(isUnreviewed({ review: run('none') }, [], [finding])).toBe(false);
+    expect(isUnreviewed({ review: run('none') }, [tour], [])).toBe(false);
+    expect(isUnreviewed({ review: run('done') }, [], [])).toBe(false);
+    const update: ReviewUpdate = { previousHead: carried.previousHead, commits: [], moreCommits: 0, rewritten: false, stepsRemoved: 0 };
+    expect(isUnreviewed({ review: run('none'), update }, [], [])).toBe(false);
+  });
+
+  it('offers the request bar for a first review or an update, and a review again on a session that holds one', () => {
+    expect(offersReviewRequest(run('none'), true)).toBe(true);
+    expect(offersReviewRequest(run('none', { update: carried }), false)).toBe(true);
+    expect(offersReviewRequest(run('none'), false)).toBe(false);
+    expect(offersReviewRequest(run('done'), false)).toBe(false);
+
+    expect(canReviewAgain(run('done'), false)).toBe(true);
+    expect(canReviewAgain(run('none'), false)).toBe(true);
+    expect(canReviewAgain(run('none'), true)).toBe(false);
+    expect(canReviewAgain(run('none', { update: carried }), false)).toBe(false);
+    for (const state of ['queued', 'claimed', 'reviewing', 'stale'] as const) {
+      expect(canReviewAgain(run(state), false)).toBe(false);
+    }
   });
 });

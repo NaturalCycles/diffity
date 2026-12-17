@@ -9,9 +9,11 @@ import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow'
 import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import type { FlowReview } from '../../hooks/use-flow-review';
-import { buildFindings, countBySeverity, isOwnAgentFinding } from '../../lib/findings';
+import { buildFindings, countBySeverity } from '../../lib/findings';
+import { isUnreviewed } from '../../lib/review-status';
 import {
   asidesAt,
+  asideSteps,
   buildFlowItems,
   findingDecidedKey,
   findingKey,
@@ -107,8 +109,7 @@ export function FlowPage(props: FlowPageProps) {
     [update, info.headSha],
   );
   const carriedFrom = info.review?.state === 'none' ? info.update?.previousHead ?? null : null;
-  // A dismissed finding or a walkthrough is still an agent's work, and the reader's own comment is not.
-  const unreviewed = info.review?.state === 'none' && !info.update && !tours?.length && !threads.some(isOwnAgentFinding);
+  const unreviewed = isUnreviewed(info, tours, threads);
   const groups = useMemo(
     () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
@@ -129,7 +130,14 @@ export function FlowPage(props: FlowPageProps) {
   const [draft, setDraft] = useState<{ key: string; body: string } | null>(null);
   const formOpen = !!current && formFor?.key === current.key;
   const openForm = formOpen ? formFor?.form ?? null : null;
-  const conversation = useMemo(() => (current?.step ? asidesAt(threads, current.step) : []), [threads, current]);
+  const stepsForAsides = useMemo(
+    () => asideSteps(items.flatMap(item => (item.step ? [item.step] : [])), tours),
+    [items, tours],
+  );
+  const conversation = useMemo(
+    () => (current?.step ? asidesAt(threads, current.step, stepsForAsides) : []),
+    [threads, current, stepsForAsides],
+  );
   const draftBody = current && draft?.key === current.key ? draft.body : null;
 
   const openInDiff = useCallback((item: FlowItem) => {
@@ -225,7 +233,7 @@ export function FlowPage(props: FlowPageProps) {
       return;
     }
     try {
-      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current), true);
+      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current), true, current.step?.id);
       setFormFor(null);
     } catch (err) {
       toast.error('Could not ask the agent', { description: err instanceof Error ? err.message : 'Unknown error' });
