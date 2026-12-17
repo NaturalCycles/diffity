@@ -46,8 +46,8 @@ export function pageIdle(doc: Document = document): boolean {
 }
 
 /**
- * Reloads in place for the new version when the page is idle, at most once per version: the version is
- * recorded in sessionStorage first, and without sessionStorage the page never reloads on its own, so a
+ * Reloads in place for the new version when the page is idle, at most once per version: every version
+ * reloaded for is recorded in sessionStorage first, and without sessionStorage the page never reloads on its own, so a
  * server that keeps answering another version cannot make it loop.
  */
 export function reloadForNewVersion(
@@ -59,10 +59,11 @@ export function reloadForNewVersion(
     return false;
   }
   try {
-    if (storage.getItem(RELOADED_KEY) === newVersion) {
+    const reloaded = reloadedVersions(storage.getItem(RELOADED_KEY));
+    if (reloaded.includes(newVersion)) {
       return false;
     }
-    storage.setItem(RELOADED_KEY, newVersion);
+    storage.setItem(RELOADED_KEY, JSON.stringify([...reloaded, newVersion]));
   } catch {
     return false;
   }
@@ -74,6 +75,16 @@ export function resetVersionCheckForTests(version: string | null): void {
   pageVersion = version;
   newVersion = null;
   listeners.clear();
+}
+
+/** The versions this tab already reloaded for, as VERSION_SCRIPT on the server-rendered pages stores them too. */
+function reloadedVersions(stored: string | null): string[] {
+  try {
+    const parsed: unknown = JSON.parse(stored ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((version): version is string => typeof version === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 function readVersion(value: unknown): string | null {

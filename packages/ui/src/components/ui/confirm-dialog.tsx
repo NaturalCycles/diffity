@@ -26,6 +26,9 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onCancel}>
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className="bg-bg border border-border rounded-xl shadow-lg p-5 max-w-sm w-full mx-4"
         onClick={(e) => e.stopPropagation()}
       >

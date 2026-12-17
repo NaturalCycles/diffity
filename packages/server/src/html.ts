@@ -183,8 +183,11 @@ export const VERSION_SCRIPT = `(() => {
   const tryReload = () => {
     if (!pending || busy()) return;
     try {
-      if (sessionStorage.getItem(KEY) === pending) return;
-      sessionStorage.setItem(KEY, pending);
+      let reloaded = [];
+      try { reloaded = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch {}
+      if (!Array.isArray(reloaded)) reloaded = [];
+      if (reloaded.includes(pending)) return;
+      sessionStorage.setItem(KEY, JSON.stringify([...reloaded, pending]));
     } catch {
       return;
     }
@@ -199,10 +202,8 @@ export const VERSION_SCRIPT = `(() => {
 
   const check = async () => {
     if (document.visibilityState !== 'visible') return;
-    if (pending || !poll) {
-      tryReload();
-      return;
-    }
+    tryReload();
+    if (!poll) return;
     try {
       const res = await fetch('/version', { credentials: 'same-origin', cache: 'no-store', redirect: 'manual' });
       if (!res.ok) return;

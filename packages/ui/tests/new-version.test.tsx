@@ -1,3 +1,4 @@
+import { holdUnsavedWork } from '../src/lib/sign-in';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { apiRequest } from '../src/lib/request';
@@ -51,7 +52,7 @@ describe('reloading for a new version', () => {
 
     act(() => noteServedVersion('1.0.0+bbbbbbb'));
     expect(reload).toHaveBeenCalledOnce();
-    expect(window.sessionStorage.getItem('diffity.reloaded-for-version')).toBe('1.0.0+bbbbbbb');
+    expect(window.sessionStorage.getItem('diffity.reloaded-for-version')).toBe('["1.0.0+bbbbbbb"]');
 
     // The page came back still outdated: it offers the reload instead of reloading again.
     cleanup();
@@ -112,6 +113,25 @@ describe('reloading for a new version', () => {
     dialog.setAttribute('role', 'dialog');
     document.body.append(dialog);
     expect(pageIdle()).toBe(false);
+  });
+
+  it('reloads once for each version, also when the server answers two versions in turn', () => {
+    const storage = memoryStorage();
+    const reload = vi.fn();
+    noteServedVersion('1.0.0+bbbbbbb');
+    expect(reloadForNewVersion(reload, true, storage)).toBe(true);
+    noteServedVersion('1.0.0+ccccccc');
+    expect(reloadForNewVersion(reload, true, storage)).toBe(true);
+    noteServedVersion('1.0.0+bbbbbbb');
+    expect(reloadForNewVersion(reload, true, storage)).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts unsaved work held away from any field as busy', () => {
+    const release = holdUnsavedWork();
+    expect(pageIdle()).toBe(false);
+    release();
+    expect(pageIdle()).toBe(true);
   });
 
   it('never reloads on its own without session storage to remember it by', () => {
