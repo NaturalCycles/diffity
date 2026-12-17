@@ -548,12 +548,13 @@ export function createApp(deps: AppDeps): express.Express {
     }
     const raw: string = typeof req.body?.skipTitles === 'string' ? req.body.skipTitles : '';
     const listed = new Set(formValues(req.body?.repos).map(slug => slug.toLowerCase()));
-    await users.setSettings(user.id, {
+    const known = new Set(formValues(req.body?.knownRepos).map(slug => slug.toLowerCase()).filter(isRepoSlug));
+    // Only the repositories this page showed change; one skipped elsewhere since the page loaded stays skipped.
+    await users.updateSettings(user.id, current => ({
       skipTitles: [...new Set(raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean))],
       includeDrafts: req.body?.includeDrafts === '1',
-      skipRepos: [...new Set(formValues(req.body?.knownRepos).map(slug => slug.toLowerCase()))]
-        .filter(slug => !listed.has(slug) && isRepoSlug(slug)),
-    });
+      skipRepos: [...current.skipRepos.filter(slug => !known.has(slug)), ...[...known].filter(slug => !listed.has(slug))],
+    }));
     res.redirect(303, '/settings');
   });
 

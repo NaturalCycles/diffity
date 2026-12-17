@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readPreferences, type UserPreferences } from '@diffity/api';
-import type { Db } from './db.js';
+import type { Db, Queryable } from './db.js';
 import { decrypt, encrypt, randomToken, sha256 } from './crypto.js';
 
 export interface User {
@@ -64,14 +64,7 @@ export class Users {
   }
 
   async settings(userId: string): Promise<UserSettings> {
-    const row = await this.db.one<{ settings: Partial<UserSettings> | null }>('SELECT settings FROM users WHERE id = $1', [userId]);
-    const stored = row?.settings ?? {};
-    return {
-      skipTitles: strings(stored.skipTitles),
-      includeDrafts: stored.includeDrafts === true,
-      skipRepos: [...new Set(strings(stored.skipRepos).map(slug => slug.toLowerCase()))],
-      hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
-    };
+    return readSettings(await this.db.one<SettingsRow>('SELECT settings FROM users WHERE id = $1', [userId]));
   }
 
   /**
@@ -79,33 +72,36 @@ export class Users {
    * column are kept.
    */
   async setSettings(userId: string, settings: Partial<UserSettings>): Promise<void> {
-    await this.db.query(
-      'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
-      [JSON.stringify(settings), userId],
-    );
+    await writeSettings(this.db, userId, settings);
+  }
+
+  /**
+   * Changes the settings from what is stored now, with the user's row locked between the read and the
+   * write, so two changes at once do not lose one of them.
+   */
+  async updateSettings(userId: string, change: (current: UserSettings) => Partial<UserSettings>): Promise<void> {
+    await this.db.transaction(async tx => {
+      const row = await tx.one<SettingsRow>('SELECT settings FROM users WHERE id = $1 FOR UPDATE', [userId]);
+      await writeSettings(tx, userId, change(readSettings(row)));
+    });
   }
 
   async skipRepo(userId: string, slug: string): Promise<void> {
-    const { skipRepos } = await this.settings(userId);
     const key = slug.toLowerCase();
-    if (!skipRepos.includes(key)) {
-      await this.setSettings(userId, { skipRepos: [...skipRepos, key] });
-    }
+    await this.updateSettings(userId, ({ skipRepos }) => (skipRepos.includes(key) ? {} : { skipRepos: [...skipRepos, key] }));
   }
 
   /** Hiding a pull request again moves it to the newest end. Beyond MAX_HIDDEN_PULLS the oldest are dropped. */
   async hidePull(userId: string, key: string): Promise<void> {
     const normalised = key.toLowerCase();
-    const { hiddenPulls } = await this.settings(userId);
-    await this.setSettings(userId, {
+    await this.updateSettings(userId, ({ hiddenPulls }) => ({
       hiddenPulls: [...hiddenPulls.filter(hidden => hidden !== normalised), normalised].slice(-MAX_HIDDEN_PULLS),
-    });
+    }));
   }
 
   async unhidePull(userId: string, key: string): Promise<void> {
     const normalised = key.toLowerCase();
-    const { hiddenPulls } = await this.settings(userId);
-    await this.setSettings(userId, { hiddenPulls: hiddenPulls.filter(hidden => hidden !== normalised) });
+    await this.updateSettings(userId, ({ hiddenPulls }) => ({ hiddenPulls: hiddenPulls.filter(hidden => hidden !== normalised) }));
   }
 
   /** The review UI's preferences, kept under `preferences` in the settings column. */
@@ -169,6 +165,27 @@ export class Users {
     );
     return { url: row?.routine_url ?? null, keySet: !!row?.routine_key };
   }
+}
+
+interface SettingsRow {
+  settings: Partial<UserSettings> | null;
+}
+
+function readSettings(row: SettingsRow | null | undefined): UserSettings {
+  const stored = row?.settings ?? {};
+  return {
+    skipTitles: strings(stored.skipTitles),
+    includeDrafts: stored.includeDrafts === true,
+    skipRepos: [...new Set(strings(stored.skipRepos).map(slug => slug.toLowerCase()))],
+    hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
+  };
+}
+
+async function writeSettings(db: Queryable, userId: string, settings: Partial<UserSettings>): Promise<void> {
+  await db.query(
+    'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
+    [JSON.stringify(settings), userId],
+  );
 }
 
 function strings(value: unknown): string[] {
