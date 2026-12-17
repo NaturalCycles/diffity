@@ -17,6 +17,8 @@ export interface UserPreferences {
   hideWhitespace?: boolean;
   /** A permutation of `FLOW_SECTIONS`. */
   flowSectionOrder?: FlowSection[];
+  /** Whether a review posted from the hosted server carries a link to its diffity session. */
+  linkInReview?: boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export function parsePreferencesUpdate(body: unknown): ParseResult<UserPreferenc
     wrapLines: optBool(obj.wrapLines, 'wrapLines'),
     hideWhitespace: optBool(obj.hideWhitespace, 'hideWhitespace'),
     flowSectionOrder: obj.flowSectionOrder == null ? undefined : sectionOrder(obj.flowSectionOrder),
+    linkInReview: optBool(obj.linkInReview, 'linkInReview'),
   }));
 }
 
@@ -45,6 +48,7 @@ export function readPreferences(stored: unknown): UserPreferences {
     wrapLines: typeof obj.wrapLines === 'boolean' ? obj.wrapLines : undefined,
     hideWhitespace: typeof obj.hideWhitespace === 'boolean' ? obj.hideWhitespace : undefined,
     flowSectionOrder: isFlowSectionOrder(obj.flowSectionOrder) ? obj.flowSectionOrder : undefined,
+    linkInReview: typeof obj.linkInReview === 'boolean' ? obj.linkInReview : undefined,
   });
 }
 

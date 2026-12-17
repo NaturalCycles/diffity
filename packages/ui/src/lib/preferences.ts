@@ -33,6 +33,7 @@ const CACHES: { [K in keyof PreferenceValues]: PreferenceCache<PreferenceValues[
     },
     format: value => JSON.stringify(value),
   },
+  linkInReview: { storageKey: 'diffity-link-in-review', parse: parseFlag, format: String },
 };
 
 export const PREFERENCE_NAMES = Object.keys(CACHES) as PreferenceName[];

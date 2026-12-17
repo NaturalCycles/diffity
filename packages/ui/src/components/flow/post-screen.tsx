@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import type { CommentThread } from '../comments/types';
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
 import type { PostedReview } from '@diffity/api';
@@ -8,6 +8,8 @@ import type { FlowCounts } from '../../lib/flow-items';
 import { cn } from '../../lib/cn';
 import { findingOf } from '../../lib/review-submission';
 import type { ReviewSubmission } from '../../hooks/use-review-submission';
+import { useLinkInReview, type LinkInReview } from '../../hooks/use-link-in-review';
+import { reviewLinkLine } from '../../lib/review-link';
 import { ReviewEventButtons } from '../layout/review-event-buttons';
 import { OnPrLink } from './brief';
 import { CheckIcon } from '../icons/check-icon';
@@ -33,6 +35,8 @@ interface PostScreenProps {
   leaving: boolean;
   /** The review being put together, offered only the threads not on the pull request yet. */
   review: ReviewSubmission;
+  /** The repository's name, which says who can open the link. */
+  repoName: string;
   /** The last review posted from this session, or null when none was. */
   posted: PostedReview | null;
   onBack: () => void;
@@ -46,10 +50,16 @@ interface PostRow {
 
 /** The flow's last screen, where the review is put together and posted to the pull request. */
 export function PostScreen(props: PostScreenProps) {
-  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, posted, onBack } = props;
+  const { toPost, dismissed, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, repoName, posted, onBack } = props;
   const { submittable, chosen, movedTo, submitting, updating } = review;
   const readOnly = useReadOnly();
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
+  const linkInReview = useLinkInReview();
+  const link = linkInReview?.checked && !readOnly ? linkInReview.url : null;
+  const { setLink } = review;
+  useEffect(() => {
+    setLink(link);
+  }, [setLink, link]);
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
   const allPosted = !!posted && submittable.length === 0;
@@ -121,6 +131,7 @@ export function PostScreen(props: PostScreenProps) {
               Write a summary
             </button>
           )}
+          {linkInReview && !readOnly && <LinkInReviewOption link={linkInReview} repo={repoName} />}
         </div>
       )}
 
@@ -212,6 +223,33 @@ function postedWords(event: PostedReview['event']): string {
     case 'COMMENT':
       return 'Comments posted';
   }
+}
+
+/** Guests do not get it: they cannot post. */
+function LinkInReviewOption(props: { link: LinkInReview; repo: string }) {
+  const { link, repo } = props;
+  const checkboxId = useId();
+
+  return (
+    <div className="flex items-start gap-2 text-sm">
+      <input
+        id={checkboxId}
+        type="checkbox"
+        checked={link.checked}
+        onChange={e => link.setChecked(e.target.checked)}
+        className="accent-accent cursor-pointer w-4 h-4 mt-0.5 shrink-0"
+      />
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <label htmlFor={checkboxId} className="cursor-pointer text-text">Add a link to this review in diffity</label>
+        <span className="text-xs text-text-muted">Anyone signed in to diffity who can read {repo} can open it read-only.</span>
+        {link.checked && (
+          <span data-testid="review-link-line" className="text-xs text-text-secondary break-all">
+            Adds: {reviewLinkLine(link.url)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
 }
 
 /** The threads the review can send: the flow's findings in the flow's order, then any other such thread. */

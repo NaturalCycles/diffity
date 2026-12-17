@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 28,
+    date: '2026-12-17',
+    title: 'A link to diffity in the posted review',
+    text: 'The post screen has a checkbox that adds a link to this review in diffity to the review’s summary on GitHub. Your choice is kept for the next review.',
+  },
+  {
     id: 27,
     date: '2026-12-17',
     title: 'Back and unknown addresses',
