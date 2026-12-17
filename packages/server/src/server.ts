@@ -14,6 +14,7 @@ import { DevLoginProvider, IapLogin } from './login.js';
 import { Live } from './live.js';
 import { Routine } from './routine.js';
 import { createApp } from './app.js';
+import { CHANGELOG, type ChangelogEntry } from './changelog.js';
 
 export interface ServerOverrides {
   db?: Db;
@@ -24,6 +25,7 @@ export interface ServerOverrides {
   uiDir?: string | null;
   rateLimit?: boolean;
   version?: string;
+  changelog?: ChangelogEntry[];
   /** What fires the users' routines, instead of the network. */
   routineFetch?: typeof fetch;
 }
@@ -82,6 +84,7 @@ export async function startServer(
     githubApp,
     uiDir: overrides.uiDir ?? null,
     version: overrides.version ?? '0.0.0',
+    changelog: overrides.changelog ?? CHANGELOG,
     rateLimit: overrides.rateLimit,
     gitHubTokenFallback: config.devGitHubToken !== null,
   });

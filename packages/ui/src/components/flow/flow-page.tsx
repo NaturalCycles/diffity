@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { holdUnsavedWork } from '../../lib/sign-in';
 import type { DiffResponse, RepoInfoResponse } from '@diffity/api';
 import type { CommentThread } from '../comments/types';
 import { DEFAULT_AUTHOR } from '../comments/types';
@@ -138,6 +139,9 @@ export function FlowPage(props: FlowPageProps) {
     () => (current?.step ? asidesAt(threads, current.step, stepsForAsides) : []),
     [threads, current, stepsForAsides],
   );
+  // An edit is kept while the reader is on another screen, where no field shows it, so it is held as unsaved work.
+  const drafting = draft !== null;
+  useEffect(() => (drafting ? holdUnsavedWork() : undefined), [drafting]);
   const draftBody = current && draft?.key === current.key ? draft.body : null;
 
   const openInDiff = useCallback((item: FlowItem) => {

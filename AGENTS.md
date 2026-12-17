@@ -39,3 +39,6 @@ on in-memory PGlite; nothing needs a database or network.
   tests passing.
 - Schema changes are new numbered migrations in `packages/server/src/db.ts`; never edit an applied one.
 - Comments explain a non-obvious current state only; no change history in code or docs.
+- Every user-visible change adds an entry at the top of `packages/server/src/changelog.ts` in the same
+  pull request, with the next id: a title of a few words and one or two terse plain sentences on what
+  it means for the user. No internal terms, no pull request numbers.

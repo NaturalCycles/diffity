@@ -72,6 +72,7 @@ jobs:
           push: false
           load: true
           tags: ${{ env.IMAGE }}:${{ env.SHA }}
+          build-args: DIFFITY_COMMIT=${{ env.SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -123,6 +124,7 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ env.SHA }}
             ${{ env.IMAGE }}:latest
+          build-args: DIFFITY_COMMIT=${{ env.SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

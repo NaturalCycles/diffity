@@ -1,0 +1,173 @@
+/**
+ * What changed for the user, newest first. Every user-visible change adds an entry at the top, with the next id.
+ * `title` is a few words; `text` is one or two plain sentences in the user's terms.
+ */
+export interface ChangelogEntry {
+  id: number;
+  /** YYYY-MM-DD */
+  date: string;
+  title: string;
+  text: string;
+}
+
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: 23,
+    date: '2026-12-17',
+    title: 'Changelog',
+    text: 'This page lists what changed in diffity. The number next to Changelog counts the entries you have not read yet, and open pages reload themselves when a new version is out.',
+  },
+  {
+    id: 22,
+    date: '2026-12-17',
+    title: 'Share a step',
+    text: 'Copy link to share now opens the step or finding you are on, with its discussion. A first-time visitor is asked to connect GitHub and then returns to the link.',
+  },
+  {
+    id: 21,
+    date: '2026-12-17',
+    title: 'Full comments before posting',
+    text: 'The post screen shows each comment as it will be posted. Long comments are cut to four lines with Show more.',
+  },
+  {
+    id: 20,
+    date: '2026-12-17',
+    title: 'Deciding moves to the next open item',
+    text: 'After Keep or “Not a problem”, the flow goes to the next item you have not decided, or to the post screen when none is left.',
+  },
+  {
+    id: 19,
+    date: '2026-12-17',
+    title: 'Questions stay on their step',
+    text: 'A question you ask the agent on a decision shows on that decision only, not on other steps that cover the same lines.',
+  },
+  {
+    id: 18,
+    date: '2026-12-17',
+    title: 'Review again moved',
+    text: 'A session that already has a review no longer shows “Ask your agent to review”. Review again is in the toolbar’s options menu.',
+  },
+  {
+    id: 17,
+    date: '2026-12-17',
+    title: 'Getting started',
+    text: 'The Sessions page shows a short guide to your first review. Close it with ×; Settings can show it again.',
+  },
+  {
+    id: 16,
+    date: '2026-12-17',
+    title: 'Clearer pull request rows',
+    text: 'Each pull request on the Sessions page shows where its review stands, such as Reviewing, Reviewed or New commits, and one Review or Open button.',
+  },
+  {
+    id: 15,
+    date: '2026-12-17',
+    title: 'Skip repositories and hide pull requests',
+    text: 'The ⋯ menu on a pull request row hides that pull request or skips its whole repository. Settings lists both, so you can bring them back.',
+  },
+  {
+    id: 14,
+    date: '2026-12-17',
+    title: 'Share a session',
+    text: 'Copy link to share gives a session’s link to anyone who can read the repository; they see it read-only. Copy session gives them their own copy of the review to work on.',
+  },
+  {
+    id: 13,
+    date: '2026-12-17',
+    title: 'Wider review flow',
+    text: 'The flow uses the window’s width for code, so long lines wrap less.',
+  },
+  {
+    id: 12,
+    date: '2026-12-14',
+    title: '“Not a problem” moves forward',
+    text: '“Not a problem” on the last finding now goes on to the post screen instead of back to the finding before it.',
+  },
+  {
+    id: 11,
+    date: '2026-12-14',
+    title: 'Agents finish the review',
+    text: 'An agent asked to review with diffity now writes the whole review, instead of stopping at an empty session.',
+  },
+  {
+    id: 10,
+    date: '2026-12-11',
+    title: 'Sessions open in the flow',
+    text: 'A session opens in the flow by default, also before an agent has reviewed it.',
+  },
+  {
+    id: 9,
+    date: '2026-12-11',
+    title: 'Unread answers in the tab title',
+    text: 'The tab title’s unread mark for an agent’s answer now clears when you read the answer in the flow.',
+  },
+  {
+    id: 8,
+    date: '2026-12-11',
+    title: 'Decisions before findings',
+    text: 'The flow shows the author’s decisions and interface changes before the findings. An order you already chose is kept.',
+  },
+  {
+    id: 7,
+    date: '2026-12-10',
+    title: 'Reviews follow new commits',
+    text: 'When a pull request gets new commits, the agent updates its review: it checks each earlier finding and reviews only the new commits. The flow opens on a “What changed” screen and keeps your earlier choices.',
+  },
+  {
+    id: 6,
+    date: '2026-12-10',
+    title: 'Your order and preferences',
+    text: 'Drag Findings, Decisions and Interface changes in the flow’s left rail to set their order. This order, the theme, line wrapping and hidden whitespace are kept with your account.',
+  },
+  {
+    id: 5,
+    date: '2026-12-10',
+    title: 'Post from the flow',
+    text: 'The flow’s last screen posts the review to GitHub: choose the comments, the review type and an optional summary. Afterwards it links to the posted review.',
+  },
+  {
+    id: 4,
+    date: '2026-12-10',
+    title: 'Review state in the tab title',
+    text: 'The browser tab names the pull request and shows ◌ while the agent works, ● when the review is ready, and ✓ once you posted it.',
+  },
+  {
+    id: 3,
+    date: '2026-12-10',
+    title: 'Existing comments and questions',
+    text: 'Comments already on the pull request get a screen of their own, so the findings are only what is new. Decisions and interface changes have “Ask the agent”.',
+  },
+  {
+    id: 2,
+    date: '2026-12-10',
+    title: 'Review flow',
+    text: 'A review reads as a flow before the diff: a brief, the change by group, one finding at a time with its code, then decisions and interface changes. While the agent works, the flow waits and opens when the review is done.',
+  },
+  {
+    id: 1,
+    date: '2026-12-04',
+    title: 'Sessions follow the pull request',
+    text: 'A session moves to the pull request’s current head and keeps its open findings. Posting to an outdated head asks whether to update first.',
+  },
+];
+
+const FIRST_VISIT_NEW_DAYS = 14;
+
+/** How many entries are newer than the last one the user saw. */
+export function unreadCount(changelog: ChangelogEntry[], seenId: number): number {
+  return changelog.filter(entry => entry.id > seenId).length;
+}
+
+/**
+ * What a user who never opened the changelog counts as seen: everything except the entries of the last
+ * FIRST_VISIT_NEW_DAYS days, so a new user is not shown the whole backlog as new.
+ */
+export function firstVisitSeenId(changelog: ChangelogEntry[], now: number): number {
+  const cutoff = now - FIRST_VISIT_NEW_DAYS * 24 * 60 * 60 * 1000;
+  const older = changelog.filter(entry => Date.parse(`${entry.date}T00:00:00Z`) < cutoff);
+  return older.length > 0 ? Math.max(...older.map(entry => entry.id)) : 0;
+}
+
+export function newestId(changelog: ChangelogEntry[]): number {
+  return changelog.length > 0 ? Math.max(...changelog.map(entry => entry.id)) : 0;
+}
