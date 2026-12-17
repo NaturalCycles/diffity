@@ -1151,13 +1151,9 @@ async function copyTours(tx: Queryable, from: SessionOf, to: SessionOf): Promise
     'SELECT * FROM tour_steps WHERE tour_id = ANY($1) AND user_id = $2 ORDER BY sort_order ASC',
     [tours.map(tour => tour.id), from.userId],
   );
-  // As for the threads: a walkthrough without steps in these two reads is left out.
-  const withSteps = new Set(steps.map(step => step.tour_id));
+  // A walkthrough without steps is copied too: leaving out the newest one would show an older one in its place.
   const newIds = new Map<string, string>();
   for (const tour of tours) {
-    if (!withSteps.has(tour.id)) {
-      continue;
-    }
     const id = randomUUID();
     newIds.set(tour.id, id);
     await tx.query(

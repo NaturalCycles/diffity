@@ -342,6 +342,14 @@ describe('a session shared by its link', () => {
     expect((await reviews.toursForSession(eveId, own.id)).map(tour => tour.topic)).toEqual(['Eve’s own']);
     expect(await reviews.copySessionReview({ userId: aliceId, sessionId: session.id }, { userId: eveId, sessionId: own.id })).toBe(false);
 
+    // A walkthrough without steps is copied as well.
+    const carols = (await reviews.findOrCreateSession({
+      userId: carolId, owner: session.owner, repo: session.repo, kind: session.kind, prNumber: session.prNumber,
+      prMeta: session.prMeta, baseSha: session.baseSha, headSha: session.headSha,
+    })).session;
+    expect(await reviews.copySessionReview({ userId: eveId, sessionId: own.id }, { userId: carolId, sessionId: carols.id })).toBe(true);
+    expect((await reviews.toursForSession(carolId, carols.id)).map(tour => [tour.topic, tour.steps.length])).toEqual([['Eve’s own', 0]]);
+
     // The owner copying their own session gets the session itself back.
     const self = (await api(`/s/${session.id}/api/copy`, { method: 'POST', cookie: aliceCookie, json: {} })).body as CopySessionResponse;
     expect(self).toMatchObject({ sessionId: session.id, copied: false });
