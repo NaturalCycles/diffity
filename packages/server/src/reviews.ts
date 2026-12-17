@@ -449,7 +449,8 @@ export class Reviews {
    * pending question arrives as a plain comment, because its state is read from the source's live
    * requests. A thread the source's user posted to GitHub arrives as a comment that is already on
    * the pull request: its GitHub comment id stays and its submission fields are cleared. A posted
-   * thread without a GitHub comment id is left out, because "pull comments" imports it.
+   * thread without a GitHub comment id is copied as it is, still marked as posted, so it is not
+   * posted a second time.
    * Copies nothing and answers false when the destination holds any thread or walkthrough.
    */
   async copySessionReview(
