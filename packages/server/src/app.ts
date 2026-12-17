@@ -69,10 +69,12 @@ interface PendingConsent {
 interface SettingsNotice {
   kind: 'saved' | 'error';
   text: string;
+  /** The section the notice is about, shown under its heading; without one, the notice is at the top. */
+  section?: SettingsSection;
 }
 
-/** Where a save on Settings returns to; the page says it was saved, and settings.js drops the flag from the address. */
-const SETTINGS_SAVED = '/settings?saved=1';
+const SETTINGS_SECTIONS = ['github-access', 'review-requests', 'call-agent'] as const;
+type SettingsSection = typeof SETTINGS_SECTIONS[number];
 
 /** A pull request list as the Sessions page shows it; `drafts` is counted apart from `hidden` where the list leaves drafts out. */
 interface PullsFound {
@@ -516,7 +518,7 @@ export function createApp(deps: AppDeps): express.Express {
     }
     await sendSettings(res, user, {
       next: sessionPageNext(req.query.next),
-      notice: req.query.saved === '1' ? { kind: 'saved', text: 'Saved.' } : null,
+      notice: typeof req.query.saved === 'string' ? { kind: 'saved', text: 'Saved.', section: savedSection(req.query.saved) } : null,
     });
   });
 
@@ -534,15 +536,21 @@ export function createApp(deps: AppDeps): express.Express {
       users.routineSettings(user.id),
       service.pullRepos(user.id),
     ]);
+    const noticeIn = (section: SettingsSection | undefined): string =>
+      notice && notice.section === section
+        ? `<p class="${notice.kind === 'saved' ? 'notice' : 'error'}" role="status" id="settings-notice">${escapeHtml(notice.text)}</p>`
+        : '';
     await sendPage(res, status, 'Settings', `
       <h1>Settings</h1>
-      ${notice ? `<p class="${notice.kind === 'saved' ? 'notice' : 'error'}" role="status" id="settings-notice">${escapeHtml(notice.text)}</p>` : ''}
+      ${noticeIn(undefined)}
       ${settings.gettingStartedDismissed
         ? '<form method="post" action="/getting-started/show"><button type="submit">Show the getting-started guide on the Sessions page</button></form>'
         : ''}
-      <h2>GitHub access</h2>
+      <h2 id="github-access">GitHub access</h2>
+      ${noticeIn('github-access')}
       ${await gitHubSection(user, next)}
       <h2 id="review-requests">Pull request lists</h2>
+      ${noticeIn('review-requests')}
       <p>The Sessions page lists the open pull requests that ask for your review and your own open pull requests.
         Pull requests in a repository you skip, and the ones you hide, are left out of both lists. Drafts and titles
         containing any of the lines below, ignoring case, are left out of the pull requests awaiting your review only.</p>
@@ -561,6 +569,7 @@ export function createApp(deps: AppDeps): express.Express {
       <p>Then ask in any agent chat, for example “Review &lt;pull request URL&gt; with diffity”. The agent reviews it and
         gives you the session’s link.</p>
       <h2 id="call-agent">Call an agent</h2>
+      ${noticeIn('call-agent')}
       <p>Optional: an agent chat with the connector above is all diffity needs. With this Claude routine, the attendant,
         diffity calls an agent for you: when you ask for a review from the Sessions page, or ask a question while no agent
         is listening, it fires the routine with the session and a token that works on that session only.</p>
@@ -622,7 +631,7 @@ export function createApp(deps: AppDeps): express.Express {
     const next = sessionPageNext(req.body?.next);
     if (!token) {
       await users.setGitHubToken(user.id, null);
-      res.redirect(303, SETTINGS_SAVED);
+      res.redirect(303, settingsSaved('github-access'));
       return;
     }
     const checked = await service.github.checkToken(token);
@@ -642,7 +651,7 @@ export function createApp(deps: AppDeps): express.Express {
       });
       return;
     }
-    res.redirect(303, next ?? SETTINGS_SAVED);
+    res.redirect(303, next ?? settingsSaved('github-access'));
   });
 
   app.post('/settings/review-requests', sameOrigin, forms, async (req, res) => {
@@ -660,7 +669,7 @@ export function createApp(deps: AppDeps): express.Express {
       includeDrafts: req.body?.includeDrafts === '1',
       skipRepos: [...current.skipRepos.filter(slug => !known.has(slug)), ...[...known].filter(slug => !listed.has(slug))],
     }));
-    res.redirect(303, `${SETTINGS_SAVED}#review-requests`);
+    res.redirect(303, settingsSaved('review-requests'));
   });
 
   app.post('/settings/unhide-pull', sameOrigin, forms, async (req, res) => {
@@ -675,7 +684,7 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     await users.unhidePull(user.id, pull);
-    res.redirect(303, `${SETTINGS_SAVED}#review-requests`);
+    res.redirect(303, settingsSaved('review-requests'));
   });
 
   app.post('/settings/routine', sameOrigin, forms, async (req, res) => {
@@ -686,7 +695,7 @@ export function createApp(deps: AppDeps): express.Express {
     }
     if (req.body?.clear === '1') {
       await users.setRoutine(user.id, null, null);
-      res.redirect(303, `${SETTINGS_SAVED}#call-agent`);
+      res.redirect(303, settingsSaved('call-agent'));
       return;
     }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
@@ -696,7 +705,7 @@ export function createApp(deps: AppDeps): express.Express {
     }
     const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
     await users.setRoutine(user.id, url, key || undefined);
-    res.redirect(303, `${SETTINGS_SAVED}#call-agent`);
+    res.redirect(303, settingsSaved('call-agent'));
   });
 
   for (const [path, dismissed] of [['/getting-started/dismiss', true], ['/getting-started/show', false]] as const) {
@@ -1183,6 +1192,18 @@ function pullMenu(slug: string, number: number): string {
  * A checkbox per repository in the user's pull request lists or skipped, checked where it is listed. An unchecked
  * box is not submitted, so each one also names its repository in `knownRepos`.
  */
+/**
+ * Where a save on Settings returns to: the saved section, where the page says it was saved. settings.js
+ * drops the flag from the address.
+ */
+function settingsSaved(section: SettingsSection): string {
+  return `/settings?saved=${section}#${section}`;
+}
+
+function savedSection(value: unknown): SettingsSection | undefined {
+  return SETTINGS_SECTIONS.find(section => section === value);
+}
+
 /** What a list left out, named by why: the filters the user set, or drafts not listed by default. Empty when nothing was. */
 function hiddenNote(filtered: number, drafts: number): string {
   const parts = [

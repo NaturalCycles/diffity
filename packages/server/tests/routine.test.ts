@@ -179,6 +179,54 @@ describe('calling the routine', () => {
     }
   });
 
+  it('calls the routine again for a waiting question when asked to retry, and only then', async () => {
+    const session = await shasSession(aliceId, fixture.head1, fixture.head2);
+    const retry = async () => (await fetch(`${server.base}/s/${session.id}/api/live/retry`, { method: 'POST', headers: sameSite(aliceCookie) }))
+      .json() as Promise<LiveStatusResponse>;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await retry()).callFailedAt).toBeNull();
+      expect(fired).toHaveLength(0);
+
+      answer = 500;
+      expect((await ask(session.id)).status).toBe(200);
+      expect((await retry()).callFailedAt).not.toBeNull();
+      expect(fired).toHaveLength(2);
+
+      answer = 200;
+      const retried = await retry();
+      expect(fired).toHaveLength(3);
+      expect(fields(fired[2].text)).toMatchObject({ session: session.id, kind: 'ask' });
+      expect(retried.callFailedAt).toBeNull();
+      expect(retried.calledAt).not.toBeNull();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('forgets a failed call once the routine settings are saved', async () => {
+    const session = await shasSession(aliceId, fixture.head2, fixture.head1);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      answer = 500;
+      expect((await ask(session.id)).status).toBe(200);
+    } finally {
+      errors.mockRestore();
+    }
+    const failedAt = async () =>
+      (await server.db.one<{ routine_failed_at: number | null }>('SELECT routine_failed_at FROM sessions WHERE id = $1', [session.id]))!.routine_failed_at;
+    expect(await failedAt()).not.toBeNull();
+    const saved = await fetch(`${server.base}/settings/routine`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { ...sameSite(aliceCookie), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ url: 'https://api.example/fire', key: '' }).toString(),
+    });
+    expect(saved.status).toBe(303);
+    expect(await failedAt()).toBeNull();
+    expect(await server.users.routine(aliceId)).toEqual({ url: 'https://api.example/fire', key: 'sk-routine' });
+  });
+
   it('fires nothing for a patch session, whose head the run could not fetch, and the page does not offer it', async () => {
     const patch = 'diff --git a/patched.ts b/patched.ts\nnew file mode 100644\n--- /dev/null\n+++ b/patched.ts\n@@ -0,0 +1 @@\n+export const patched = true;\n';
     const { session } = await server.service.createSession(aliceId, { repo: 'acme/widgets', base: fixture.base, patch });

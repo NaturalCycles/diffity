@@ -15,7 +15,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     id: 32,
     date: '2026-12-17',
     title: 'Settings says what happened',
-    text: 'Settings shows “Saved.” after a save, shows errors on the page itself, and fits a phone screen. A pasted GitHub token is checked with GitHub first, and a token GitHub refuses is not saved.',
+    text: 'Settings shows “Saved.” next to the part you saved, shows errors on the page itself, and fits a phone screen. A pasted GitHub token is checked with GitHub first, and a token GitHub refuses is not saved.',
   },
   {
     id: 31,
@@ -39,7 +39,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     id: 28,
     date: '2026-12-17',
     title: 'Routine calls you can see',
-    text: 'The review page says when diffity calls your routine, rather than that an agent is listening. When the call fails, it says so and points to the fire URL and key on Settings.',
+    text: 'The review page says when diffity calls your routine, rather than that an agent is listening. When a call for a review or a question fails, it says so, points to the fire URL and key on Settings, and offers to call again.',
   },
   {
     id: 27,

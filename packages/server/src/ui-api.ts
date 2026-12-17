@@ -339,6 +339,15 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     res.json({ ...(await live.status(user.id, session.id)), routine: await routine.callableFor(user.id, session) } satisfies LiveStatusResponse);
   }));
 
+  // Calls the routine again for the questions still waiting on the session, after a call that failed.
+  router.post('/live/retry', handle(async ({ user, session }, _req, res) => {
+    const status = await live.status(user.id, session.id);
+    if (!status.listening && await live.hasWaitingQuestion(user.id, session.id)) {
+      await routine.fire(user.id, session, 'ask');
+    }
+    res.json({ ...(await live.status(user.id, session.id)), routine: await routine.callableFor(user.id, session) } satisfies LiveStatusResponse);
+  }));
+
   router.post('/review-request', handle(async ({ user, session }, _req, res) => {
     const current = await service.sessionToReview(session);
     await requestReview(live, routine, user.id, current);

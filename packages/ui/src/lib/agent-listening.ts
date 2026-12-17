@@ -8,3 +8,9 @@ export const AgentCalledContext = createContext(false);
 
 /** Diffity has a routine to call for this user, so a question gets answered even while no agent is listening. */
 export const AgentReachableContext = createContext(false);
+
+/**
+ * Diffity's last call to the user's routine for this session failed and no agent is listening; `retry`
+ * calls the routine again for the questions still waiting, where the reader may.
+ */
+export const AgentCallFailedContext = createContext<{ failed: boolean; retry?: () => void }>({ failed: false });

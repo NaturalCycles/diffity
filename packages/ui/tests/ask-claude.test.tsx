@@ -3,7 +3,7 @@ import { render, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CommentForm } from '../src/components/comments/comment-form';
 import { ThreadCard } from '../src/components/comments/thread-card';
-import { AgentListeningContext, AgentReachableContext } from '../src/lib/agent-listening';
+import { AgentCallFailedContext, AgentListeningContext, AgentReachableContext } from '../src/lib/agent-listening';
 import { makeComment, makeThread } from './helpers/wire';
 
 afterEach(cleanup);
@@ -86,6 +86,45 @@ describe('Ask the agent on the comment box', () => {
     await user.click(screen.getByRole('button', { name: 'Ask the agent' }));
 
     expect(onAskReply).toHaveBeenCalledWith('really?');
+  });
+});
+
+describe('a failed call to the routine', () => {
+  it('shows on a question still waiting, with a way to call the routine again, and not on an answered one', async () => {
+    const user = userEvent.setup({ delay: null });
+    const retry = vi.fn();
+    const card = (ask: 'pending' | 'answered') => render(
+      <AgentCallFailedContext.Provider value={{ failed: true, retry }}>
+        <ThreadCard
+          thread={makeThread({ comments: [makeComment({ id: 'q', body: 'why?', kind: 'aside', ask, author: { name: 'You', type: 'user' } })] })}
+          onEditComment={() => {}}
+          onDeleteComment={() => {}}
+          onDeleteThread={() => {}}
+        />
+      </AgentCallFailedContext.Provider>,
+    );
+
+    card('pending');
+    expect(screen.getByRole('alert').textContent).toContain('Diffity could not call your routine. Check the fire URL and key on Settings.');
+    await user.click(screen.getByRole('button', { name: 'Call the routine again' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    card('answered');
+    expect(screen.queryByTestId('routine-call-failed')).toBeNull();
+  });
+
+  it('shows in the comment box in place of the note on how the question is answered', () => {
+    render(
+      <AgentReachableContext.Provider value={true}>
+        <AgentCallFailedContext.Provider value={{ failed: true }}>
+          <CommentForm onSubmit={vi.fn()} onCancel={() => {}} onAsk={vi.fn()} />
+        </AgentCallFailedContext.Provider>
+      </AgentReachableContext.Provider>,
+    );
+    expect(screen.getByTestId('routine-call-failed').textContent).toContain('Diffity could not call your routine.');
+    expect(screen.queryByTestId('ask-note')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Call the routine again' })).toBeNull();
   });
 });
 

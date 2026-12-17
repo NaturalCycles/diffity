@@ -166,8 +166,14 @@ describe('web pages', () => {
       body: 'token=ghp_pasted',
     });
     expect(save.status).toBe(303);
-    expect(save.headers.get('location')).toBe('/settings?saved=1');
-    expect((await api('/settings?saved=1', { cookie: aliceCookie })).body).toContain('<p class="notice" role="status" id="settings-notice">Saved.</p>');
+    expect(save.headers.get('location')).toBe('/settings?saved=github-access#github-access');
+    const notice = '<p class="notice" role="status" id="settings-notice">Saved.</p>';
+    expect((await api('/settings?saved=github-access', { cookie: aliceCookie })).body)
+      .toMatch(new RegExp(`<h2 id="github-access">GitHub access</h2>\\s*${notice}`));
+    const routineSaved = (await api('/settings?saved=call-agent', { cookie: aliceCookie })).body as string;
+    expect(routineSaved).toMatch(new RegExp(`<h2 id="call-agent">Call an agent</h2>\\s*${notice}`));
+    expect(routineSaved.match(/id="settings-notice"/g)).toHaveLength(1);
+    expect((await api('/settings?saved=elsewhere', { cookie: aliceCookie })).body).toMatch(new RegExp(`<h1>Settings</h1>\\s*${notice}`));
     expect((await api('/settings', { cookie: aliceCookie })).body).not.toContain('settings-notice');
     expect(await server.users.gitHubToken(aliceId)).toBe('ghp_pasted');
     expect(JSON.stringify(await server.db.query('SELECT github_token FROM users'))).not.toContain('ghp_pasted');
@@ -216,7 +222,7 @@ describe('web pages', () => {
     try {
       expect((await save('/s/abc/diff?mode=flow&at=finding%3Ax')).headers.get('location')).toBe('/s/abc/diff?mode=flow&at=finding%3Ax');
       for (const next of ['https://evil.io/s/abc/', '//evil.io/s/abc/', '/\\evil.io/s/', 'not-a-path']) {
-        expect({ next, location: (await save(next)).headers.get('location') }).toEqual({ next, location: '/settings?saved=1' });
+        expect({ next, location: (await save(next)).headers.get('location') }).toEqual({ next, location: '/settings?saved=github-access#github-access' });
       }
     } finally {
       await server.users.setGitHubToken(aliceId, null, null);
@@ -239,7 +245,7 @@ describe('web pages', () => {
 
     const saved = await save('url=+https%3A%2F%2Fapi.example%2Ffire+&key=sk-routine');
     expect(saved.status).toBe(303);
-    expect(saved.headers.get('location')).toBe('/settings?saved=1#call-agent');
+    expect(saved.headers.get('location')).toBe('/settings?saved=call-agent#call-agent');
     expect(await server.users.routine(aliceId)).toEqual({ url: 'https://api.example/fire', key: 'sk-routine' });
     expect(JSON.stringify(await server.db.query('SELECT routine_key FROM users'))).not.toContain('sk-routine');
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
@@ -605,7 +611,7 @@ describe('pull requests awaiting review', () => {
 
     const saved = await form('/settings/review-requests', { skipTitles: 'Bump \r\n\r\n release\nBump', includeDrafts: '1' }, aliceCookie);
     expect(saved.status).toBe(303);
-    expect(saved.headers.get('location')).toBe('/settings?saved=1#review-requests');
+    expect(saved.headers.get('location')).toBe('/settings?saved=review-requests#review-requests');
     expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
     expect(settings).toContain('>Bump\nrelease</textarea>');
@@ -734,7 +740,7 @@ describe('pull requests awaiting review', () => {
 
       const shown = await form('/settings/unhide-pull', { repo: 'Acme/widgets', pr: '2' }, aliceCookie);
       expect(shown.status).toBe(303);
-      expect(shown.headers.get('location')).toBe('/settings?saved=1#review-requests');
+      expect(shown.headers.get('location')).toBe('/settings?saved=review-requests#review-requests');
       expect((await server.users.settings(aliceId)).hiddenPulls).toEqual(['acme/widgets#<3>']);
       expect(await form('/settings/unhide-pull', { repo: 'acme/widgets', pr: '' }, aliceCookie)).toMatchObject({ status: 400 });
       expect(await form('/settings/unhide-pull', { repo: 'acme/widgets', pr: '2' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))

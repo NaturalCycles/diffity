@@ -174,6 +174,16 @@ export class Live {
     this.wake(userId, sessionId);
   }
 
+  /** Whether a question on the session waits for an agent that has not taken it. */
+  async hasWaitingQuestion(userId: string, sessionId: string, now = Date.now()): Promise<boolean> {
+    const row = await this.db.one(
+      `SELECT 1 FROM live_requests WHERE user_id = $1 AND session_id = $2 AND kind = 'ask' AND answered_at IS NULL
+          AND (claim_expires_at IS NULL OR claim_expires_at <= $3) LIMIT 1`,
+      [userId, sessionId, now],
+    );
+    return row !== undefined;
+  }
+
   /** Queues the session for an agent to review, unless a review of it is already waiting; true when queued now. */
   async queueReview(userId: string, sessionId: string): Promise<boolean> {
     const inserted = await this.db.one(

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useContext } from 'react';
-import { AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
+import { AgentCallFailedContext, AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { RoutineCallFailed } from './routine-call-failed';
 
 /** With a promise, the text stays until it resolves, and stays for another try when it rejects. */
 type Send = (body: string) => void | Promise<void>;
@@ -25,6 +26,7 @@ export function CommentForm(props: CommentFormProps) {
   const listening = useContext(AgentListeningContext);
   const called = useContext(AgentCalledContext);
   const reachable = useContext(AgentReachableContext) || listening;
+  const callFailed = useContext(AgentCallFailedContext).failed;
   const readOnly = useReadOnly();
   const askNote = readOnly ? READ_ONLY_TITLE
     : !reachable ? 'No agent is listening on this review, and no routine is set up to call one.'
@@ -96,9 +98,11 @@ export function CommentForm(props: CommentFormProps) {
         />
       </div>
       <div className="flex flex-wrap items-center gap-2 px-1.5 pb-1.5">
-        {onAsk && askNote
-          ? <span className="flex-1 min-w-0 px-1.5 text-xs text-text-secondary" data-testid="ask-note">{askNote}</span>
-          : <div className="flex-1" />}
+        {onAsk && callFailed && !readOnly
+          ? <div className="flex-1 min-w-0 px-1.5"><RoutineCallFailed /></div>
+          : onAsk && askNote
+            ? <span className="flex-1 min-w-0 px-1.5 text-xs text-text-secondary" data-testid="ask-note">{askNote}</span>
+            : <div className="flex-1" />}
         <button
           onClick={onCancel}
           className="px-3 py-1.5 text-xs font-medium rounded-md text-text-secondary hover:bg-hover transition-colors cursor-pointer"
