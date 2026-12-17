@@ -9,7 +9,8 @@ import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow'
 import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
 import { useFlowKeyboard } from '../../hooks/use-keyboard';
 import type { FlowReview } from '../../hooks/use-flow-review';
-import { buildFindings, countBySeverity, isOwnAgentFinding } from '../../lib/findings';
+import { buildFindings, countBySeverity } from '../../lib/findings';
+import { isUnreviewed } from '../../lib/review-status';
 import {
   asidesAt,
   buildFlowItems,
@@ -107,8 +108,7 @@ export function FlowPage(props: FlowPageProps) {
     [update, info.headSha],
   );
   const carriedFrom = info.review?.state === 'none' ? info.update?.previousHead ?? null : null;
-  // A dismissed finding or a walkthrough is still an agent's work, and the reader's own comment is not.
-  const unreviewed = info.review?.state === 'none' && !info.update && !tours?.length && !threads.some(isOwnAgentFinding);
+  const unreviewed = isUnreviewed(info, tours, threads);
   const groups = useMemo(
     () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],

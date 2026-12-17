@@ -17,7 +17,7 @@ function run(state: ReviewState, fields: Partial<ReviewRun> = {}): ReviewRun {
 }
 
 function banner(review: ReviewRun, ready = false, findings = 0) {
-  return render(<ReviewBanner review={review} findings={findings} ready={ready} onOpenReview={() => {}} />);
+  return render(<ReviewBanner review={review} findings={findings} ready={ready} unreviewed onOpenReview={() => {}} />);
 }
 
 describe('the review banner', () => {
@@ -48,20 +48,21 @@ describe('the review banner', () => {
     expect(text).toContain('review prompt');
   });
 
-  it('offers a review to a listening agent when none is under way, and again on a stale one', () => {
+  it('offers a first review to a listening agent, and again on a stale one', () => {
     const onRequestReview = vi.fn();
-    const offered = (review: ReviewRun, agentListening: boolean) => render(
-      <ReviewBanner review={review} findings={0} ready={false} onOpenReview={() => {}} agentListening={agentListening} onRequestReview={onRequestReview} />,
+    const offered = (review: ReviewRun, agentListening: boolean, unreviewed = true) => render(
+      <ReviewBanner
+        review={review} findings={0} ready={false} unreviewed={unreviewed} onOpenReview={() => {}}
+        agentListening={agentListening} onRequestReview={onRequestReview}
+      />,
     );
 
-    for (const state of ['none', 'done'] as const) {
-      offered(run(state), true);
-      fireEvent.click(screen.getByRole('button', { name: 'Ask your agent to review' }));
-      cleanup();
-      offered(run(state), false);
-      expect(screen.queryByTestId('review-banner')).toBeNull();
-      cleanup();
-    }
+    offered(run('none'), true);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask your agent to review' }));
+    cleanup();
+    offered(run('none'), false);
+    expect(screen.queryByTestId('review-banner')).toBeNull();
+    cleanup();
     offered(run('stale'), true);
     fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
     cleanup();
@@ -73,7 +74,21 @@ describe('the review banner', () => {
       expect(screen.queryByRole('button')).toBeNull();
       cleanup();
     }
-    expect(onRequestReview).toHaveBeenCalledTimes(3);
+    expect(onRequestReview).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no request on a session that holds a review, so the review does not look outdated', () => {
+    const onRequestReview = vi.fn();
+    const reviewed = (review: ReviewRun) => render(
+      <ReviewBanner review={review} findings={2} ready={false} unreviewed={false} onOpenReview={() => {}} agentListening agentReachable onRequestReview={onRequestReview} />,
+    );
+
+    reviewed(run('done'));
+    expect(screen.queryByTestId('review-banner')).toBeNull();
+    cleanup();
+    reviewed(run('none'));
+    expect(screen.queryByTestId('review-banner')).toBeNull();
+    expect(onRequestReview).not.toHaveBeenCalled();
   });
 
   it('offers an update of a review carried from an older head', () => {
@@ -83,6 +98,7 @@ describe('the review banner', () => {
         review={run('none', { update: { previousHead: 'a'.repeat(40) } })}
         findings={0}
         ready={false}
+        unreviewed={false}
         onOpenReview={() => {}}
         agentListening
         onRequestReview={onRequestReview}
@@ -98,7 +114,7 @@ describe('the review banner', () => {
 
   it('offers a review with nobody listening when diffity has a routine to call', () => {
     const onRequestReview = vi.fn();
-    render(<ReviewBanner review={run('none')} findings={0} ready={false} onOpenReview={() => {}} agentReachable onRequestReview={onRequestReview} />);
+    render(<ReviewBanner review={run('none')} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentReachable onRequestReview={onRequestReview} />);
     fireEvent.click(screen.getByRole('button', { name: 'Ask your agent to review' }));
     expect(onRequestReview).toHaveBeenCalledTimes(1);
   });
@@ -120,7 +136,7 @@ function Harness(props: { review: ReviewRun; order: string }) {
   const order = useHeld(props.order, arrival.watching);
   return (
     <>
-      <ReviewBanner review={props.review} findings={1} ready={arrival.ready} onOpenReview={arrival.reload} />
+      <ReviewBanner review={props.review} findings={1} ready={arrival.ready} unreviewed={false} onOpenReview={arrival.reload} />
       <span data-testid="order">{order}</span>
     </>
   );
@@ -166,7 +182,7 @@ function RequestHarness() {
   const { data } = useQuery(repoInfoOptions());
   const request = useRequestReview();
   return data?.review
-    ? <ReviewBanner review={data.review} findings={0} ready={false} onOpenReview={() => {}} agentListening onRequestReview={() => request.mutate()} />
+    ? <ReviewBanner review={data.review} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentListening onRequestReview={() => request.mutate()} />
     : null;
 }
 
@@ -179,7 +195,7 @@ describe('asking for a review from the page', () => {
         posted.push(init?.method ?? 'GET');
         return Response.json(run('queued', { queuedAt: new Date().toISOString() }));
       }
-      return Response.json({ sessionId: 's', review: run('done') });
+      return Response.json({ sessionId: 's', review: run('none') });
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
