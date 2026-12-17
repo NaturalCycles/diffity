@@ -95,7 +95,7 @@ export function StepCard(props: StepCardProps) {
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
         <FlowButton variant="primary" shortcut="K" onClick={onAgree}>Agree</FlowButton>
         <FlowButton shortcut="Q" onClick={() => onQuestioningChange(true)} disabled={questioning}>Question the author</FlowButton>
         <FlowButton onClick={() => onAskingChange(true)} disabled={asking}>Ask the agent</FlowButton>

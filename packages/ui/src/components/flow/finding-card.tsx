@@ -85,7 +85,7 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       {rest.length > 0 && (
-        <section className="flex flex-col gap-1 rounded-lg bg-bg-secondary" aria-label="Replies" data-thread-id={thread.id}>
+        <section className="flex flex-col gap-1 max-w-4xl rounded-lg bg-bg-secondary" aria-label="Replies" data-thread-id={thread.id}>
           {rest.map(comment => (
             <CommentBubble
               key={comment.id}
@@ -108,7 +108,7 @@ export function FindingCard(props: FindingCardProps) {
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
         <FlowButton variant="primary" shortcut="K" onClick={onKeep}>Keep for the PR</FlowButton>
         <FlowButton shortcut="X" onClick={onNotAProblem}>Not a problem</FlowButton>
         <FlowButton shortcut="Q" onClick={() => onAskingChange(true)} disabled={asking}>Ask the agent</FlowButton>
@@ -133,7 +133,7 @@ function CommentEditor(props: CommentEditorProps) {
   const changed = shown.trim() !== body.trim() && shown.trim() !== '';
 
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-2 max-w-4xl">
       <label className="flex flex-col gap-2">
         <span className="text-xs font-semibold text-text-secondary">{label}</span>
         <textarea
