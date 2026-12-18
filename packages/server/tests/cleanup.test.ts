@@ -155,6 +155,15 @@ describe('deleting sessions not updated for a while', () => {
     ]));
   });
 
+  it('keeps an old empty session a review was just copied into', async () => {
+    const source = await sessionOf(alice, 30);
+    await oldThread(source.id);
+    const copy = await sessionOf(bob, 30);
+    expect(await reviews.copySessionReview({ userId: alice, sessionId: source.id }, { userId: bob, sessionId: copy.id })).toBe(true);
+    expect(await cleanup.run(Date.now())).toEqual(new Map([[alice, 1]]));
+    expect(await remainingIds(bob)).toEqual(new Set([copy.id]));
+  });
+
   it('skips a session whose request an agent holds, and deletes a review an agent started long ago and never finished', async () => {
     const reviewing = await sessionOf(alice, 30);
     await db.query('UPDATE sessions SET review_started_at = $1 WHERE id = $2', [iso(20), reviewing.id]);

@@ -516,7 +516,7 @@ export class Reviews {
       const finished = source.review_finished_at !== null;
       await tx.query(
         `UPDATE sessions SET file_groups = $1::jsonb, review_started_at = $2, review_finished_at = $3, review_note = $4,
-           update_from_sha = $5, steps_removed = $6
+           update_from_sha = $5, steps_removed = $6, edited_at = $9
          WHERE id = $7 AND user_id = $8`,
         [
           source.file_groups === null ? null : JSON.stringify(source.file_groups),
@@ -527,6 +527,7 @@ export class Reviews {
           source.steps_removed,
           to.sessionId,
           to.userId,
+          Date.now(),
         ],
       );
       const stepIds = await copyTours(tx, from, to);
@@ -555,8 +556,8 @@ export class Reviews {
   /**
    * Deletes the user's sessions last updated before `before`, in epoch milliseconds, and answers their ids. A session
    * whose request an agent holds is kept; a review under way counts as activity, so only a long-abandoned one goes.
-   * Each candidate is checked again under a lock on its row and its requests: a reply or thread being written takes
-   * a key lock on the session row, and a claim updates the request, so the check sees what they committed.
+   * Each candidate is checked again under a lock on its row, then on its requests. Every write to a session's
+   * threads, comments or walkthroughs locks the session row first too, so the check sees what they committed.
    */
   async deleteSessionsNotUpdatedSince(userId: string, before: number, now = Date.now()): Promise<string[]> {
     const candidates = await this.db.query<{ id: string }>(
@@ -745,6 +746,7 @@ export class Reviews {
     const threadId = randomUUID();
     const now = input.createdAt ?? new Date().toISOString();
     await this.db.transaction(async tx => {
+      await touchSession(tx, input.userId, 'SELECT $1::text', input.sessionId, null);
       if (input.stepId !== undefined && !(await stepInSession(tx, input.userId, input.sessionId, input.stepId))) {
         throw new UnknownStepError(`Step ${input.stepId} is not in a walkthrough of this session`);
       }
@@ -826,6 +828,7 @@ export class Reviews {
     now = new Date().toISOString(),
   ): Promise<Comment> {
     const id = await this.db.transaction(async tx => {
+      await touchSession(tx, userId, 'SELECT session_id FROM threads WHERE id = $1', threadId, null);
       const commentId = await insertComment(tx, userId, threadId, author, body, kind, now);
       // A person answering a finding reopens it; an agent's note on it does not.
       await tx.query(
@@ -846,6 +849,7 @@ export class Reviews {
   ): Promise<void> {
     const now = new Date().toISOString();
     await this.db.transaction(async tx => {
+      await touchSession(tx, userId, 'SELECT session_id FROM threads WHERE id = $1', threadId, null);
       const updated = await tx.one('UPDATE threads SET status = $1, updated_at = $2 WHERE id = $3 AND user_id = $4 RETURNING id', [
         status,
         now,
@@ -953,20 +957,15 @@ export class Reviews {
 
   async deleteThread(userId: string, threadId: string): Promise<void> {
     await this.db.transaction(async tx => {
-      const deleted = await tx.one<{ session_id: string }>(
-        'DELETE FROM threads WHERE id = $1 AND user_id = $2 RETURNING session_id',
-        [threadId, userId],
-      );
-      if (deleted) {
-        await markEdited(tx, 'SELECT $1::text', deleted.session_id);
-      }
+      await touchSession(tx, userId, 'SELECT session_id FROM threads WHERE id = $1', threadId);
+      await tx.query('DELETE FROM threads WHERE id = $1 AND user_id = $2', [threadId, userId]);
     });
   }
 
   async deleteThreadsForSession(userId: string, sessionId: string): Promise<void> {
     await this.db.transaction(async tx => {
+      await touchSession(tx, userId, 'SELECT $1::text', sessionId);
       await tx.query('DELETE FROM threads WHERE session_id = $1 AND user_id = $2', [sessionId, userId]);
-      await tx.query('UPDATE sessions SET edited_at = $1 WHERE id = $2 AND user_id = $3', [Date.now(), sessionId, userId]);
     });
   }
 
@@ -986,25 +985,20 @@ export class Reviews {
 
   async editComment(userId: string, commentId: string, body: string): Promise<void> {
     await this.db.transaction(async tx => {
-      const edited = await tx.one<{ thread_id: string }>(
-        'UPDATE comments SET body = $1 WHERE id = $2 AND user_id = $3 RETURNING thread_id',
-        [body, commentId, userId],
-      );
-      if (edited) {
-        await markEdited(tx, 'SELECT session_id FROM threads WHERE id = $1', edited.thread_id);
-      }
+      await touchSession(tx, userId, 'SELECT t.session_id FROM comments c JOIN threads t ON t.id = c.thread_id WHERE c.id = $1', commentId);
+      await tx.query('UPDATE comments SET body = $1 WHERE id = $2 AND user_id = $3', [body, commentId, userId]);
     });
   }
 
   /** The last comment of a thread takes the thread with it: an empty thread renders as nothing. */
   async deleteComment(userId: string, commentId: string): Promise<void> {
     await this.db.transaction(async tx => {
+      await touchSession(tx, userId, 'SELECT t.session_id FROM comments c JOIN threads t ON t.id = c.thread_id WHERE c.id = $1', commentId);
       const deleted = await tx.one<{ thread_id: string }>(
         'DELETE FROM comments WHERE id = $1 AND user_id = $2 RETURNING thread_id',
         [commentId, userId],
       );
       if (deleted) {
-        await markEdited(tx, 'SELECT session_id FROM threads WHERE id = $1', deleted.thread_id);
         await tx.query(
           'DELETE FROM threads WHERE id = $1 AND user_id = $2 AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = $1)',
           [deleted.thread_id, userId],
@@ -1069,6 +1063,7 @@ export class Reviews {
   ): Promise<TourStep> {
     const id = randomUUID();
     await this.db.transaction(async tx => {
+      await touchSession(tx, userId, 'SELECT session_id FROM tours WHERE id = $1', tourId, null);
       let sortOrder: number;
       if (placement.afterId === undefined) {
         const last = await tx.one<{ n: number | null }>('SELECT MAX(sort_order) AS n FROM tour_steps WHERE tour_id = $1', [tourId]);
@@ -1136,16 +1131,14 @@ export class Reviews {
     changedAt: string | null,
   ): Promise<void> {
     await this.db.transaction(async tx => {
-      const amended = await tx.one<{ tour_id: string }>(
+      await touchSession(tx, userId, 'SELECT t.session_id FROM tour_steps st JOIN tours t ON t.id = st.tour_id WHERE st.id = $1', stepId);
+      await tx.query(
         `UPDATE tour_steps SET file_path = $1, start_line = $2, end_line = $3, body = $4, annotation = $5,
            change = CASE WHEN $6::text IS NULL THEN change WHEN changed_head_sha = $6 AND change = 'new' THEN 'new' ELSE 'changed' END,
            changed_head_sha = COALESCE($6, changed_head_sha)
-         WHERE id = $7 AND user_id = $8 RETURNING tour_id`,
+         WHERE id = $7 AND user_id = $8`,
         [changes.filePath, changes.startLine, changes.endLine, changes.body, changes.annotation, changedAt, stepId, userId],
       );
-      if (amended) {
-        await markEdited(tx, 'SELECT session_id FROM tours WHERE id = $1', amended.tour_id);
-      }
     });
   }
 
@@ -1156,6 +1149,7 @@ export class Reviews {
    */
   async deleteTourStep(userId: string, stepId: string, removedAt: string | null = null): Promise<void> {
     await this.db.transaction(async tx => {
+      await touchSession(tx, userId, 'SELECT t.session_id FROM tour_steps st JOIN tours t ON t.id = st.tour_id WHERE st.id = $1', stepId);
       const deleted = await tx.one<{ tour_id: string; sort_order: number; changed_head_sha: string | null; change: string | null }>(
         'DELETE FROM tour_steps WHERE id = $1 AND user_id = $2 RETURNING tour_id, sort_order, changed_head_sha, change',
         [stepId, userId],
@@ -1163,7 +1157,6 @@ export class Reviews {
       if (!deleted) {
         return;
       }
-      await markEdited(tx, 'SELECT session_id FROM tours WHERE id = $1', deleted.tour_id);
       await tx.query('UPDATE tour_steps SET sort_order = sort_order - 1 WHERE tour_id = $1 AND sort_order > $2', [
         deleted.tour_id,
         deleted.sort_order,
@@ -1181,22 +1174,15 @@ export class Reviews {
 
   async updateTourStatus(userId: string, tourId: string, status: TourStatus): Promise<void> {
     await this.db.transaction(async tx => {
-      const updated = await tx.one<{ session_id: string }>(
-        'UPDATE tours SET status = $1 WHERE id = $2 AND user_id = $3 RETURNING session_id',
-        [status, tourId, userId],
-      );
-      if (updated) {
-        await markEdited(tx, 'SELECT $1::text', updated.session_id);
-      }
+      await touchSession(tx, userId, 'SELECT session_id FROM tours WHERE id = $1', tourId);
+      await tx.query('UPDATE tours SET status = $1 WHERE id = $2 AND user_id = $3', [status, tourId, userId]);
     });
   }
 
   async deleteTour(userId: string, tourId: string): Promise<void> {
     await this.db.transaction(async tx => {
-      const deleted = await tx.one<{ session_id: string }>('DELETE FROM tours WHERE id = $1 AND user_id = $2 RETURNING session_id', [tourId, userId]);
-      if (deleted) {
-        await markEdited(tx, 'SELECT $1::text', deleted.session_id);
-      }
+      await touchSession(tx, userId, 'SELECT session_id FROM tours WHERE id = $1', tourId);
+      await tx.query('DELETE FROM tours WHERE id = $1 AND user_id = $2', [tourId, userId]);
     });
   }
 }
@@ -1376,9 +1362,11 @@ function rowToTour(row: TourRow, steps: TourStep[]): Tour {
 }
 
 /**
- * Notes a change that leaves no newer time of its own, such as an edit or a deletion, on its session, so that the
- * session counts as updated. `sessionOf` selects the session id from the one parameter.
+ * Locks the user's session row before a transaction writes anything under it, so that cleanup, which locks the
+ * session first as well, neither deadlocks with the write nor deletes the session without seeing it. `sessionOf`
+ * selects the session id from the one parameter. `editedAt` marks a change that leaves no newer time of its own,
+ * such as an edit or a deletion; null is for a new row, whose own time counts.
  */
-async function markEdited(tx: Queryable, sessionOf: string, id: string): Promise<void> {
-  await tx.query(`UPDATE sessions SET edited_at = $2 WHERE id = (${sessionOf})`, [id, Date.now()]);
+async function touchSession(tx: Queryable, userId: string, sessionOf: string, id: string, editedAt: number | null = Date.now()): Promise<void> {
+  await tx.query(`UPDATE sessions SET edited_at = COALESCE($2, edited_at) WHERE id = (${sessionOf}) AND user_id = $3`, [id, editedAt, userId]);
 }
