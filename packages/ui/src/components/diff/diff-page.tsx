@@ -68,6 +68,8 @@ export function DiffPage() {
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode || 'split');
   const narrow = useNarrowScreen();
+  // The flow's brief offers the first review itself, so the review bar leaves its button out while it is shown.
+  const [briefShown, setBriefShown] = useState(false);
   const { hideWhitespace, setHideWhitespace } = useHideWhitespace();
   const [showHelp, setShowHelp] = useState(false);
   const { theme, toggleTheme } = useTheme(initialTheme);
@@ -644,7 +646,7 @@ export function DiffPage() {
             findings={threads.length}
             ready={arrival.ready}
             unreviewed={unreviewed}
-            briefOffersReview={review.onBrief && unreviewed}
+            briefOffersReview={review.mode === 'flow' && briefShown && unreviewed}
             onOpenReview={() => {
               arrival.reload();
               review.setMode('flow', { brief: true });
@@ -672,6 +674,7 @@ export function DiffPage() {
               theme={theme} commentActions={commentActions} reviewInProgress={info.review?.state === 'reviewing'}
               pullNote={pullNote} onOpenInDiff={review.openInDiff} flowReview={flowReview} leaving={head.updating}
               onOpenDiff={() => review.setMode('diff')} onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
+              onBriefShown={setBriefShown}
             />
           )}
         </> : <>

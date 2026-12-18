@@ -81,11 +81,7 @@ export function useReviewMode(input: {
     return () => cancelAnimationFrame(frame);
   }, [mode, reveal]);
 
-  // A session no agent has reviewed has no items, so every flow screen but the post screen shows the brief,
-  // which offers what to do with it; an unknown or unavailable `at` falls back to the brief too.
-  const onBrief = mode === 'flow' && screenAt(searchParams.get(AT_PARAM)).kind !== 'post';
-
-  return { mode, setMode, openInDiff, onBrief };
+  return { mode, setMode, openInDiff };
 }
 
 const AT_PARAM = 'at';

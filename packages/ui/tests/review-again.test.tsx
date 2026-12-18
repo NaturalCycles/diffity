@@ -199,6 +199,18 @@ describe('an unreviewed session', () => {
     fireEvent.click(within(screen.getByTestId('review-next-step')).getByRole('button', { name: 'Ask your agent to review' }));
     await waitFor(() => expect(posted).toEqual(['/api/review-request']));
   });
+  it('keeps the bar’s button on a finding the reader wrote, where the brief is not shown', async () => {
+    threads = [makeThread({
+      id: 'mine', sessionId: 's1', filePath: 'src/greeter.ts', startLine: 2, endLine: 2,
+      comments: [makeComment({ id: 'm1', body: 'Rename this.', author: { name: 'Alice', type: 'user' } })],
+    })];
+    mountPage('/diff?mode=flow&at=finding:mine');
+    await loaded();
+
+    expect(screen.queryByTestId('review-next-step')).toBeNull();
+    expect(within(screen.getByTestId('review-banner')).getByRole('button', { name: 'Ask your agent to review' })).toBeTruthy();
+  });
+
   it.each(['finding:gone', 'on-pr'])('offers the first review once when the address %s falls back to the brief', async at => {
     mountPage(`/diff?mode=flow&at=${at}`);
     await loaded();
