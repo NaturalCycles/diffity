@@ -10,13 +10,13 @@ afterEach(cleanup);
 describe('the diff ties its words for a finding to the flow', () => {
   it('says a dismissed thread was marked not a problem and is not posted', () => {
     render(<ThreadBadge variant="dismissed" />);
-    expect(screen.getByText('Dismissed').getAttribute('title')).toBe('Marked not a problem; it is not posted to the pull request.');
+    expect(screen.getByText('Dismissed').getAttribute('title')).toBe('Marked not a problem. Diffity does not post it.');
   });
 
   it('explains Resolve on an agent finding as closing it without posting, as Not a problem does', () => {
     card(makeComment({ body: 'P2: x' }));
     expect(screen.getByRole('button', { name: 'Resolve' }).getAttribute('title'))
-      .toBe('Close this finding without posting it to the pull request, as Not a problem does in the flow.');
+      .toBe('Close this finding, as Not a problem does in the flow. Diffity does not post a closed finding.');
   });
 
   it('adds nothing to Resolve on a thread the reader started', () => {

@@ -27,7 +27,8 @@ export function CommentLineNumber(props: CommentLineNumberProps) {
       className={cn(
         baseClass,
         className,
-        isSelected && 'bg-diff-comment-gutter',
+        // Muted numbers are too faint on the selection's yellow.
+        isSelected && 'bg-diff-comment-gutter text-text',
       )}
       onMouseDown={(e) => {
         if (onMouseDown && lineNumber !== null && !readOnly) {

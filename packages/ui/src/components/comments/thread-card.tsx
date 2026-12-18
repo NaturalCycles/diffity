@@ -23,7 +23,7 @@ interface ThreadCardProps {
   children?: React.ReactNode;
 }
 
-const RESOLVE_FINDING_TITLE = 'Close this finding without posting it to the pull request, as Not a problem does in the flow.';
+const RESOLVE_FINDING_TITLE = 'Close this finding, as Not a problem does in the flow. Diffity does not post a closed finding.';
 
 export function ThreadCard(props: ThreadCardProps) {
   const {

@@ -15,7 +15,7 @@ const variantStyles: Record<ThreadBadgeVariant, string> = {
 };
 
 const titles: Partial<Record<ThreadBadgeVariant, string>> = {
-  dismissed: 'Marked not a problem; it is not posted to the pull request.',
+  dismissed: 'Marked not a problem. Diffity does not post it.',
 };
 
 const defaultLabels: Record<ThreadBadgeVariant, string> = {
