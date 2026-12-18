@@ -81,8 +81,9 @@ export function useReviewMode(input: {
     return () => cancelAnimationFrame(frame);
   }, [mode, reveal]);
 
-  // The flow's brief: where the brief itself offers what to do with a session no agent has reviewed.
-  const onBrief = mode === 'flow' && screenAt(searchParams.get(AT_PARAM)).kind === 'brief';
+  // A session no agent has reviewed has no items, so every flow screen but the post screen shows the brief,
+  // which offers what to do with it; an unknown or unavailable `at` falls back to the brief too.
+  const onBrief = mode === 'flow' && screenAt(searchParams.get(AT_PARAM)).kind !== 'post';
 
   return { mode, setMode, openInDiff, onBrief };
 }

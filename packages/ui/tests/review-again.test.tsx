@@ -199,6 +199,13 @@ describe('an unreviewed session', () => {
     fireEvent.click(within(screen.getByTestId('review-next-step')).getByRole('button', { name: 'Ask your agent to review' }));
     await waitFor(() => expect(posted).toEqual(['/api/review-request']));
   });
+  it.each(['finding:gone', 'on-pr'])('offers the first review once when the address %s falls back to the brief', async at => {
+    mountPage(`/diff?mode=flow&at=${at}`);
+    await loaded();
+
+    expect(screen.getByTestId('review-next-step')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Ask your agent to review' })).toHaveLength(1);
+  });
 });
 
 describe('a reviewed session shared with a guest', () => {
