@@ -471,6 +471,27 @@ export function DiffPage() {
     void refreshThreads();
     void queryClient.invalidateQueries({ queryKey: repoInfoOptions().queryKey });
   }, [queryClient, refreshThreads]);
+  // Comments sent to a review still pending on GitHub may be discarded or deleted there; coming back to
+  // the tab asks again, and the server frees those comments so they can be chosen again.
+  const pendingOnGitHub = !readOnly && !!info?.github && info.postedReview?.event === 'PENDING';
+  useEffect(() => {
+    if (!pendingOnGitHub) {
+      return;
+    }
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      fetchGitHubDetails()
+        .then(data => {
+          setGithubDetails(data);
+          refreshAfterPost();
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [pendingOnGitHub, refreshAfterPost]);
   /** The title and the post screen show the posted review at once, before the info query refetches it. */
   const onPosted = useCallback((result: ReviewResult, event: PostedReviewEvent) => {
     if (result.accepted) {

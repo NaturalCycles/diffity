@@ -271,6 +271,38 @@ describe('the browser tab title', () => {
   });
 });
 
+describe('coming back from GitHub', () => {
+  it('asks GitHub again while a review sent from the session is pending there', async () => {
+    const pending: RepoInfoResponse = {
+      ...info, github: { owner: 'acme', repo: 'widgets' },
+      postedReview: { url: 'https://github.com/acme/widgets/pull/1/files', event: 'PENDING', at: '2026-12-10T10:00:00.000Z' },
+    };
+    let detailsAsked = 0;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/info') {
+        return Promise.resolve(new Response(JSON.stringify(pending), { status: 200 }));
+      }
+      if (pathname === '/api/github/details') {
+        detailsAsked++;
+        return Promise.resolve(new Response('null', { status: 200 }));
+      }
+      return stubbedFetch(input);
+    });
+    try {
+      mountDiffPage();
+      await waitFor(() => expect(detailsAsked).toBe(1), { timeout: 4000 });
+
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      await waitFor(() => expect(detailsAsked).toBe(2), { timeout: 4000 });
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
 describe('posting from the flow', () => {
   it('turns the title to posted and shows the posted review on the post screen at once', async () => {
     const reviewUrl = 'https://github.com/acme/widgets/pull/7#pullrequestreview-9';
