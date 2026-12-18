@@ -34,6 +34,14 @@ export const REVIEW_EVENTS = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const;
 export type ReviewEvent = (typeof REVIEW_EVENTS)[number];
 export const isReviewEvent = memberOf(REVIEW_EVENTS);
 
+/**
+ * `PENDING` sends the review to GitHub without submitting it: the reader finishes it there and
+ * chooses Comment, Approve or Request changes on GitHub.
+ */
+export const POSTED_REVIEW_EVENTS = [...REVIEW_EVENTS, 'PENDING'] as const;
+export type PostedReviewEvent = (typeof POSTED_REVIEW_EVENTS)[number];
+export const isPostedReviewEvent = memberOf(POSTED_REVIEW_EVENTS);
+
 export const PR_COMMENT_SIDES = ['LEFT', 'RIGHT'] as const;
 export type PrCommentSide = (typeof PR_COMMENT_SIDES)[number];
 
@@ -48,7 +56,7 @@ export interface PrComment {
 }
 
 export interface ReviewSubmission {
-  event: ReviewEvent;
+  event: PostedReviewEvent;
   body: string;
   comments: PrComment[];
   /** Posts against the session's head even though the pull request has moved on since. */
@@ -81,6 +89,17 @@ export interface ReviewResult {
    * whatever the pull request has got to since.
    */
   commitSha: string;
+}
+
+/**
+ * The body of the 409 a pending review gets when the reader already has an unsubmitted review on
+ * the pull request: GitHub allows one per reader.
+ */
+export interface PendingExistsRefusal {
+  error: string;
+  code: 'pending_exists';
+  /** The pull request's files page on GitHub, where the review in progress is. */
+  url: string;
 }
 
 /** What `POST /api/github/pull-comments` answers. */

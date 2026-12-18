@@ -184,14 +184,14 @@ function ReviewNextStep(props: { prUrl: string | null; onRequestReview?: () => v
 /** That the review of this session is on GitHub, with a link to it there. */
 function PostedLine(props: { posted: PostedReview; prUrl: string | null }) {
   const { posted, prUrl } = props;
-  const href = posted.url ?? prUrl;
+  const link = postedLink(posted, prUrl);
   return (
     <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text" data-testid="brief-posted">
       <CheckIcon className="w-4 h-4 text-accent" aria-hidden="true" />
-      <span>{postedWords(posted.event)} on GitHub.</span>
-      {href && (
-        <a href={href} target="_blank" rel="noreferrer" className="text-accent underline">
-          {posted.url ? 'View the review on GitHub' : 'View the pull request on GitHub'}
+      <span>{postedSentence(posted.event)}.</span>
+      {link && (
+        <a href={link.href} target="_blank" rel="noreferrer" className="text-accent underline">
+          {link.label}
         </a>
       )}
     </p>
@@ -242,8 +242,16 @@ export function OnPrLink(props: { count: number; onOpen: () => void }) {
   );
 }
 
+/**
+ * What a posted review did on GitHub, as a sentence without its full stop. A pending review may
+ * have been submitted on GitHub since, so its words say only what diffity did.
+ */
+export function postedSentence(event: PostedReview['event']): string {
+  return `${postedWords(event)} on GitHub`;
+}
+
 /** What a posted review did on GitHub, as the start of a sentence. */
-export function postedWords(event: PostedReview['event']): string {
+function postedWords(event: PostedReview['event']): string {
   switch (event) {
     case 'APPROVE':
       return 'Approved';
@@ -251,7 +259,25 @@ export function postedWords(event: PostedReview['event']): string {
       return 'Changes requested';
     case 'COMMENT':
       return 'Comments posted';
+    case 'PENDING':
+      return 'Comments sent to a review';
   }
+}
+
+/**
+ * Where to see a posted review on GitHub. A pending review shows only to its author, on the pull
+ * request's files page.
+ */
+export function postedLink(posted: PostedReview, prUrl: string | null): { href: string; label: string } | null {
+  if (posted.event === 'PENDING') {
+    const href = posted.url ?? (prUrl ? `${prUrl}/files` : null);
+    return href ? { href, label: 'Open the pull request on GitHub' } : null;
+  }
+  const href = posted.url ?? prUrl;
+  if (!href) {
+    return null;
+  }
+  return { href, label: posted.url ? 'View the review on GitHub' : 'View the pull request on GitHub' };
 }
 
 function plural(count: number, noun: string): string {

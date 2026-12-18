@@ -1,4 +1,4 @@
-import type { GitHubRemote, ReviewEvent } from './github.js';
+import type { GitHubRemote, PostedReviewEvent } from './github.js';
 
 /**
  * Where a session's review stands. `queued` waits for an agent to take it, `stale` waited too long
@@ -78,9 +78,12 @@ export const UPDATE_COMMIT_LIMIT = 30;
 
 /** A review GitHub accepted, with or without comments. */
 export interface PostedReview {
-  /** GitHub's page for the review; null when GitHub answered without one. */
+  /**
+   * GitHub's page for the review; null when GitHub answered without one. For a `PENDING` review,
+   * the pull request's files page, since only its author can see it.
+   */
   url: string | null;
-  event: ReviewEvent;
+  event: PostedReviewEvent;
   at: string;
 }
 

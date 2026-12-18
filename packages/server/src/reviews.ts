@@ -3,7 +3,7 @@ import {
   isAuthorType,
   isCommentKind,
   isCommentSide,
-  isReviewEvent,
+  isPostedReviewEvent,
   isThreadStatus,
   isTourStatus,
   isTourStepKind,
@@ -19,7 +19,7 @@ import {
   type PostedReview,
   type Recheck,
   type RecheckVerdict,
-  type ReviewEvent,
+  type PostedReviewEvent,
   type ReviewRun,
   type ReviewState,
   type ThreadStatus,
@@ -118,6 +118,8 @@ interface ThreadRow {
   submitted_head_sha: string | null;
   submitted_body: string | null;
   github_comment_id: number | null;
+  submitted_review_id: number | null;
+  submitted_pending: boolean;
   carried_head_sha: string | null;
   recheck_verdict: string | null;
   recheck_note: string | null;
@@ -167,6 +169,10 @@ interface TourStepRow {
 }
 
 const THREAD_SELECT = 'SELECT t.*, s.head_sha AS session_head_sha FROM threads t JOIN sessions s ON s.id = t.session_id';
+
+/** The SET list that makes a thread unsent again. */
+const UNSENT = `submitted_at = NULL, submitted_review_url = NULL, submitted_head_sha = NULL, submitted_body = NULL,
+  github_comment_id = NULL, submitted_review_id = NULL, submitted_pending = false`;
 
 const SESSION_SELECT = `
   SELECT s.*, r.owner, r.name, q.created_at AS review_queued_at, q.claim_expires_at AS review_claim_expires_at
@@ -240,7 +246,7 @@ function rowToSession(row: SessionRow): ReviewSessionRecord {
 }
 
 function postedReviewOf(row: SessionRow): PostedReview | null {
-  if (row.posted_review_at === null || !isReviewEvent(row.posted_review_event)) {
+  if (row.posted_review_at === null || !isPostedReviewEvent(row.posted_review_event)) {
     return null;
   }
   return { url: row.posted_review_url, event: row.posted_review_event, at: row.posted_review_at };
@@ -466,7 +472,8 @@ export class Reviews {
    * requests. A thread the source's user posted to GitHub arrives as a comment that is already on
    * the pull request: its GitHub comment id stays and its submission fields are cleared. A posted
    * thread without a GitHub comment id is copied as it is, still marked as posted, so it is not
-   * posted a second time.
+   * posted a second time. A draft of a review still pending on GitHub shows to its author only, so
+   * it arrives unsent.
    * Copies nothing and answers false when the destination holds any thread or walkthrough.
    */
   async copySessionReview(
@@ -643,10 +650,78 @@ export class Reviews {
   }
 
   /** Replaces the session's last posted review. */
-  async recordPostedReview(userId: string, sessionId: string, posted: { url: string | null; event: ReviewEvent }): Promise<void> {
+  async recordPostedReview(
+    userId: string,
+    sessionId: string,
+    posted: { id: number; url: string | null; event: PostedReviewEvent },
+  ): Promise<void> {
     await this.db.query(
-      'UPDATE sessions SET posted_review_url = $1, posted_review_event = $2, posted_review_at = $3 WHERE id = $4 AND user_id = $5',
-      [posted.url, posted.event, new Date().toISOString(), sessionId, userId],
+      `UPDATE sessions SET posted_review_id = $1, posted_review_url = $2, posted_review_event = $3, posted_review_at = $4
+       WHERE id = $5 AND user_id = $6`,
+      [posted.id, posted.url, posted.event, new Date().toISOString(), sessionId, userId],
+    );
+  }
+
+  /**
+   * GitHub's ids of the user's pending reviews that concern this session: the one posted from it,
+   * and the ones its threads are drafts of, which may have been posted from an older session.
+   */
+  async pendingReviewIds(userId: string, sessionId: string): Promise<number[]> {
+    const rows = await this.db.query<{ id: number }>(
+      `SELECT posted_review_id AS id FROM sessions
+        WHERE id = $1 AND user_id = $2 AND posted_review_event = 'PENDING' AND posted_review_id IS NOT NULL
+       UNION
+       SELECT submitted_review_id AS id FROM threads
+        WHERE session_id = $1 AND user_id = $2 AND submitted_pending AND submitted_review_id IS NOT NULL`,
+      [sessionId, userId],
+    );
+    return rows.map(row => Number(row.id));
+  }
+
+  /**
+   * Forgets a pending review the reader discarded on GitHub: every session's record of it, and the
+   * sent marks of its drafts wherever they are now, so they can be posted again.
+   */
+  async forgetPostedReview(userId: string, reviewId: number): Promise<void> {
+    await this.db.transaction(async tx => {
+      await tx.query(
+        `UPDATE threads SET ${UNSENT} WHERE user_id = $1 AND submitted_review_id = $2 AND submitted_pending`,
+        [userId, reviewId],
+      );
+      await tx.query(
+        `UPDATE sessions SET posted_review_id = NULL, posted_review_url = NULL, posted_review_event = NULL, posted_review_at = NULL
+         WHERE user_id = $1 AND posted_review_id = $2`,
+        [userId, reviewId],
+      );
+    });
+  }
+
+  /**
+   * Marks a review submitted on GitHub: its drafts are sent for good, and the sessions it was posted
+   * from take the verdict and page, when GitHub's state names a verdict.
+   */
+  async settlePostedReview(userId: string, reviewId: number, verdict: { url: string | null; event: PostedReviewEvent } | null): Promise<void> {
+    await this.db.transaction(async tx => {
+      await tx.query('UPDATE threads SET submitted_pending = false WHERE user_id = $1 AND submitted_review_id = $2', [userId, reviewId]);
+      if (verdict) {
+        await tx.query(
+          'UPDATE sessions SET posted_review_url = $1, posted_review_event = $2 WHERE user_id = $3 AND posted_review_id = $4',
+          [verdict.url, verdict.event, userId, reviewId],
+        );
+      }
+    });
+  }
+
+  /**
+   * Clears the sent marks of the review's drafts whose comment is not among `keptCommentIds`: the
+   * reader deleted it on GitHub. A draft sent without a known comment id cannot be told apart, so it stays marked.
+   */
+  async unmarkDeletedDrafts(userId: string, reviewId: number, keptCommentIds: number[]): Promise<void> {
+    await this.db.query(
+      `UPDATE threads SET ${UNSENT}
+       WHERE user_id = $1 AND submitted_review_id = $2 AND submitted_pending
+         AND github_comment_id IS NOT NULL AND NOT (github_comment_id = ANY($3::bigint[]))`,
+      [userId, reviewId, keptCommentIds],
     );
   }
 
@@ -873,15 +948,17 @@ export class Reviews {
   async markThreadsSubmitted(
     userId: string,
     sent: { threadId: string; body?: string; githubCommentId?: number }[],
-    submittedIn: { reviewUrl: string | null; headSha: string },
+    submittedIn: { reviewUrl: string | null; headSha: string; review?: { id: number; pending: boolean } },
   ): Promise<void> {
     const now = new Date().toISOString();
+    const { reviewUrl, headSha, review } = submittedIn;
     for (const entry of sent) {
       await this.db.query(
         `UPDATE threads SET submitted_at = $1, submitted_review_url = $2, submitted_head_sha = $3,
-           submitted_body = COALESCE($4, submitted_body), github_comment_id = COALESCE($5, github_comment_id)
-         WHERE id = $6 AND user_id = $7`,
-        [now, submittedIn.reviewUrl, submittedIn.headSha, entry.body ?? null, entry.githubCommentId ?? null, entry.threadId, userId],
+           submitted_body = COALESCE($4, submitted_body), github_comment_id = COALESCE($5, github_comment_id),
+           submitted_review_id = $6, submitted_pending = $7
+         WHERE id = $8 AND user_id = $9`,
+        [now, reviewUrl, headSha, entry.body ?? null, entry.githubCommentId ?? null, review?.id ?? null, review?.pending ?? false, entry.threadId, userId],
       );
     }
   }
@@ -1132,6 +1209,7 @@ async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf, stepId
     // A thread the owner posted whose GitHub comment is known is, for the copier, a comment on the pull request.
     // One without a known comment, such as the general thread, stays marked as posted, so it is not posted again.
     const posted = thread.submitted_at !== null && thread.github_comment_id !== null;
+    const unsent = posted || thread.submitted_pending;
     await tx.query(
       `INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, status, anchor_content,
          submitted_at, submitted_review_url, submitted_head_sha, submitted_body, github_comment_id,
@@ -1148,11 +1226,11 @@ async function copyThreads(tx: Queryable, from: SessionOf, to: SessionOf, stepId
         thread.end_line,
         thread.status,
         thread.anchor_content,
-        posted ? null : thread.submitted_at,
-        posted ? null : thread.submitted_review_url,
-        posted ? null : thread.submitted_head_sha,
-        posted ? null : thread.submitted_body,
-        thread.github_comment_id,
+        unsent ? null : thread.submitted_at,
+        unsent ? null : thread.submitted_review_url,
+        unsent ? null : thread.submitted_head_sha,
+        unsent ? null : thread.submitted_body,
+        thread.submitted_pending ? null : thread.github_comment_id,
         thread.carried_head_sha,
         thread.recheck_verdict,
         thread.recheck_note,

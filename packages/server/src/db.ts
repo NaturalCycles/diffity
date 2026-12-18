@@ -295,6 +295,20 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN routine_failed_at BIGINT;
     `,
   },
+  {
+    version: 14,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN posted_review_id BIGINT;
+    `,
+  },
+  {
+    version: 15,
+    // A thread sent in a pending review is a draft of that review until it is submitted.
+    sql: `
+      ALTER TABLE threads ADD COLUMN submitted_review_id BIGINT;
+      ALTER TABLE threads ADD COLUMN submitted_pending BOOLEAN NOT NULL DEFAULT false;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

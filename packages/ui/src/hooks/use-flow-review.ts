@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CommentThread } from '../components/comments/types';
 import type { ReviewResult } from '@diffity/api';
-import type { GitHubDetails, ReviewEvent } from '../lib/api';
+import type { GitHubDetails, PostedReviewEvent } from '../lib/api';
 import type { ReviewMode } from '../lib/review-mode';
 import { wasSubmitted } from '../lib/review-submission';
 import { holdUnsavedWork } from '../lib/sign-in';
@@ -15,7 +15,7 @@ interface FlowReviewInput {
   /** Null until the page knows its mode. */
   mode: ReviewMode | null;
   /** Called after the forge took the review, with the type the review was posted as. */
-  onPosted: (result: ReviewResult, event: ReviewEvent) => void;
+  onPosted: (result: ReviewResult, event: PostedReviewEvent) => void;
 }
 
 export interface FlowReview {
