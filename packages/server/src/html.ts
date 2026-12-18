@@ -25,6 +25,7 @@ const STYLE = `
   td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   input[type=email], input[type=password], input[type=text] { font: inherit; padding: 6px 8px; width: 280px; max-width: 100%; box-sizing: border-box; }
   input.wide { width: 36em; }
+  input.days { font: inherit; padding: 6px 8px; width: 6em; box-sizing: border-box; }
   textarea { font: inherit; padding: 6px 8px; max-width: 100%; box-sizing: border-box; }
   .notice { color: var(--done); }
   button { font: inherit; padding: 6px 12px; cursor: pointer; }
@@ -50,6 +51,10 @@ const STYLE = `
   .menu-items form { margin: 0; }
   .menu-items button { display: block; width: 100%; padding: 6px 12px; text-align: left; white-space: nowrap; color: inherit; background: none; border: 0; }
   .menu-items button:hover, .menu-items button:focus-visible { background: var(--hover); }
+  details.menu > summary svg { display: block; width: 14px; height: 14px; }
+  .menu-items.menu-confirm { width: 16rem; max-width: calc(100vw - 48px); padding: 10px 12px; white-space: normal; }
+  .menu-confirm p { margin: 0 0 10px; }
+  .menu-items.menu-confirm button.btn-danger { display: inline-flex; width: auto; padding: 0 12px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 28px; padding: 0 12px;
     font: 500 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-decoration: none; white-space: nowrap;
@@ -61,6 +66,9 @@ const STYLE = `
   .btn-secondary:hover { background: var(--hover); }
   .btn-quiet { padding: 0 8px; color: var(--accent); background: none; }
   .btn-quiet:hover { background: var(--hover); }
+  .btn-danger, .menu-items.menu-confirm button.btn-danger { color: #fff; background: var(--danger); }
+  .btn-danger:hover, .menu-items.menu-confirm button.btn-danger:hover { background: var(--danger); filter: brightness(0.9); }
+  .confirm-actions { justify-content: flex-start; }
   table.rows { table-layout: auto; }
   table.rows td { padding: 10px 8px; vertical-align: middle; }
   table.rows tr:last-child td { border-bottom: 0; }
@@ -258,6 +266,8 @@ export function relativeTime(iso: string, now: number): string {
   return `<time datetime="${escapeHtml(new Date(at).toISOString())}" title="${absolute} UTC" data-relative>${formatRelative(now - at)}</time>`;
 }
 
+export const TRASH_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"/></svg>`;
+
 const RELOAD_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 2.5a5.5 5.5 0 0 0-5.3 4H1.2A7 7 0 0 1 13 3.1V1.5a.75.75 0 0 1 1.5 0v4a.75.75 0 0 1-.75.75h-4a.75.75 0 0 1 0-1.5h2.1A5.5 5.5 0 0 0 8 2.5Zm-6.5 8.25a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5H4.2A5.5 5.5 0 0 0 13.3 9.5h1.5A7 7 0 0 1 3 12.9v1.6a.75.75 0 0 1-1.5 0Z"/></svg>`;
 
 /** The line above the sessions page's sections: how old its GitHub data is, and a button to ask again. */
@@ -275,8 +285,14 @@ export function sessionsStatus(fetchedAt: number, now: number): string {
  *
  * An expired IAP sign-in answers with a redirect to Google, which a fetch cannot follow; only reloading the page
  * signs in again. That happens on its own unless the reader is typing or away, and at most once per page load.
+ * The flag that shows the deleted notice leaves the address, so a reload does not show it again.
  */
 export const SESSIONS_SCRIPT = `(() => {
+  if (new URLSearchParams(location.search).has('deleted')) {
+    const url = new URL(location.href);
+    url.searchParams.delete('deleted');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
   const AUTO_MS = 60000;
   const container = document.getElementById('sessions');
   const age = document.getElementById('sessions-age');

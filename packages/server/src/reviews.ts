@@ -75,6 +75,11 @@ export interface ReviewSessionRecord {
   createdAt: string;
 }
 
+/** A session as the Sessions page and the MCP list it, with when it was last updated, as `SESSION_LAST_ACTIVITY`. */
+export interface ListedSession extends ReviewSessionRecord {
+  updatedAt: string;
+}
+
 export class AmbiguousIdError extends Error {}
 
 export class UnknownStepError extends Error {}
@@ -168,10 +173,29 @@ interface TourStepRow {
 
 const THREAD_SELECT = 'SELECT t.*, s.head_sha AS session_head_sha FROM threads t JOIN sessions s ON s.id = t.session_id';
 
-const SESSION_SELECT = `
-  SELECT s.*, r.owner, r.name, q.created_at AS review_queued_at, q.claim_expires_at AS review_claim_expires_at
+const SESSION_COLUMNS = 's.*, r.owner, r.name, q.created_at AS review_queued_at, q.claim_expires_at AS review_claim_expires_at';
+
+const SESSION_FROM = `
     FROM sessions s JOIN repos r ON r.id = s.repo_id
     LEFT JOIN live_requests q ON q.session_id = s.id AND q.kind = 'review' AND q.answered_at IS NULL`;
+
+const SESSION_SELECT = `SELECT ${SESSION_COLUMNS} ${SESSION_FROM}`;
+
+/** Epoch milliseconds of a column that holds an ISO time as text. */
+const isoMs = (column: string): string => `(extract(epoch from (${column})::timestamptz) * 1000)::bigint`;
+
+/**
+ * When session `s` was last updated, in epoch milliseconds: the newest time anything was written to it or to its
+ * threads, comments, walkthroughs and agent requests, or an agent read it. Opening it in the browser does not count.
+ */
+export const SESSION_LAST_ACTIVITY = `GREATEST(
+  ${isoMs('s.created_at')}, ${isoMs('s.review_started_at')}, ${isoMs('s.review_finished_at')}, ${isoMs('s.posted_review_at')},
+  s.live_polled_at, s.routine_fired_at,
+  (SELECT ${isoMs('max(t.updated_at::timestamptz)')} FROM threads t WHERE t.session_id = s.id),
+  (SELECT ${isoMs('max(c.created_at::timestamptz)')} FROM comments c JOIN threads t ON t.id = c.thread_id WHERE t.session_id = s.id),
+  (SELECT ${isoMs('max(o.created_at::timestamptz)')} FROM tours o WHERE o.session_id = s.id),
+  (SELECT ${isoMs('max(p.created_at::timestamptz)')} FROM tour_steps p JOIN tours o ON o.id = p.tour_id WHERE o.session_id = s.id),
+  (SELECT GREATEST(${isoMs('max(q.created_at::timestamptz)')}, max(q.claimed_at), max(q.answered_at)) FROM live_requests q WHERE q.session_id = s.id))`;
 
 /**
  * A review under way wins over a queued one, since only an agent starts it. A queued review an
@@ -511,15 +535,35 @@ export class Reviews {
     });
   }
 
-  async listSessions(userId: string, filter: { owner?: string; repo?: string; limit?: number } = {}): Promise<ReviewSessionRecord[]> {
+  async listSessions(userId: string, filter: { owner?: string; repo?: string; limit?: number } = {}): Promise<ListedSession[]> {
     const byRepo = filter.owner && filter.repo;
-    const rows = await this.db.query<SessionRow>(
-      `${SESSION_SELECT} WHERE s.user_id = $1
+    const rows = await this.db.query<SessionRow & { last_activity: number }>(
+      `SELECT ${SESSION_COLUMNS}, ${SESSION_LAST_ACTIVITY} AS last_activity ${SESSION_FROM} WHERE s.user_id = $1
        ${byRepo ? 'AND lower(r.owner) = lower($3) AND lower(r.name) = lower($4)' : ''}
        ORDER BY s.created_at DESC, s.seq DESC LIMIT $2`,
       byRepo ? [userId, filter.limit ?? 100, filter.owner, filter.repo] : [userId, filter.limit ?? 100],
     );
-    return rows.map(rowToSession);
+    return rows.map(row => ({ ...rowToSession(row), updatedAt: new Date(row.last_activity).toISOString() }));
+  }
+
+  /** Deletes the session with its threads, comments, walkthroughs and agent requests; false when it is not this user's. */
+  async deleteSession(userId: string, sessionId: string): Promise<boolean> {
+    const deleted = await this.db.one<{ id: string }>('DELETE FROM sessions WHERE id = $1 AND user_id = $2 RETURNING id', [sessionId, userId]);
+    return deleted !== undefined;
+  }
+
+  /**
+   * Deletes the user's sessions last updated before `before`, in epoch milliseconds, and answers their ids. A session
+   * whose request an agent holds is kept; a review under way counts as activity, so only a long-abandoned one goes.
+   */
+  async deleteSessionsNotUpdatedSince(userId: string, before: number, now = Date.now()): Promise<string[]> {
+    const rows = await this.db.query<{ id: string }>(
+      `DELETE FROM sessions s WHERE s.user_id = $1 AND ${SESSION_LAST_ACTIVITY} < $2
+         AND NOT EXISTS (SELECT 1 FROM live_requests q WHERE q.session_id = s.id AND q.answered_at IS NULL AND q.claim_expires_at > $3)
+       RETURNING s.id`,
+      [userId, before, now],
+    );
+    return rows.map(row => row.id);
   }
 
   /** The newest session of each of these pull requests that has one, keyed by `prKey`. */

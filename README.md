@@ -118,6 +118,14 @@ what the user's own filters left out and "N drafts hidden" for drafts left out b
 there. The `list_review_requests` tool answers the same filtered list, so an agent can be asked to
 review what is waiting.
 
+Below the lists, **Your review sessions** shows each session with when it was last updated: the
+newest time it was created, reviewed, posted, polled by an agent, sent to the routine, or got a
+thread, comment, walkthrough or agent request (opening it does not count). The waste basket on a
+session row, and **Delete session…** in the `⋯` menu of a pull request row with a session, delete
+the session with everything in it after asking first. Once an hour the server deletes the sessions
+not updated for the number of days set under **Old sessions** on Settings, 14 unless changed; empty
+or 0 turns it off. A session whose review is under way, or whose request an agent holds, is kept.
+
 #### Updated reviews
 
 When a pull request session moves to a newer head after an agent finished its review, the open

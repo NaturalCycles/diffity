@@ -8,7 +8,7 @@ import type { AuthorizationParams } from '@modelcontextprotocol/sdk/server/auth/
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { GENERAL_THREAD_FILE_PATH, type LiveStatusResponse, type ReviewState } from '@diffity/api';
 import type { Config } from './config.js';
-import { WEB_SESSION_MAX_AGE_SECONDS, type Users, type User, type UserSettings, type WebSessions } from './users.js';
+import { MAX_CLEANUP_DAYS, WEB_SESSION_MAX_AGE_SECONDS, cleanupDaysFromForm, type Users, type User, type UserSettings, type WebSessions } from './users.js';
 import { hashPresentedClientSecret, type OAuthProvider } from './oauth.js';
 import type { AutomationTokens } from './automation.js';
 import { ServiceError, describeSession, parseRepoSlug, type ReviewRequestRow, type ReviewService } from './service.js';
@@ -20,7 +20,7 @@ import { MAX_WAIT_SECONDS, type Live } from './live.js';
 import { routinePrompt, type Routine } from './routine.js';
 import { requestReview, requestUpdateIfDue } from './review-request.js';
 import { uiApiRouter } from './ui-api.js';
-import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, VERSION_SCRIPT, changelogBody, escapeHtml, page, relativeTime, sessionsStatus } from './html.js';
+import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, TRASH_ICON, VERSION_SCRIPT, changelogBody, escapeHtml, page, relativeTime, sessionsStatus } from './html.js';
 import { firstVisitSeenId, newestId, unreadCount, type ChangelogEntry } from './changelog.js';
 import { randomToken } from './crypto.js';
 import {
@@ -73,7 +73,7 @@ interface SettingsNotice {
   section?: SettingsSection;
 }
 
-const SETTINGS_SECTIONS = ['github-access', 'review-requests', 'call-agent'] as const;
+const SETTINGS_SECTIONS = ['github-access', 'review-requests', 'cleanup', 'call-agent'] as const;
 type SettingsSection = typeof SETTINGS_SECTIONS[number];
 
 /** A pull request list as the Sessions page shows it; `drafts` is counted apart from `hidden` where the list leaves drafts out. */
@@ -562,6 +562,17 @@ export function createApp(deps: AppDeps): express.Express {
         <button type="submit">Save</button>
       </form>
       ${hiddenPullsList(settings.hiddenPulls)}
+      <h2 id="cleanup">Old sessions</h2>
+      ${noticeIn('cleanup')}
+      <p>A session is updated when an agent reviews it or reads it, and when it gets a comment or a walkthrough. Opening it
+        does not count. A session whose review is under way is kept.</p>
+      <form method="post" action="/settings/cleanup">
+        <p><label>Delete sessions not updated for
+          <input type="number" name="cleanupDays" class="days" min="0" max="${MAX_CLEANUP_DAYS}" step="1" inputmode="numeric" value="${settings.cleanupDays ?? ''}">
+          days</label></p>
+        <p class="muted">Leave empty or 0 to keep sessions until you delete them.</p>
+        <button type="submit">Save</button>
+      </form>
       <h2 id="connect-agent">Connect an agent</h2>
       <p>Add this server to Claude Code as an MCP connector; it signs you in through this page the first time.
         Its <code>review</code> prompt holds the review method.</p>
@@ -686,6 +697,28 @@ export function createApp(deps: AppDeps): express.Express {
     }
     await users.unhidePull(user.id, pull);
     res.redirect(303, settingsSaved('review-requests'));
+  });
+
+  app.post('/settings/cleanup', sameOrigin, forms, async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      await notSignedIn(res, '/settings');
+      return;
+    }
+    const cleanupDays = cleanupDaysFromForm(typeof req.body?.cleanupDays === 'string' ? req.body.cleanupDays : '');
+    if (cleanupDays === undefined) {
+      await sendSettings(res, user, {
+        status: 400,
+        notice: {
+          kind: 'error',
+          text: `The number of days must be a whole number from 1 to ${MAX_CLEANUP_DAYS}, or empty or 0 to keep sessions, so it was not saved.`,
+          section: 'cleanup',
+        },
+      });
+      return;
+    }
+    await users.setSettings(user.id, { cleanupDays });
+    res.redirect(303, settingsSaved('cleanup'));
   });
 
   app.post('/settings/routine', sameOrigin, forms, async (req, res) => {
@@ -841,7 +874,7 @@ export function createApp(deps: AppDeps): express.Express {
       <tr>
         <td><div class="row-title">${escapeHtml(request.title)}${request.draft ? draftBadge : ''}</div><div class="row-meta">${meta}</div></td>
         ${own ? `<td class="row-status">${ownStatus(request)}</td>` : ''}
-        <td class="row-actions"><div class="actions">${pullActions(request, slug, reachable)}${pullMenu(slug, request.number)}</div></td>
+        <td class="row-actions"><div class="actions">${pullActions(request, slug, reachable)}${pullMenu(slug, request.number, request.session?.id ?? null)}</div></td>
       </tr>`;
     }).join('');
     return {
@@ -886,7 +919,8 @@ export function createApp(deps: AppDeps): express.Express {
     const rows = sessions.map(session => `
       <tr>
         <td><a class="row-title" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">${escapeHtml(describeSession(session))}</a>
-          <div class="row-meta">${escapeHtml(`${session.owner}/${session.repo}`)} <span class="sep" aria-hidden="true">·</span> <span class="nowrap">created ${relativeTime(session.createdAt, now)}</span></div></td>
+          <div class="row-meta">${escapeHtml(`${session.owner}/${session.repo}`)} <span class="sep" aria-hidden="true">·</span> <span class="nowrap">updated ${relativeTime(session.updatedAt, now)}</span></div></td>
+        <td class="row-actions"><div class="actions">${deleteSessionMenu(session.id)}</div></td>
       </tr>`).join('');
     const agent = status.working > 0
       ? `<p><strong>Agent working on ${status.working} request${status.working === 1 ? '' : 's'}</strong></p>`
@@ -894,7 +928,7 @@ export function createApp(deps: AppDeps): express.Express {
         ? '<p><strong>Agent listening</strong> <span class="muted">· Review hands a pull request to it</span></p>'
         : '';
     const html = guide + agent + requests.html + own.html + (sessions.length > 0
-      ? section('Your review sessions', `<table class="rows"><thead class="sr-only"><tr><th>Session</th></tr></thead><tbody>${rows}</tbody></table>`, sessions.length)
+      ? section('Your review sessions', `<table class="rows"><thead class="sr-only"><tr><th>Session</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`, sessions.length)
       : section('No review sessions yet', settings.gettingStartedDismissed
         ? '<p>Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.</p>'
         : '<p class="muted">Your sessions show here once you follow the getting-started steps above.</p>'));
@@ -914,7 +948,8 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const body = await sessionsBody(user);
-    await sendPage(res, 200, 'Sessions', '<h1>Sessions</h1>' + sessionsStatus(body.fetchedAt, Date.now())
+    const deleted = req.query.deleted === '1' ? '<p class="notice" role="status">Session deleted.</p>' : '';
+    await sendPage(res, 200, 'Sessions', '<h1>Sessions</h1>' + deleted + sessionsStatus(body.fetchedAt, Date.now())
       + `<div id="sessions" data-fetched-at="${new Date(body.fetchedAt).toISOString()}">${body.html}</div>`
       + '<script src="/version.js" data-poll="off"></script><script src="/sections.js"></script><script src="/sessions.js"></script>',
     user, { selfScripts: true, changelogUnread: body.changelogUnread });
@@ -974,6 +1009,35 @@ export function createApp(deps: AppDeps): express.Express {
     const current = await service.sessionToReview(session);
     await requestReview(live, routine, user.id, current);
     res.redirect(303, '/');
+  });
+
+  /** Deletes only with `confirm=1`, which the row's menu sends; without it, a page asks first. */
+  app.post('/sessions/:id/delete', sameOrigin, forms, async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      await notSignedIn(res, '/');
+      return;
+    }
+    const id = String(req.params.id);
+    const session = await reviews.getSession(user.id, id);
+    if (!session || session.id !== id) {
+      await sendPage(res, 404, 'Not found', '<h1>No such session</h1><p><a href="/">Your sessions</a></p>', user);
+      return;
+    }
+    if (req.body?.confirm !== '1') {
+      await sendPage(res, 200, 'Delete session', `
+        <h1>Delete session</h1>
+        <p><strong>${escapeHtml(describeSession(session))}</strong> <span class="muted">· ${escapeHtml(`${session.owner}/${session.repo}`)}</span></p>
+        <p>Delete this session? Its review, comments and walkthrough are deleted. This cannot be undone.</p>
+        <form method="post" action="/sessions/${escapeHtml(session.id)}/delete" class="actions confirm-actions">
+          <input type="hidden" name="confirm" value="1">
+          <button type="submit" class="btn btn-danger">Delete</button>
+          <a class="btn btn-secondary" href="/">Cancel</a>
+        </form>`, user);
+      return;
+    }
+    await reviews.deleteSession(user.id, session.id);
+    res.redirect(303, '/?deleted=1');
   });
 
   app.post('/sessions/skip-repo', sameOrigin, forms, async (req, res) => {
@@ -1180,12 +1244,24 @@ function gettingStarted(input: {
   </section>`;
 }
 
-/** The `⋯` menu at the end of a pull request row on the Sessions page; works without script. */
-function pullMenu(slug: string, number: number): string {
+/**
+ * The `⋯` menu at the end of a pull request row on the Sessions page; works without script. Deleting the row's
+ * session goes through the page that asks first.
+ */
+function pullMenu(slug: string, number: number, sessionId: string | null): string {
   const repo = `<input type="hidden" name="repo" value="${escapeHtml(slug)}">`;
   return `<details class="menu"><summary aria-label="More actions" title="More actions">⋯</summary><div class="menu-items">
     <form method="post" action="/sessions/hide-pull">${repo}<input type="hidden" name="pr" value="${number}"><button type="submit">Hide this pull request</button></form>
     <form method="post" action="/sessions/skip-repo">${repo}<button type="submit">Skip repository ${escapeHtml(slug)}</button></form>
+    ${sessionId ? `<form method="post" action="/sessions/${escapeHtml(sessionId)}/delete"><button type="submit">Delete session…</button></form>` : ''}
+  </div></details>`;
+}
+
+/** The waste basket of a session row on the Sessions page: it opens a question that deletes on confirming; works without script. */
+function deleteSessionMenu(sessionId: string): string {
+  return `<details class="menu"><summary aria-label="Delete session" title="Delete session">${TRASH_ICON}</summary><div class="menu-items menu-confirm">
+    <p>Delete this session? Its review, comments and walkthrough are deleted.</p>
+    <form method="post" action="/sessions/${escapeHtml(sessionId)}/delete"><input type="hidden" name="confirm" value="1"><button type="submit" class="btn btn-danger">Delete</button></form>
   </div></details>`;
 }
 

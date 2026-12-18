@@ -627,19 +627,19 @@ describe('pull requests awaiting review', () => {
   it('saves the filters from the settings form, and only from this site', async () => {
     expect(await form('/settings/review-requests', { skipTitles: 'Bump ', includeDrafts: '1' }, aliceCookie, { 'Sec-Fetch-Site': 'cross-site' }))
       .toMatchObject({ status: 403 });
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2, cleanupDays: 14 });
 
     const saved = await form('/settings/review-requests', { skipTitles: 'Bump \r\n\r\n release\nBump', includeDrafts: '1' }, aliceCookie);
     expect(saved.status).toBe(303);
     expect(saved.headers.get('location')).toBe('/settings?saved=review-requests#review-requests');
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: ['Bump', 'release'], includeDrafts: true, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2, cleanupDays: 14 });
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
     expect(settings).toContain('>Bump\nrelease</textarea>');
     expect(settings).toContain('value="1" checked>');
 
     await form('/settings/review-requests', { skipTitles: '' }, aliceCookie);
-    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2 });
-    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: null });
+    expect(await server.users.settings(aliceId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: 2, cleanupDays: 14 });
+    expect(await server.users.settings(bobId)).toEqual({ skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [], gettingStartedDismissed: false, changelogSeenId: null, cleanupDays: 14 });
   });
 
   it('hides a pull request or skips its repository from the menu on each row, counting both as hidden', async () => {
@@ -846,6 +846,83 @@ describe('pull requests awaiting review', () => {
       await server.users.setRoutine(ivan, null, null);
       await server.users.setGitHubToken(ivan, null);
     }
+  });
+});
+
+describe('old sessions', () => {
+  const form = (path: string, body: Record<string, string>, cookie: string, headers: Record<string, string> = {}) => api(path, {
+    method: 'POST',
+    cookie,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
+    body: new URLSearchParams(body).toString(),
+  });
+
+  it('saves the number of days from Settings, empty or 0 as off, and refuses anything else', async () => {
+    const cookie = await login(server.base, 'wendy@example.com');
+    const wendy = (await server.users.findOrCreate('wendy@example.com')).id;
+    const page = (await api('/settings', { cookie })).body as string;
+    expect(page).toContain('<h2 id="cleanup">Old sessions</h2>');
+    expect(page).toContain('name="cleanupDays" class="days" min="0" max="3650" step="1" inputmode="numeric" value="14"');
+    expect(page).toContain('Leave empty or 0 to keep sessions until you delete them.');
+
+    expect((await form('/settings/cleanup', { cleanupDays: '30' }, cookie, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await server.users.settings(wendy)).cleanupDays).toBe(14);
+
+    const saved = await form('/settings/cleanup', { cleanupDays: '30' }, cookie);
+    expect(saved.status).toBe(303);
+    expect(saved.headers.get('location')).toBe('/settings?saved=cleanup#cleanup');
+    expect((await server.users.settings(wendy)).cleanupDays).toBe(30);
+    const notice = '<p class="notice" role="status" id="settings-notice">Saved.</p>';
+    expect((await api('/settings?saved=cleanup', { cookie })).body).toMatch(new RegExp(`<h2 id="cleanup">Old sessions</h2>\\s*${notice}`));
+
+    for (const off of ['', '0']) {
+      await server.users.setSettings(wendy, { cleanupDays: 30 });
+      expect((await form('/settings/cleanup', { cleanupDays: off }, cookie)).status).toBe(303);
+      expect({ off, days: (await server.users.settings(wendy)).cleanupDays }).toEqual({ off, days: null });
+    }
+    expect((await api('/settings', { cookie })).body).toContain('inputmode="numeric" value=""');
+
+    const refused = await form('/settings/cleanup', { cleanupDays: '1.5' }, cookie);
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatch(/<h2 id="cleanup">Old sessions<\/h2>\s*<p class="error" role="status" id="settings-notice">The number of days must be a whole number from 1 to 3650/);
+    expect((await server.users.settings(wendy)).cleanupDays).toBeNull();
+  });
+
+  it('deletes a session from the waste basket on its row, asking first, for its owner only', async () => {
+    const cookie = await login(server.base, 'xavier@example.com');
+    const xavier = (await server.users.findOrCreate('xavier@example.com')).id;
+    const { session: doomed } = await server.service.reviews.findOrCreateSession({
+      userId: xavier, owner: 'acme', repo: 'widgets', kind: 'shas', prNumber: null, prMeta: null,
+      baseSha: 'c'.repeat(40), headSha: 'd'.repeat(40),
+    });
+    await server.service.reviews.createThread({
+      userId: xavier, sessionId: doomed.id, filePath: 'a.ts', side: 'new', startLine: 1, endLine: 1, body: 'Finding',
+      author: { name: 'Agent', type: 'agent' },
+    });
+    const sessions = (await api('/', { cookie })).body as string;
+    expect(sessions).toContain('<summary aria-label="Delete session" title="Delete session"><svg');
+    expect(sessions).toContain(`<form method="post" action="/sessions/${doomed.id}/delete"><input type="hidden" name="confirm" value="1"><button type="submit" class="btn btn-danger">Delete</button></form>`);
+    expect(sessions).toMatch(/updated <time [^>]*data-relative>just now<\/time>/);
+
+    const path = `/sessions/${doomed.id}/delete`;
+    expect((await form(path, { confirm: '1' }, cookie, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await form(path, { confirm: '1' }, aliceCookie)).status).toBe(404);
+    expect((await form(`/sessions/${doomed.id.slice(0, 8)}/delete`, { confirm: '1' }, cookie)).status).toBe(404);
+    const asked = await form(path, {}, cookie);
+    expect(asked.status).toBe(200);
+    expect(asked.body).toContain('Delete this session? Its review, comments and walkthrough are deleted. This cannot be undone.');
+    expect(asked.body).toContain(`<form method="post" action="${path}"`);
+    expect(asked.body).toContain('<a class="btn btn-secondary" href="/">Cancel</a>');
+    expect(await server.service.reviews.getSession(xavier, doomed.id)).not.toBeNull();
+
+    const deleted = await form(path, { confirm: '1' }, cookie);
+    expect(deleted.status).toBe(303);
+    expect(deleted.headers.get('location')).toBe('/?deleted=1');
+    expect(await server.service.reviews.getSession(xavier, doomed.id)).toBeNull();
+    expect(await server.db.query('SELECT 1 FROM threads WHERE session_id = $1', [doomed.id])).toEqual([]);
+    expect((await api('/?deleted=1', { cookie })).body).toContain('<h1>Sessions</h1><p class="notice" role="status">Session deleted.</p>');
+    expect((await api('/', { cookie })).body).not.toContain('Session deleted.');
+    expect((await form(path, { confirm: '1' }, cookie)).status).toBe(404);
   });
 });
 
