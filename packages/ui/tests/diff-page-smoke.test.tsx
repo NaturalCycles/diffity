@@ -183,7 +183,7 @@ describe('the diff page, mounted whole', () => {
 describe('the diff on a phone', () => {
   it('starts with the file list closed and shows the diff unified, keeping the split the reader chose', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query === '(max-width: 767px)',
+      matches: query === '(width < 48rem)',
       media: query,
       addEventListener: () => {},
       removeEventListener: () => {},

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { ViewMode } from '../lib/diff-utils';
 
-/** Below Tailwind's `md`: a phone, where a split diff and an open file list do not fit beside each other. */
-const NARROW_QUERY = '(max-width: 767px)';
+/** Below Tailwind's `md` (48rem, the same query as its `max-md` variant): a phone, where a split diff and an open file list do not fit beside each other. */
+const NARROW_QUERY = '(width < 48rem)';
 
 export function useNarrowScreen(): boolean {
   return useSyncExternalStore(subscribe, isNarrowScreen, () => false);
