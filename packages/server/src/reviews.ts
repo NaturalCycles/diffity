@@ -3,7 +3,7 @@ import {
   isAuthorType,
   isCommentKind,
   isCommentSide,
-  isReviewEvent,
+  isPostedReviewEvent,
   isThreadStatus,
   isTourStatus,
   isTourStepKind,
@@ -19,7 +19,7 @@ import {
   type PostedReview,
   type Recheck,
   type RecheckVerdict,
-  type ReviewEvent,
+  type PostedReviewEvent,
   type ReviewRun,
   type ReviewState,
   type ThreadStatus,
@@ -240,7 +240,7 @@ function rowToSession(row: SessionRow): ReviewSessionRecord {
 }
 
 function postedReviewOf(row: SessionRow): PostedReview | null {
-  if (row.posted_review_at === null || !isReviewEvent(row.posted_review_event)) {
+  if (row.posted_review_at === null || !isPostedReviewEvent(row.posted_review_event)) {
     return null;
   }
   return { url: row.posted_review_url, event: row.posted_review_event, at: row.posted_review_at };
@@ -643,7 +643,7 @@ export class Reviews {
   }
 
   /** Replaces the session's last posted review. */
-  async recordPostedReview(userId: string, sessionId: string, posted: { url: string | null; event: ReviewEvent }): Promise<void> {
+  async recordPostedReview(userId: string, sessionId: string, posted: { url: string | null; event: PostedReviewEvent }): Promise<void> {
     await this.db.query(
       'UPDATE sessions SET posted_review_url = $1, posted_review_event = $2, posted_review_at = $3 WHERE id = $4 AND user_id = $5',
       [posted.url, posted.event, new Date().toISOString(), sessionId, userId],

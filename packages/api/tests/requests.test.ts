@@ -144,7 +144,14 @@ describe('a review submission', () => {
 
   it('rejects an unknown verdict instead of coercing it', () => {
     expect(errorOf(parseReviewSubmission({ event: 'SHIP_IT' })))
-      .toBe('event must be one of: COMMENT, APPROVE, REQUEST_CHANGES');
+      .toBe('event must be one of: COMMENT, APPROVE, REQUEST_CHANGES, PENDING');
+  });
+
+  it('takes PENDING, a review left unsubmitted on GitHub', () => {
+    expect(parseReviewSubmission({ event: 'PENDING', body: 'Summary' })).toEqual({
+      ok: true,
+      value: { event: 'PENDING', body: 'Summary', comments: [] },
+    });
   });
 
   it('carries a real start line through, and lets the field check name a bad end line', () => {

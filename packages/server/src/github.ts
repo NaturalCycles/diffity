@@ -446,12 +446,13 @@ export class GitHubApi {
       .filter(review => review.body.trim().length > 0 || review.state !== 'COMMENTED');
   }
 
+  /** Without `event` GitHub keeps the review PENDING: started, and visible only to its author until submitted. */
   async createReview(
     token: string,
     owner: string,
     repo: string,
     prNumber: number,
-    review: { commit_id: string; event: string; body: string; comments: ReviewCommentPayload[] },
+    review: { commit_id: string; event?: string; body: string; comments: ReviewCommentPayload[] },
   ): Promise<{ id: number; htmlUrl: string | null }> {
     const json = await this.json<{ id: number; html_url?: string }>(token, `${repoPath(owner, repo)}/pulls/${prNumber}/reviews`, {
       method: 'POST',

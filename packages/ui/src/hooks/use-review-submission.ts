@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ReviewResult } from '@diffity/api';
-import { createReviewOnGitHub, MovedOnError, type GitHubDetails, type ReviewEvent } from '../lib/api';
+import {
+  createReviewOnGitHub,
+  MovedOnError,
+  PendingExistsError,
+  type GitHubDetails,
+  type PostedReviewEvent,
+  type ReviewEvent,
+} from '../lib/api';
 import { reviewBody } from '../lib/review-link';
 import { advanceAndGo, saveReviewDraft, takeReviewDraft, type ReviewDraft } from '../lib/session-head';
 import type { CommentThread } from '../components/comments/types';
@@ -28,7 +35,7 @@ interface ReviewSubmissionInput {
    */
   restore?: boolean | null;
   /** Called after the forge took the review, with the type the review was posted as. */
-  onSubmitted: (result: ReviewResult, event: ReviewEvent) => void;
+  onSubmitted: (result: ReviewResult, event: PostedReviewEvent) => void;
 }
 
 export type ReviewSubmission = ReturnType<typeof useReviewSubmission>;
@@ -60,6 +67,10 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   const [summaryOpen, setSummaryOpen] = useState(draft?.summary != null);
   /** The pull request's head, when posting found it had moved on since this session's. */
   const [movedTo, setMovedTo] = useState<string | null>(null);
+  /** The post that found the pull request moved on was "Continue on GitHub", so posting anyway continues there too. */
+  const [movedWhilePending, setMovedWhilePending] = useState(false);
+  /** The pull request's files page, when GitHub already holds an unsubmitted review of the reader's there. */
+  const [pendingExists, setPendingExists] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [updating, setUpdating] = useState(false);
 
@@ -121,6 +132,12 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     summary: reviewBody(summary, link),
     reviewInProgress,
   });
+  const canContinueOnGitHub = !!details && canSubmitReview({
+    event: 'PENDING',
+    comments: chosen.length,
+    summary: reviewBody(summary, link),
+    reviewInProgress,
+  });
 
   const toggle = (id: string) => {
     const checked = isChosen(id);
@@ -176,13 +193,43 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
    * The session link is added to the summary in what is sent only, so posting again adds it once.
    */
   const submit = async (allowOutdated = false) => {
-    if (!canSubmit || !details) {
+    if (!canSubmit) {
       return;
     }
+    await send(event, allowOutdated, null);
+  };
+
+  /**
+   * Sends the review to GitHub without submitting it and opens the pull request's files page there,
+   * where the reader finishes it. The tab opens in the click itself, before the request, so that a
+   * pop-up blocker lets it through; it is closed again when nothing was started.
+   */
+  const continueOnGitHub = (allowOutdated = false) => {
+    if (!canContinueOnGitHub) {
+      return;
+    }
+    const tab = window.open('about:blank', '_blank');
+    if (tab) {
+      tab.opener = null;
+    }
+    void send('PENDING', allowOutdated, tab);
+  };
+
+  /** Answers the moved-on question with the kind of post that asked it. */
+  const postAnyway = () => (movedWhilePending ? continueOnGitHub(true) : void submit(true));
+
+  /** `tab`: the window opened for a review continued on GitHub; null when there is none to fill. */
+  const send = async (kind: PostedReviewEvent, allowOutdated: boolean, tab: Window | null) => {
+    if (!details) {
+      tab?.close();
+      return;
+    }
+    const pending = kind === 'PENDING';
     setSubmitting(true);
+    setPendingExists(null);
     try {
       const result = await createReviewOnGitHub({
-        event,
+        event: kind,
         body: reviewBody(summary, link),
         comments: chosen.map(threadToPayload),
         ...(allowOutdated ? { allowOutdated } : {}),
@@ -191,17 +238,33 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       const rejected = `${result.failed} comment${result.failed !== 1 ? 's' : ''} rejected`;
       // GitHub can take a review while the server held back comments it could not place.
       if (!result.accepted && (result.failed > 0 || result.errors.length > 0)) {
+        tab?.close();
+        const refused = pending ? 'Review not started on GitHub' : 'Review not submitted';
         // A refused approval or summary has no comment to count, only GitHub's reason.
-        toast.error(result.failed > 0 ? `Review not submitted — ${rejected}` : 'Review not submitted', { description: result.errors.join('\n') });
+        toast.error(result.failed > 0 ? `${refused} — ${rejected}` : refused, { description: result.errors.join('\n') });
+        return;
+      }
+      if (!result.accepted && pending) {
+        tab?.close();
+        toast.error('Review not started on GitHub', { description: 'Every chosen comment is already on the pull request.' });
         return;
       }
       const skipped = result.skipped > 0 ? ` (${result.skipped} already on the PR)` : '';
-      const posted = `Submitted ${result.submitted} comment${result.submitted !== 1 ? 's' : ''} as one review${skipped}`;
+      const comments = `${result.submitted} comment${result.submitted !== 1 ? 's' : ''}`;
+      const posted = pending ? `Started a review on GitHub with ${comments}${skipped}` : `Submitted ${comments} as one review${skipped}`;
+      const filesUrl = result.reviewUrl ?? `${details.prUrl}/files`;
+      if (pending && tab) {
+        tab.location.href = filesUrl;
+      }
+      const finish = pending ? 'Finish it on GitHub: choose Comment, Approve or Request changes there.' : null;
+      // Without a tab, the pop-up was blocked; the link goes with the message instead.
+      const open = pending && !tab ? { label: 'Open on GitHub', onClick: () => window.open(filesUrl, '_blank', 'noopener') } : undefined;
       if (result.failed > 0) {
-        toast.warning(`${posted} — ${rejected}`, { description: result.errors.join('\n') });
+        toast.warning(`${posted} — ${rejected}`, { description: result.errors.join('\n'), action: open });
       } else {
         const moved = movedOnNote({ commitSha: result.commitSha, headSha: movedTo ?? details.headSha });
-        toast.success(posted, moved ? { description: moved } : undefined);
+        const description = [finish, moved].filter(Boolean).join(' ');
+        toast.success(posted, { ...(description ? { description } : {}), action: open });
       }
       // What went out is on the pull request now; resending it is chosen again, not assumed.
       const sent = new Set(result.failed > 0 ? result.submittedThreadIds : chosen.map(thread => thread.id));
@@ -217,13 +280,19 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       setSummary('');
       setSummaryOpen(false);
       setMovedTo(null);
-      onSubmitted(result, event);
+      onSubmitted(result, kind);
     } catch (err) {
+      tab?.close();
       if (err instanceof MovedOnError) {
         setMovedTo(err.headSha);
+        setMovedWhilePending(pending);
         return;
       }
-      toast.error('Failed to submit review', {
+      if (err instanceof PendingExistsError) {
+        setPendingExists(err.url);
+        return;
+      }
+      toast.error(pending ? 'Failed to start the review on GitHub' : 'Failed to submit review', {
         description: err instanceof Error ? err.message : 'Unknown error',
       });
     } finally {
@@ -275,6 +344,8 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     undecided,
     setUndecided,
     canSubmit,
+    /** Whether "Continue on GitHub" has something to send: a comment or a summary. */
+    canContinueOnGitHub,
     setLink,
     event,
     setEvent,
@@ -286,9 +357,15 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     summaryOpen,
     openSummary,
     movedTo,
+    /** The moved-on question came from "Continue on GitHub". */
+    movedWhilePending,
+    /** The pull request's files page, when GitHub already holds an unsubmitted review of the reader's. */
+    pendingExists,
     submitting,
     updating,
     submit,
+    continueOnGitHub,
+    postAnyway,
     update,
     saveDraft,
     submitLabel: submitLabel(event, chosen.length),

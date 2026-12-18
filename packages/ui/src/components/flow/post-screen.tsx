@@ -11,7 +11,7 @@ import type { ReviewSubmission } from '../../hooks/use-review-submission';
 import { useLinkInReview, type LinkInReview } from '../../hooks/use-link-in-review';
 import { reviewLinkLine } from '../../lib/review-link';
 import { ReviewEventButtons } from '../layout/review-event-buttons';
-import { OnPrLink, postedWords } from './brief';
+import { OnPrLink, postedLink, postedSentence } from './brief';
 import { CheckIcon } from '../icons/check-icon';
 import { GitHubIcon } from '../icons/github-icon';
 import { FlowButton, flowButtonClass } from './flow-button';
@@ -53,7 +53,7 @@ interface PostRow {
 /** The flow's last screen, where the review is put together and posted to the pull request. */
 export function PostScreen(props: PostScreenProps) {
   const { toPost, dismissed, onRestore, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, repoName, posted, onBack } = props;
-  const { submittable, chosen, movedTo, submitting, updating } = review;
+  const { submittable, chosen, movedTo, movedWhilePending, pendingExists, submitting, updating } = review;
   const readOnly = useReadOnly();
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const linkInReview = useLinkInReview();
@@ -76,7 +76,7 @@ export function PostScreen(props: PostScreenProps) {
       {posted && <PostedNote posted={posted} prUrl={details?.prUrl ?? null} prominent={allPosted} />}
       <section className="flex flex-col gap-2.5">
         <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Post</div>
-        <h1 className="text-3xl font-bold leading-tight text-text">{heading(ready, allPosted)}</h1>
+        <h1 className="text-3xl font-bold leading-tight text-text">{heading(ready, allPosted ? posted : null)}</h1>
         <p className="text-text-secondary">
           You went through {plural(decided.findings, 'finding')}, {plural(decided.decisions, 'decision')} and{' '}
           {plural(decided.interfaces, 'interface change')}.
@@ -154,11 +154,11 @@ export function PostScreen(props: PostScreenProps) {
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <FlowButton
-              onClick={() => void review.submit(true)}
-              disabled={readOnly || submitting || updating || leaving || !review.canSubmit}
+              onClick={review.postAnyway}
+              disabled={readOnly || submitting || updating || leaving || !(movedWhilePending ? review.canContinueOnGitHub : review.canSubmit)}
               title={lockedTitle}
             >
-              Post to {details.headSha.slice(0, 7)} anyway
+              {movedWhilePending ? `Continue on GitHub with ${details.headSha.slice(0, 7)}` : `Post to ${details.headSha.slice(0, 7)} anyway`}
             </FlowButton>
             <FlowButton onClick={() => void review.update()} disabled={readOnly || submitting || updating || leaving} title={lockedTitle}>
               Update to {movedTo.slice(0, 7)}
@@ -167,27 +167,60 @@ export function PostScreen(props: PostScreenProps) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <FlowButton
-          variant={allPosted ? 'secondary' : 'primary'}
-          onClick={() => void review.submit()}
-          disabled={readOnly || submitting || leaving || !!movedTo || !review.canSubmit}
-          title={lockedTitle}
+      {details && pendingExists && (
+        <div
+          role="alert"
+          data-testid="pending-exists"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg border border-accent/40 bg-accent/10 text-sm text-text"
         >
-          {review.submitLabel}
-        </FlowButton>
-        <FlowButton onClick={onBack}>Back</FlowButton>
-        {reason && <span className="text-xs text-text-secondary">{reason}</span>}
+          <p>You already have a review in progress on GitHub. Submit or discard it there, then try again.</p>
+          <a href={pendingExists} target="_blank" rel="noreferrer" className={flowButtonClass('secondary')}>
+            <GitHubIcon className="w-4 h-4" aria-hidden="true" />
+            Open the pull request on GitHub
+          </a>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <FlowButton
+            variant={allPosted ? 'secondary' : 'primary'}
+            onClick={() => void review.submit()}
+            disabled={readOnly || submitting || leaving || !!movedTo || !review.canSubmit}
+            title={lockedTitle}
+          >
+            {review.submitLabel}
+          </FlowButton>
+          {details && !readOnly && (
+            <FlowButton
+              onClick={() => review.continueOnGitHub()}
+              disabled={submitting || leaving || !!movedTo || !review.canContinueOnGitHub}
+              title="Add these comments to a review on GitHub without submitting it, and open the pull request there to finish."
+            >
+              <GitHubIcon className="w-4 h-4" aria-hidden="true" />
+              Continue on GitHub
+            </FlowButton>
+          )}
+          <FlowButton onClick={onBack}>Back</FlowButton>
+          {reason && <span className="text-xs text-text-secondary">{reason}</span>}
+        </div>
+        {details && !readOnly && (
+          <span className="text-xs text-text-muted">You choose Comment, Approve or Request changes on GitHub.</span>
+        )}
       </div>
     </div>
   );
 }
 
-function heading(ready: number, allPosted: boolean): string {
+/** `allPosted`: the last review, when nothing is left to post. */
+function heading(ready: number, allPosted: PostedReview | null): string {
   if (ready > 0) {
     return `${plural(ready, 'comment')} ready for the PR`;
   }
-  return allPosted ? 'Review posted' : 'No new comments for the PR';
+  if (!allPosted) {
+    return 'No new comments for the PR';
+  }
+  return allPosted.event === 'PENDING' ? 'Review started on GitHub' : 'Review posted';
 }
 
 /**
@@ -196,7 +229,7 @@ function heading(ready: number, allPosted: boolean): string {
  */
 function PostedNote(props: { posted: PostedReview; prUrl: string | null; prominent: boolean }) {
   const { posted, prUrl, prominent } = props;
-  const href = posted.url ?? prUrl;
+  const link = postedLink(posted, prUrl);
 
   return (
     <div
@@ -206,12 +239,12 @@ function PostedNote(props: { posted: PostedReview; prUrl: string | null; promine
     >
       <span className="inline-flex items-center gap-2 text-sm font-semibold text-text">
         <CheckIcon className="w-4 h-4 text-accent" aria-hidden="true" />
-        {postedWords(posted.event)} on GitHub
+        {postedSentence(posted.event)}
       </span>
-      {href && (
-        <a href={href} target="_blank" rel="noreferrer" className={flowButtonClass(prominent ? 'primary' : 'secondary')}>
+      {link && (
+        <a href={link.href} target="_blank" rel="noreferrer" className={flowButtonClass(prominent ? 'primary' : 'secondary')}>
           <GitHubIcon className="w-4 h-4" aria-hidden="true" />
-          {posted.url ? 'View the review on GitHub' : 'View the pull request on GitHub'}
+          {link.label}
         </a>
       )}
     </div>

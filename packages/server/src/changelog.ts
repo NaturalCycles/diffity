@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 39,
+    date: '2026-12-18',
+    title: 'Continue a review on GitHub',
+    text: 'The Post screen has a second button, Continue on GitHub. It adds the chosen comments and the summary to a review on GitHub without submitting it, and opens the pull request there, where you add more and choose Comment, Approve or Request changes.',
+  },
+  {
     id: 38,
     date: '2026-12-17',
     title: 'Which repositories Settings lists',

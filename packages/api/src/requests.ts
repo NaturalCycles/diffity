@@ -9,7 +9,7 @@ import {
 } from './threads.js';
 import {
   PR_COMMENT_SIDES,
-  REVIEW_EVENTS,
+  POSTED_REVIEW_EVENTS,
   type PrComment,
   type ReviewSubmission,
 } from './github.js';
@@ -130,7 +130,7 @@ export function parsePullCommentsRequest(body: unknown): ParseResult<PullComment
 
 export function parseReviewSubmission(body: unknown): ParseResult<ReviewSubmission> {
   return parseWith(body, obj => ({
-    event: member(obj.event, 'event', REVIEW_EVENTS),
+    event: member(obj.event, 'event', POSTED_REVIEW_EVENTS),
     body: obj.body == null ? '' : anyStr(obj.body, 'body'),
     comments: prComments(obj.comments),
     allowOutdated: optBool(obj.allowOutdated, 'allowOutdated'),

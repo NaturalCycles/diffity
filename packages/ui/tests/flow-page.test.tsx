@@ -1235,11 +1235,14 @@ describe('threads already on the pull request', () => {
     const user = userEvent.setup({ delay: null });
     mount({ threads: all, details }, '/diff?mode=flow&at=post');
 
-    const rows = within(screen.getByRole('list', { name: 'Findings' })).getAllByRole('listitem');
+    const list = within(screen.getByRole('list', { name: 'Findings' }));
+    const rows = list.getAllByRole('listitem');
     expect(rows.map(row => row.textContent)).toEqual([
       expect.stringContaining('The flag is always true.'), expect.stringContaining('The name is vague.'),
     ]);
-    expect(screen.queryByText(/on GitHub|already posted|Copilot says/)).toBeNull();
+    // The screen offers Continue on GitHub; the rows say nothing of GitHub.
+    expect(list.queryByText(/on GitHub|already posted|Copilot says/)).toBeNull();
+    expect(screen.queryByText(/already posted|Copilot says/)).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
     expect(screen.queryByText(/in the next step/)).toBeNull();
 
@@ -1634,6 +1637,175 @@ describe('posting from the last screen', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post 2 comments' }).disabled).toBe(true);
     expect(screen.getByText('Posting needs a pull request session.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Review type' })).toBeNull();
+  });
+});
+
+describe('continuing the review on GitHub', () => {
+  const details: GitHubDetails = {
+    prNumber: 7, prTitle: 'Make run return more', prUrl: 'https://github.com/acme/widgets/pull/7', prCreatedAt: '2026-12-01T00:00:00Z',
+    headSha: 'abc1234567', commentCount: 0, prAuthor: 'octo-author', viewerDidAuthor: false, prBody: '', reviews: [],
+  };
+  const files = `${details.prUrl}/files`;
+  let tab: { opener: unknown; location: { href: string }; close: ReturnType<typeof vi.fn> };
+  let open: ReturnType<typeof vi.fn>;
+
+  function started(): Promise<Response> {
+    return Promise.resolve(Response.json({
+      submitted: 2, submittedThreadIds: ['minor', 'major'], commentIds: [], skipped: 0, failed: 0, errors: [],
+      accepted: true, reviewUrl: files, commitSha: details.headSha,
+    }));
+  }
+
+  function sent(): { event: string; body: string; comments: { threadId: string }[] }[] {
+    return requests
+      .filter(request => request.method === 'POST' && request.path === '/api/github/create-review')
+      .map(request => request.body as ReturnType<typeof sent>[number]);
+  }
+
+  function continueButton() {
+    return screen.getByRole<HTMLButtonElement>('button', { name: 'Continue on GitHub' });
+  }
+
+  beforeEach(() => {
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? started() : undefined);
+    saveDecided('s1', ['finding:minor', 'finding:major']);
+    tab = { opener: window, location: { href: 'about:blank' }, close: vi.fn() };
+    open = vi.fn(() => tab);
+    vi.stubGlobal('open', open);
+  });
+
+  afterEach(() => sessionStorage.clear());
+
+  it('is offered beside the post, needs a comment or a summary, and leaves the review type to GitHub', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    expect(continueButton().disabled).toBe(false);
+    expect(continueButton().title).toBe('Add these comments to a review on GitHub without submitting it, and open the pull request there to finish.');
+    expect(screen.getByText('You choose Comment, Approve or Request changes on GitHub.')).toBeTruthy();
+    const post = screen.getByRole('button', { name: 'Post 2 comments' });
+    expect(post.compareDocumentPosition(continueButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/view.ts:2' }));
+    expect(continueButton().disabled).toBe(true);
+    await user.click(within(screen.getByRole('group', { name: 'Review type' })).getByRole('button', { name: 'Approve' }));
+    const approve = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Approve' }).find(button => !button.closest('[role="group"]'));
+    expect(approve?.disabled).toBe(false);
+    expect(continueButton().disabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }));
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Looks right.');
+    expect(continueButton().disabled).toBe(false);
+  });
+
+  it('is not offered to a read-only reader', () => {
+    mount({ threads, details, readOnly: true }, '/diff?mode=flow&at=post');
+
+    expect(screen.queryByRole('button', { name: 'Continue on GitHub' })).toBeNull();
+  });
+
+  it('sends a pending review, opens the files page on GitHub, and counts the comments as posted', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(continueButton());
+
+    expect(open).toHaveBeenCalledWith('about:blank', '_blank');
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({ event: 'PENDING', body: '' });
+    expect(sent()[0].comments.map(comment => comment.threadId).sort()).toEqual(['major', 'minor']);
+    await waitFor(() => expect(tab.location.href).toBe(files));
+    expect(tab.opener).toBeNull();
+    expect(tab.close).not.toHaveBeenCalled();
+    expect(await screen.findByText('Started a review on GitHub with 2 comments')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No new comments for the PR');
+  });
+
+  it('closes the tab and says why when GitHub refuses', async () => {
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review'
+      ? Promise.resolve(Response.json({ error: 'GitHub is down' }, { status: 500 }))
+      : undefined);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(continueButton());
+
+    await waitFor(() => expect(tab.close).toHaveBeenCalled());
+    expect(await screen.findByText('Failed to start the review on GitHub')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
+  });
+
+  it('says a review is already in progress on GitHub, with a link to it, and keeps the comments', async () => {
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review'
+      ? Promise.resolve(Response.json(
+        { error: 'You already have a review in progress on GitHub.', code: 'pending_exists', url: files },
+        { status: 409 },
+      ))
+      : undefined);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(continueButton());
+
+    const note = await screen.findByTestId('pending-exists');
+    expect(note.textContent).toContain('You already have a review in progress on GitHub. Submit or discard it there, then try again.');
+    expect(within(note).getByRole('link', { name: 'Open the pull request on GitHub' }).getAttribute('href')).toBe(files);
+    expect(tab.close).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 comments ready for the PR');
+  });
+
+  it('asks first when the pull request moved on, and continues on GitHub with the reviewed commit when told to', async () => {
+    let refuse = true;
+    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review'
+      ? (refuse
+        ? Promise.resolve(Response.json(
+          { error: 'The pull request has moved on', code: 'moved_on', headSha: 'def7654321', sessionHeadSha: details.headSha },
+          { status: 409 },
+        ))
+        : started())
+      : undefined);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(continueButton());
+    const confirm = await screen.findByTestId('moved-on-confirm');
+    expect(tab.close).toHaveBeenCalled();
+
+    refuse = false;
+    await user.click(within(confirm).getByRole('button', { name: `Continue on GitHub with ${details.headSha.slice(0, 7)}` }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ event: 'PENDING', allowOutdated: true });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers the link when the browser blocked the tab', async () => {
+    open.mockReturnValue(null);
+    const user = userEvent.setup({ delay: null });
+    mount({ threads, details }, '/diff?mode=flow&at=post');
+
+    await user.click(continueButton());
+
+    // A click, not the user's pointer: the toast captures the pointer, which jsdom lacks.
+    fireEvent.click(await screen.findByRole('button', { name: 'Open on GitHub' }));
+    expect(open).toHaveBeenLastCalledWith(files, '_blank', 'noopener');
+  });
+
+  it('reads as a review started and not submitted, on the post screen and the brief, linking to the files page', () => {
+    const posted: PostedReview = { url: files, event: 'PENDING', at: '2026-12-10T00:00:00Z' };
+    const onPr = threads.map(thread => ({ ...thread, submittedAt: '2026-12-10T00:00:00Z' }));
+    mount({ threads: onPr, details, posted }, '/diff?mode=flow&at=post');
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Review started on GitHub');
+    const note = screen.getByTestId('posted-review');
+    expect(note.textContent).toContain('Review started on GitHub, not submitted yet');
+    expect(within(note).getByRole('link', { name: 'Finish the review on GitHub' }).getAttribute('href')).toBe(files);
+    cleanup();
+
+    mount({ threads, details, posted: { ...posted, url: null } });
+    const line = screen.getByTestId('brief-posted');
+    expect(line.textContent).toContain('Review started on GitHub, not submitted yet.');
+    expect(within(line).getByRole('link', { name: 'Finish the review on GitHub' }).getAttribute('href')).toBe(files);
   });
 });
 

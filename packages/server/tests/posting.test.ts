@@ -257,3 +257,80 @@ describe('a pull request that moved on', () => {
     expect((await info(commits.id)).movedOn).toBeNull();
   });
 });
+
+describe('continuing a review on GitHub', () => {
+  // A user of their own, as a user has one session per pair of commits and Alice's pairs are taken.
+  let carolCookie: string;
+  let carolId: string;
+  let session: ReviewSessionRecord;
+
+  beforeAll(async () => {
+    carolCookie = await login(server.base, 'carol@example.com');
+    carolId = (await server.users.findOrCreate('carol@example.com')).id;
+    await server.users.setGitHubToken(carolId, 'alice-token');
+    repoPulls[3] = { title: 'A review to finish on GitHub', baseSha: fixture.mainTip, headSha: fixture.head1, author: 'dave-gh' };
+    session = (await server.service.reviews.findOrCreateSession({
+      userId: carolId, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 3, prMeta: null, baseSha: fixture.mainTip, headSha: fixture.head1,
+    })).session;
+  });
+
+  it('sends the review without an event, which leaves it pending, and records it as PENDING with the files page', async () => {
+    const thread = await server.service.reviews.createThread({
+      userId: carolId, sessionId: session.id, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10,
+      body: 'P2: worth a look', author: { name: 'Agent', type: 'agent' },
+    });
+    const res = await post(session.id, '/github/create-review', {
+      event: 'PENDING',
+      body: 'Started here.',
+      comments: [{ threadId: thread.id, filePath: 'src.ts', side: 'RIGHT', endLine: 10, body: 'P2: worth a look' }],
+    }, carolCookie);
+    const filesUrl = 'https://github.com/acme/widgets/pull/3/files';
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ accepted: true, submitted: 1, submittedThreadIds: [thread.id], reviewUrl: filesUrl });
+    const sent = github.postedReviews.at(-1);
+    expect(sent).toEqual({
+      commit_id: fixture.head1,
+      body: 'Started here.',
+      comments: [{ path: 'src.ts', side: 'RIGHT', line: 10, body: 'P2: worth a look' }],
+    });
+    expect(sent).not.toHaveProperty('event');
+    expect((await info(session.id, carolCookie)).postedReview).toEqual({ url: filesUrl, event: 'PENDING', at: expect.any(String) });
+    expect((await server.service.reviews.getThread(carolId, thread.id))!.submittedReviewUrl).toBe(filesUrl);
+  });
+
+  it('refuses an empty one, like a plain comment', async () => {
+    const res = await post(session.id, '/github/create-review', { event: 'PENDING', body: ' ' }, carolCookie);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('needs a summary or at least one comment');
+  });
+
+  it('says a review is already in progress on GitHub when GitHub refuses a second, and records nothing', async () => {
+    repoPulls[4] = { title: 'One pending review only', baseSha: fixture.mainTip, headSha: fixture.head2, author: 'dave-gh' };
+    const { session: other } = await server.service.reviews.findOrCreateSession({
+      userId: carolId, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 4, prMeta: null, baseSha: fixture.mainTip, headSha: fixture.head2,
+    });
+    const thread = await server.service.reviews.createThread({
+      userId: carolId, sessionId: other.id, filePath: 'src.ts', side: 'new', startLine: 6, endLine: 6,
+      body: 'P3: a nit', author: { name: 'Agent', type: 'agent' },
+    });
+    github.failReviewWith = 422;
+    github.failReviewError = 'User can only have one pending review per pull request';
+    try {
+      const res = await post(other.id, '/github/create-review', {
+        event: 'PENDING',
+        comments: [{ threadId: thread.id, filePath: 'src.ts', side: 'RIGHT', endLine: 6, body: 'P3: a nit' }],
+      }, carolCookie);
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: 'You already have a review in progress on GitHub. Submit or discard it there, then try again.',
+        code: 'pending_exists',
+        url: 'https://github.com/acme/widgets/pull/4/files',
+      });
+    } finally {
+      github.failReviewWith = null;
+      github.failReviewError = 'Line could not be resolved';
+    }
+    expect((await info(other.id, carolCookie)).postedReview).toBeNull();
+    expect((await server.service.reviews.getThread(carolId, thread.id))!.submittedAt).toBeNull();
+  });
+});

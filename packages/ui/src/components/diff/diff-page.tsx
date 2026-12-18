@@ -46,7 +46,7 @@ import {
   reconcileViewed,
   saveViewedFiles,
 } from '../../lib/viewed-storage';
-import { fetchGitHubDetails, type GitHubDetails, type ReviewEvent } from '../../lib/api';
+import { fetchGitHubDetails, type GitHubDetails, type PostedReviewEvent } from '../../lib/api';
 import type { ReviewResult } from '@diffity/api';
 import type { LineSelection } from '../comments/types';
 import type { ParsedDiff } from '@diffity/parser';
@@ -468,7 +468,7 @@ export function DiffPage() {
     void queryClient.invalidateQueries({ queryKey: repoInfoOptions().queryKey });
   }, [queryClient, refreshThreads]);
   /** The title and the post screen show the posted review at once, before the info query refetches it. */
-  const onPosted = useCallback((result: ReviewResult, event: ReviewEvent) => {
+  const onPosted = useCallback((result: ReviewResult, event: PostedReviewEvent) => {
     if (result.accepted) {
       const postedReview = { url: result.reviewUrl, event, at: new Date().toISOString() };
       queryClient.setQueryData(repoInfoOptions().queryKey, current => (current ? { ...current, postedReview } : current));

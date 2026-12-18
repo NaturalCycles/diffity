@@ -10,6 +10,7 @@ import type {
   GitHubDetails,
   LiveStatusResponse,
   MovedOnRefusal,
+  PendingExistsRefusal,
   PullCommentsResult,
   RepoInfoResponse,
   ReplyRequest,
@@ -25,6 +26,7 @@ import { apiRequest } from './request';
 export type {
   GitHubDetails,
   MovedOn,
+  PostedReviewEvent,
   PrComment,
   ReviewEvent,
   ReviewRun,
@@ -159,11 +161,22 @@ export async function createReviewOnGitHub(review: ReviewSubmission): Promise<Re
   if (res.ok) {
     return res.json();
   }
-  const json = (await res.json().catch(() => null)) as Partial<MovedOnRefusal> | null;
+  const json = (await res.json().catch(() => null)) as Partial<MovedOnRefusal | PendingExistsRefusal> | null;
   if (res.status === 409 && json?.code === 'moved_on' && json.headSha && json.sessionHeadSha) {
     throw new MovedOnError(json.headSha, json.sessionHeadSha, json.error ?? 'The pull request has moved on');
   }
+  if (res.status === 409 && json?.code === 'pending_exists' && json.url) {
+    throw new PendingExistsError(json.url, json.error ?? 'You already have a review in progress on GitHub');
+  }
   throw new Error(json?.error || `HTTP ${res.status}`);
+}
+
+/** The reader already has an unsubmitted review on the pull request, which GitHub allows one of. */
+export class PendingExistsError extends Error {
+  /** `url`: the pull request's files page, where that review is. */
+  constructor(readonly url: string, message: string) {
+    super(message);
+  }
 }
 
 /** With `prepare` the session at the current head is made, but nothing is moved to it yet. */

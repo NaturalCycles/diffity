@@ -175,7 +175,7 @@ export interface FakeGitHub {
   /** Review comments on every pull request, as GitHub holds them. */
   comments: FakeComment[];
   /** The bodies of `POST .../reviews`. */
-  postedReviews: { commit_id: string; event: string; body: string; comments: { path: string; line: number; side: string; body: string; start_line?: number }[] }[];
+  postedReviews: { commit_id: string; event?: string; body: string; comments: { path: string; line: number; side: string; body: string; start_line?: number }[] }[];
   /** Which root comment ids GitHub shows as resolved. */
   resolved: Set<number>;
   /** Token login for `GET /user`. */
@@ -184,6 +184,8 @@ export interface FakeGitHub {
   tokenEndpoint: (params: URLSearchParams) => unknown;
   /** Makes `POST .../reviews` answer this status instead. */
   failReviewWith: number | null;
+  /** The reason in that refusal. */
+  failReviewError: string;
   /** What `GET /search/issues` finds waiting for each token's review. */
   reviewRequests: Record<string, FakeReviewRequest[]>;
   /** What the GraphQL search finds authored by each token's own account. */
@@ -220,6 +222,7 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
     logins: {},
     tokenEndpoint: () => ({ error: 'bad_verification_code' }),
     failReviewWith: null,
+    failReviewError: 'Line could not be resolved',
     reviewRequests: {},
     ownPulls: {},
     searches: [],
@@ -382,7 +385,7 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
       }
       if (rest === '/reviews' && req.method === 'POST') {
         if (fake.failReviewWith) {
-          send(fake.failReviewWith, { message: 'Validation Failed', errors: ['Line could not be resolved'] });
+          send(fake.failReviewWith, { message: 'Validation Failed', errors: [fake.failReviewError] });
           return;
         }
         const review = JSON.parse(raw) as FakeGitHub['postedReviews'][number];
