@@ -679,10 +679,11 @@ export class Reviews {
 
   /** Replaces the session's groups; null clears them. */
   async setFileGroups(userId: string, sessionId: string, groups: FileGroup[] | null): Promise<void> {
-    await this.db.query('UPDATE sessions SET file_groups = $1::jsonb WHERE id = $2 AND user_id = $3', [
+    await this.db.query('UPDATE sessions SET file_groups = $1::jsonb, edited_at = $4 WHERE id = $2 AND user_id = $3', [
       groups === null ? null : JSON.stringify(groups),
       sessionId,
       userId,
+      Date.now(),
     ]);
   }
 
@@ -935,11 +936,22 @@ export class Reviews {
   }
 
   async deleteThread(userId: string, threadId: string): Promise<void> {
-    await this.db.query('DELETE FROM threads WHERE id = $1 AND user_id = $2', [threadId, userId]);
+    await this.db.transaction(async tx => {
+      const deleted = await tx.one<{ session_id: string }>(
+        'DELETE FROM threads WHERE id = $1 AND user_id = $2 RETURNING session_id',
+        [threadId, userId],
+      );
+      if (deleted) {
+        await markEdited(tx, 'SELECT $1::text', deleted.session_id);
+      }
+    });
   }
 
   async deleteThreadsForSession(userId: string, sessionId: string): Promise<void> {
-    await this.db.query('DELETE FROM threads WHERE session_id = $1 AND user_id = $2', [sessionId, userId]);
+    await this.db.transaction(async tx => {
+      await tx.query('DELETE FROM threads WHERE session_id = $1 AND user_id = $2', [sessionId, userId]);
+      await tx.query('UPDATE sessions SET edited_at = $1 WHERE id = $2 AND user_id = $3', [Date.now(), sessionId, userId]);
+    });
   }
 
   /** The comment, with the thread and session it sits in, if it is this user's. */
@@ -1152,11 +1164,24 @@ export class Reviews {
   }
 
   async updateTourStatus(userId: string, tourId: string, status: TourStatus): Promise<void> {
-    await this.db.query('UPDATE tours SET status = $1 WHERE id = $2 AND user_id = $3', [status, tourId, userId]);
+    await this.db.transaction(async tx => {
+      const updated = await tx.one<{ session_id: string }>(
+        'UPDATE tours SET status = $1 WHERE id = $2 AND user_id = $3 RETURNING session_id',
+        [status, tourId, userId],
+      );
+      if (updated) {
+        await markEdited(tx, 'SELECT $1::text', updated.session_id);
+      }
+    });
   }
 
   async deleteTour(userId: string, tourId: string): Promise<void> {
-    await this.db.query('DELETE FROM tours WHERE id = $1 AND user_id = $2', [tourId, userId]);
+    await this.db.transaction(async tx => {
+      const deleted = await tx.one<{ session_id: string }>('DELETE FROM tours WHERE id = $1 AND user_id = $2 RETURNING session_id', [tourId, userId]);
+      if (deleted) {
+        await markEdited(tx, 'SELECT $1::text', deleted.session_id);
+      }
+    });
   }
 }
 
@@ -1335,8 +1360,8 @@ function rowToTour(row: TourRow, steps: TourStep[]): Tour {
 }
 
 /**
- * Notes a change that leaves no newer time of its own, such as an edited comment or walkthrough step, on its
- * session, so that the session counts as updated. `sessionOf` selects the session id from the one parameter.
+ * Notes a change that leaves no newer time of its own, such as an edit or a deletion, on its session, so that the
+ * session counts as updated. `sessionOf` selects the session id from the one parameter.
  */
 async function markEdited(tx: Queryable, sessionOf: string, id: string): Promise<void> {
   await tx.query(`UPDATE sessions SET edited_at = $2 WHERE id = (${sessionOf})`, [id, Date.now()]);

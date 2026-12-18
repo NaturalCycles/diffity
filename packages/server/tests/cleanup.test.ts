@@ -108,7 +108,7 @@ describe('deleting sessions not updated for a while', () => {
     expect(listed?.updatedAt).toBe(iso(2));
   });
 
-  it('keeps an old session whose comment or walkthrough step was edited or deleted recently', async () => {
+  it('keeps an old session whose review was edited, deleted in part, regrouped or marked done recently', async () => {
     const commentEdited = await sessionOf(alice, 30);
     const edited = await oldThread(commentEdited.id);
     await reviews.editComment(alice, edited.comments[0]?.id ?? '', 'Reworded');
@@ -127,12 +127,32 @@ describe('deleting sessions not updated for a while', () => {
     const stepDeleted = await sessionOf(alice, 30);
     await reviews.deleteTourStep(alice, (await oldStep(stepDeleted.id)).id);
 
+    const threadDeleted = await sessionOf(alice, 30);
+    await reviews.deleteThread(alice, (await oldThread(threadDeleted.id)).id);
+
+    const threadsCleared = await sessionOf(alice, 30);
+    await oldThread(threadsCleared.id);
+    await reviews.deleteThreadsForSession(alice, threadsCleared.id);
+
+    const tourDeleted = await sessionOf(alice, 30);
+    const deletedTour = await reviews.getTour(alice, (await oldStep(tourDeleted.id)).tourId);
+    await reviews.deleteTour(alice, deletedTour?.id ?? '');
+
+    const tourDone = await sessionOf(alice, 30);
+    await reviews.updateTourStatus(alice, (await oldStep(tourDone.id)).tourId, 'ready');
+
+    const grouped = await sessionOf(alice, 30);
+    await reviews.setFileGroups(alice, grouped.id, [{ title: 'All', files: ['a.ts'] }]);
+
     const untouched = await sessionOf(alice, 30);
     await oldThread(untouched.id);
     await oldStep(untouched.id);
 
     expect(await cleanup.run(Date.now())).toEqual(new Map([[alice, 1]]));
-    expect(await remainingIds(alice)).toEqual(new Set([commentEdited.id, commentDeleted.id, stepAmended.id, stepDeleted.id]));
+    expect(await remainingIds(alice)).toEqual(new Set([
+      commentEdited.id, commentDeleted.id, stepAmended.id, stepDeleted.id, threadDeleted.id, threadsCleared.id, tourDeleted.id, tourDone.id,
+      grouped.id,
+    ]));
   });
 
   it('skips a session whose request an agent holds, and deletes a review an agent started long ago and never finished', async () => {
