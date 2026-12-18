@@ -11,9 +11,9 @@ export function escapeHtml(value: string): string {
 
 const STYLE = `
   :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #fff; --line: #d1d9e0; --accent: #0969da; --hover: #f6f8fa;
-    --button: #0969da; --button-hover: #0757ba; --done: #1a7f37; --attention: #9a6700; --danger: #cf222e; --new: #f3f8ff; }
+    --button: #0969da; --button-hover: #0757ba; --done: #1a7f37; --attention: #9a6700; --danger: #cf222e; --danger-button: #cf222e; --new: #f3f8ff; }
   @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #3d444d; --accent: #4493f8; --hover: #151b23;
-    --button: #1f6feb; --button-hover: #1a62d4; --done: #3fb950; --attention: #d29922; --danger: #f85149; --new: #111a27; } }
+    --button: #1f6feb; --button-hover: #1a62d4; --done: #3fb950; --attention: #d29922; --danger: #f85149; --danger-button: #da3633; --new: #111a27; } }
   body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
   header .spacer { flex: 1; }
@@ -66,8 +66,8 @@ const STYLE = `
   .btn-secondary:hover { background: var(--hover); }
   .btn-quiet { padding: 0 8px; color: var(--accent); background: none; }
   .btn-quiet:hover { background: var(--hover); }
-  .btn-danger, .menu-items.menu-confirm button.btn-danger { color: #fff; background: var(--danger); }
-  .btn-danger:hover, .menu-items.menu-confirm button.btn-danger:hover { background: var(--danger); filter: brightness(0.9); }
+  .btn-danger, .menu-items.menu-confirm button.btn-danger { color: #fff; background: var(--danger-button); }
+  .btn-danger:hover, .menu-items.menu-confirm button.btn-danger:hover { background: var(--danger-button); filter: brightness(0.9); }
   .confirm-actions { justify-content: flex-start; }
   table.rows { table-layout: auto; }
   table.rows td { padding: 10px 8px; vertical-align: middle; }

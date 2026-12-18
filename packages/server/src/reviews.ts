@@ -190,7 +190,7 @@ const isoMs = (column: string): string => `(extract(epoch from (${column})::time
  */
 export const SESSION_LAST_ACTIVITY = `GREATEST(
   ${isoMs('s.created_at')}, ${isoMs('s.review_started_at')}, ${isoMs('s.review_finished_at')}, ${isoMs('s.posted_review_at')},
-  s.live_polled_at, s.routine_fired_at,
+  s.live_polled_at, s.routine_fired_at, s.edited_at,
   (SELECT ${isoMs('max(t.updated_at::timestamptz)')} FROM threads t WHERE t.session_id = s.id),
   (SELECT ${isoMs('max(c.created_at::timestamptz)')} FROM comments c JOIN threads t ON t.id = c.thread_id WHERE t.session_id = s.id),
   (SELECT ${isoMs('max(o.created_at::timestamptz)')} FROM tours o WHERE o.session_id = s.id),
@@ -957,7 +957,15 @@ export class Reviews {
   }
 
   async editComment(userId: string, commentId: string, body: string): Promise<void> {
-    await this.db.query('UPDATE comments SET body = $1 WHERE id = $2 AND user_id = $3', [body, commentId, userId]);
+    await this.db.transaction(async tx => {
+      const edited = await tx.one<{ thread_id: string }>(
+        'UPDATE comments SET body = $1 WHERE id = $2 AND user_id = $3 RETURNING thread_id',
+        [body, commentId, userId],
+      );
+      if (edited) {
+        await markEdited(tx, 'SELECT session_id FROM threads WHERE id = $1', edited.thread_id);
+      }
+    });
   }
 
   /** The last comment of a thread takes the thread with it: an empty thread renders as nothing. */
@@ -968,6 +976,7 @@ export class Reviews {
         [commentId, userId],
       );
       if (deleted) {
+        await markEdited(tx, 'SELECT session_id FROM threads WHERE id = $1', deleted.thread_id);
         await tx.query(
           'DELETE FROM threads WHERE id = $1 AND user_id = $2 AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = $1)',
           [deleted.thread_id, userId],
@@ -1098,13 +1107,18 @@ export class Reviews {
     changes: { filePath: string; startLine: number; endLine: number; body: string; annotation: string },
     changedAt: string | null,
   ): Promise<void> {
-    await this.db.query(
-      `UPDATE tour_steps SET file_path = $1, start_line = $2, end_line = $3, body = $4, annotation = $5,
-         change = CASE WHEN $6::text IS NULL THEN change WHEN changed_head_sha = $6 AND change = 'new' THEN 'new' ELSE 'changed' END,
-         changed_head_sha = COALESCE($6, changed_head_sha)
-       WHERE id = $7 AND user_id = $8`,
-      [changes.filePath, changes.startLine, changes.endLine, changes.body, changes.annotation, changedAt, stepId, userId],
-    );
+    await this.db.transaction(async tx => {
+      const amended = await tx.one<{ tour_id: string }>(
+        `UPDATE tour_steps SET file_path = $1, start_line = $2, end_line = $3, body = $4, annotation = $5,
+           change = CASE WHEN $6::text IS NULL THEN change WHEN changed_head_sha = $6 AND change = 'new' THEN 'new' ELSE 'changed' END,
+           changed_head_sha = COALESCE($6, changed_head_sha)
+         WHERE id = $7 AND user_id = $8 RETURNING tour_id`,
+        [changes.filePath, changes.startLine, changes.endLine, changes.body, changes.annotation, changedAt, stepId, userId],
+      );
+      if (amended) {
+        await markEdited(tx, 'SELECT session_id FROM tours WHERE id = $1', amended.tour_id);
+      }
+    });
   }
 
   /**
@@ -1121,6 +1135,7 @@ export class Reviews {
       if (!deleted) {
         return;
       }
+      await markEdited(tx, 'SELECT session_id FROM tours WHERE id = $1', deleted.tour_id);
       await tx.query('UPDATE tour_steps SET sort_order = sort_order - 1 WHERE tour_id = $1 AND sort_order > $2', [
         deleted.tour_id,
         deleted.sort_order,
@@ -1317,4 +1332,12 @@ function rowToTour(row: TourRow, steps: TourStep[]): Tour {
     createdAt: row.created_at,
     steps,
   };
+}
+
+/**
+ * Notes a change that leaves no newer time of its own, such as an edited comment or walkthrough step, on its
+ * session, so that the session counts as updated. `sessionOf` selects the session id from the one parameter.
+ */
+async function markEdited(tx: Queryable, sessionOf: string, id: string): Promise<void> {
+  await tx.query(`UPDATE sessions SET edited_at = $2 WHERE id = (${sessionOf})`, [id, Date.now()]);
 }
