@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 42,
+    date: '2026-12-18',
+    title: 'Old sessions are deleted',
+    text: 'Sessions not updated for 14 days are deleted, unless you change the number of days or turn this off on Settings. The waste basket on a session in the Sessions list deletes it right away. Sessions from before this change count as updated on the day it arrived.',
+  },
+  {
     id: 41,
     date: '2026-12-18',
     title: 'Continue a review on GitHub',

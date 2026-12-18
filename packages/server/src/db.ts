@@ -296,6 +296,14 @@ export const MIGRATIONS: Migration[] = [
     `,
   },
   {
+    version: 13,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN edited_at BIGINT;
+      -- Edits before this version left no time, so every existing session starts as updated now.
+      UPDATE sessions SET edited_at = (EXTRACT(EPOCH FROM now()) * 1000)::bigint;
+    `,
+  },
+  {
     version: 14,
     sql: `
       ALTER TABLE sessions ADD COLUMN posted_review_id BIGINT;

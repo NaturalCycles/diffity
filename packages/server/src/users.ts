@@ -23,9 +23,28 @@ export interface UserSettings {
   gettingStartedDismissed: boolean;
   /** The newest changelog entry the user has seen; null until a page first counted it for them. */
   changelogSeenId: number | null;
+  /** Sessions not updated for this many days are deleted; null keeps them. */
+  cleanupDays: number | null;
 }
 
 export const MAX_HIDDEN_PULLS = 200;
+
+export const DEFAULT_CLEANUP_DAYS = 14;
+
+export const MAX_CLEANUP_DAYS = 3650;
+
+/** The Settings form's value: empty or 0 is off, a whole number of days up to MAX_CLEANUP_DAYS is on; anything else is undefined. */
+export function cleanupDaysFromForm(value: string): number | null | undefined {
+  const trimmed = value.trim();
+  if (!/^\d*$/.test(trimmed)) {
+    return undefined;
+  }
+  const days = Number(trimmed);
+  if (days === 0) {
+    return null;
+  }
+  return days <= MAX_CLEANUP_DAYS ? days : undefined;
+}
 
 interface UserRow {
   id: string;
@@ -129,6 +148,15 @@ export class Users {
     await this.updateSettings(userId, ({ changelogSeenId }) => (changelogSeenId !== null && changelogSeenId >= id ? {} : { changelogSeenId: id }));
   }
 
+  /** Every user whose sessions are deleted after a number of days without an update, with that number. */
+  async cleanupSchedules(): Promise<{ userId: string; days: number }[]> {
+    const rows = await this.db.query<SettingsRow & { id: string }>('SELECT id, settings FROM users ORDER BY id');
+    return rows.flatMap(row => {
+      const days = readSettings(row).cleanupDays;
+      return days === null ? [] : [{ userId: row.id, days }];
+    });
+  }
+
   /** The review UI's preferences, kept under `preferences` in the settings column. */
   async preferences(userId: string): Promise<UserPreferences> {
     const row = await this.db.one<{ preferences: unknown }>("SELECT settings -> 'preferences' AS preferences FROM users WHERE id = $1", [userId]);
@@ -210,6 +238,7 @@ function readSettings(row: SettingsRow | null | undefined): UserSettings {
     hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
     gettingStartedDismissed: stored.gettingStartedDismissed === true,
     changelogSeenId: entryId(stored.changelogSeenId),
+    cleanupDays: cleanupDaysOf(stored),
   };
 }
 
@@ -218,6 +247,15 @@ async function writeSettings(db: Queryable, userId: string, settings: Partial<Us
     'UPDATE users SET settings = COALESCE(settings, \'{}\'::jsonb) || $1::jsonb WHERE id = $2',
     [JSON.stringify(settings), userId],
   );
+}
+
+/** Stored null is off; a value never stored, or one that is not a valid number of days, is the default. */
+function cleanupDaysOf(stored: Partial<UserSettings>): number | null {
+  const value = stored.cleanupDays;
+  if (value === null) {
+    return null;
+  }
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_CLEANUP_DAYS ? value : DEFAULT_CLEANUP_DAYS;
 }
 
 function entryId(value: unknown): number | null {

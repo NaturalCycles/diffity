@@ -13,6 +13,7 @@ import { ReviewService } from './service.js';
 import { DevLoginProvider, IapLogin } from './login.js';
 import { Live } from './live.js';
 import { Routine } from './routine.js';
+import { SessionCleanup } from './cleanup.js';
 import { createApp } from './app.js';
 import { CHANGELOG, type ChangelogEntry } from './changelog.js';
 
@@ -90,6 +91,7 @@ export async function startServer(
   });
 
   const server = createServer(app);
+  const cleanup = new SessionCleanup(users, reviews);
   const purge = setInterval(() => {
     const now = Date.now();
     void Promise.all([
@@ -98,6 +100,7 @@ export async function startServer(
       db.query('DELETE FROM web_sessions WHERE expires_at < $1', [now]),
       db.query('DELETE FROM github_oauth_states WHERE expires_at < $1', [now]),
     ]).catch(err => console.error('Purging expired rows failed:', err));
+    void cleanup.run(now).catch(err => console.error('Deleting sessions not updated for a while failed:', err));
   }, 60 * 60 * 1000);
   purge.unref();
 
