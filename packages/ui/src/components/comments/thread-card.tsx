@@ -23,6 +23,8 @@ interface ThreadCardProps {
   children?: React.ReactNode;
 }
 
+const RESOLVE_FINDING_TITLE = 'Close this finding, as Not a problem does in the flow. Diffity does not post a closed finding.';
+
 export function ThreadCard(props: ThreadCardProps) {
   const {
     thread,
@@ -42,6 +44,7 @@ export function ThreadCard(props: ThreadCardProps) {
   const [showReply, setShowReply] = useState(false);
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
   const resolved = isThreadResolved(thread);
+  const agentFinding = thread.comments[0]?.author.type === 'agent';
   const sentLabel = submittedLabel(thread.submittedAt);
 
   return (
@@ -70,7 +73,7 @@ export function ThreadCard(props: ThreadCardProps) {
               <button
                 onClick={onResolve}
                 disabled={readOnly}
-                title={lockedTitle}
+                title={lockedTitle ?? (agentFinding ? RESOLVE_FINDING_TITLE : undefined)}
                 className="text-[11px] text-text-muted hover:text-text-secondary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Resolve

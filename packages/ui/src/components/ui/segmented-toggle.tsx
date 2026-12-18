@@ -26,7 +26,7 @@ export function SegmentedToggle<T extends string>(props: SegmentedToggleProps<T>
             className={cn(
               'flex items-center gap-1.5 px-2.5 py-1 text-xs transition-colors duration-150 cursor-pointer',
               isActive
-                ? 'bg-accent text-white'
+                ? 'bg-button text-white'
                 : 'bg-bg-tertiary text-text-secondary hover:bg-hover hover:text-text'
             )}
             onClick={() => onChange(option.value)}

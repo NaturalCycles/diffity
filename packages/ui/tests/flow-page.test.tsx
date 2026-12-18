@@ -1465,7 +1465,7 @@ describe('posting from the last screen', () => {
     expect(link.getAttribute('href')).toBe(review);
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noreferrer');
-    expect(link.className).toContain('bg-accent');
+    expect(link.className).toContain('bg-button');
     expect(note.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -1510,7 +1510,7 @@ describe('posting from the last screen', () => {
     expect(note.textContent).toContain('Changes requested on GitHub');
     const link = within(note).getByRole('link', { name: 'View the pull request on GitHub' });
     expect(link.getAttribute('href')).toBe(details.prUrl);
-    expect(link.className).not.toContain('bg-accent');
+    expect(link.className).not.toContain('bg-button');
   });
 
   it('shows no posted review before one was posted', () => {

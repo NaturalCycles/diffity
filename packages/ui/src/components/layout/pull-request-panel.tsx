@@ -86,7 +86,7 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
               <div className="flex items-center gap-2 text-[11px] mb-1">
                 <span className="font-medium text-text">{review.author}</span>
                 {review.isBot && (
-                  <span className="px-1 rounded bg-bg-tertiary text-[9px] text-text-muted">bot</span>
+                  <span className="px-1 rounded bg-bg-tertiary text-[9px] text-text-muted" title="Posted by a bot account on GitHub.">bot</span>
                 )}
                 <span className={`font-medium ${stateClass(review.state)}`}>{review.state}</span>
                 {review.submittedAt && (

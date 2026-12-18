@@ -13,8 +13,8 @@
   --color-border-muted: #d8dee4;
 
   --color-text: #1f2328;
-  --color-text-secondary: #656d76;
-  --color-text-muted: #8b949e;
+  --color-text-secondary: #59636e;
+  --color-text-muted: #636c76;
 
   --color-diff-add-bg: #dafbe1;
   --color-diff-add-line: #ccffd8;
@@ -35,6 +35,9 @@
 
   --color-accent: #0969da;
   --color-accent-hover: #0550ae;
+  /* The fill of a button with white text; in dark mode darker than the accent, so the text stays readable. */
+  --color-button: #0969da;
+  --color-button-hover: #0550ae;
 
   --color-added: #1a7f37;
   --color-deleted: #cf222e;
@@ -57,7 +60,7 @@
 
   --color-text: #e5e5e5;
   --color-text-secondary: #a3a3a3;
-  --color-text-muted: #737373;
+  --color-text-muted: #8f8f8f;
 
   --color-diff-add-bg: rgba(34, 197, 94, 0.1);
   --color-diff-add-line: rgba(34, 197, 94, 0.18);
@@ -78,6 +81,8 @@
 
   --color-accent: #60a5fa;
   --color-accent-hover: #93c5fd;
+  --color-button: #1f6feb;
+  --color-button-hover: #1a62d4;
 
   --color-added: #4ade80;
   --color-deleted: #f87171;

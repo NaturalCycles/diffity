@@ -2,6 +2,13 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { ReviewRun, ReviewState } from '@diffity/api';
+// The hosted server serves each session under its own path; a test sets one where it needs to.
+const served = vi.hoisted(() => ({ base: '' }));
+vi.mock('../src/lib/base', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/lib/base')>(),
+  appBase: () => served.base,
+}));
+
 import { ReviewBanner } from '../src/components/layout/review-banner';
 import { ARRIVAL_QUERY_KEYS, useHeld, useReviewArrival } from '../src/hooks/use-review-arrival';
 import { repoInfoOptions } from '../src/queries/info';
@@ -10,6 +17,7 @@ import { useRequestReview } from '../src/hooks/use-info';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  served.base = '';
 });
 
 function run(state: ReviewState, fields: Partial<ReviewRun> = {}): ReviewRun {
@@ -128,6 +136,7 @@ describe('the review banner', () => {
   });
 
   it('says a failed routine call, what to check on Settings, and offers to ask again', () => {
+    served.base = '/s/s1';
     const onRequestReview = vi.fn();
     for (const state of ['queued', 'stale'] as const) {
       render(
@@ -142,6 +151,25 @@ describe('the review banner', () => {
       cleanup();
     }
     expect(onRequestReview).toHaveBeenCalledTimes(2);
+  });
+
+  it('names Settings without a link where the page is not served by the hosted server, which alone has the page', () => {
+    render(<ReviewBanner review={run('stale')} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentReachable callFailed />);
+    const shown = screen.getByRole('alert');
+    expect(shown.textContent).toContain('Check the fire URL and key under “Call an agent” on Settings, then ask again.');
+    expect(within(shown).queryByRole('link')).toBeNull();
+  });
+
+  it('keeps saying who listens but leaves the first review to the brief when the brief offers it', () => {
+    render(
+      <ReviewBanner
+        review={run('none')} findings={0} ready={false} unreviewed briefOffersReview onOpenReview={() => {}}
+        agentListening onRequestReview={() => {}}
+      />,
+    );
+    const shown = screen.getByTestId('review-banner');
+    expect(shown.textContent).toBe('An agent is listening.');
+    expect(within(shown).queryByRole('button')).toBeNull();
   });
 
   it('offers to open only a review that finished while the page was open', () => {

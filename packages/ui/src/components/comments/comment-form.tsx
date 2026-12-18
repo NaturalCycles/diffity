@@ -124,7 +124,7 @@ export function CommentForm(props: CommentFormProps) {
             onClick={handleSubmit}
             disabled={readOnly || !body.trim() || sending}
             title={readOnly ? READ_ONLY_TITLE : undefined}
-            className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            className="px-3 py-1.5 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitLabel}
           </button>

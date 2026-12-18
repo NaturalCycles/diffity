@@ -36,7 +36,7 @@ export function FlowButton(props: FlowButtonProps) {
 export function flowButtonClass(variant: FlowButtonVariant): string {
   return cn(
     'inline-flex items-center gap-2 min-h-11 px-4 rounded-lg border text-sm font-semibold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
-    variant === 'primary' && 'bg-accent border-accent text-white hover:bg-accent-hover',
+    variant === 'primary' && 'bg-button border-button text-white hover:bg-button-hover',
     variant === 'secondary' && 'bg-bg-secondary border-border text-text hover:bg-hover',
     variant === 'quiet' && 'bg-transparent border-transparent text-text-secondary hover:text-text',
   );

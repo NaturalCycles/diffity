@@ -181,7 +181,7 @@ export function Toolbar(props: ToolbarProps) {
       <div className="flex items-center gap-2.5 min-w-0 shrink">
         {repoName && <span className="font-semibold text-text text-sm truncate">{repoName}</span>}
         {branch && (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-diff-hunk-bg text-diff-hunk-text rounded font-mono text-[11px] shrink-0">
+          <span className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 bg-diff-hunk-bg text-diff-hunk-text rounded font-mono text-[11px] shrink-0">
             <GitBranchIcon className="w-3 h-3" />
             {branch}
           </span>
@@ -191,7 +191,7 @@ export function Toolbar(props: ToolbarProps) {
           ? <span className="text-text-muted truncate hidden lg:inline">{description}</span>
           : <h1 className="text-text-muted truncate max-lg:sr-only">{description}</h1>)}
         {diff && (
-          <span className="inline-flex items-center bg-bg-tertiary rounded-md overflow-hidden text-text-muted shrink-0">
+          <span className="hidden md:inline-flex items-center bg-bg-tertiary rounded-md overflow-hidden text-text-muted shrink-0">
             <span className="px-2 py-0.5">{diff.stats.filesChanged} file{diff.stats.filesChanged !== 1 ? 's' : ''} changed</span>
             <span className="px-2 py-0.5">
               <DiffStats additions={diff.stats.totalAdditions} deletions={diff.stats.totalDeletions} />
@@ -206,7 +206,7 @@ export function Toolbar(props: ToolbarProps) {
             <GitHubIcon className="w-3 h-3" />
             #{githubDetails.prNumber}
             {githubDetails.prAuthor && (
-              <span className="text-text-muted">by {githubDetails.prAuthor}</span>
+              <span className="hidden md:inline text-text-muted">by {githubDetails.prAuthor}</span>
             )}
           </button>
         )}
@@ -218,7 +218,7 @@ export function Toolbar(props: ToolbarProps) {
             title={`The agent is working on ${agentWorking} request${agentWorking === 1 ? '' : 's'}.`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-added animate-pulse" />
-            Agent working
+            <span className="max-md:sr-only">Agent working</span>
           </span>
         ) : agentListening && (
           <span
@@ -226,13 +226,18 @@ export function Toolbar(props: ToolbarProps) {
             title="An agent is waiting: Ask the agent on a comment reaches it."
           >
             <span className="w-1.5 h-1.5 rounded-full bg-added" />
-            Agent listening
+            <span className="max-md:sr-only">Agent listening</span>
           </span>
         )}
         {mode && onModeChange && (
           <SegmentedToggle options={reviewModeOptions} value={mode} onChange={onModeChange} />
         )}
-        {mode !== 'flow' && hasFiles && <SegmentedToggle options={viewModeOptions} value={viewMode} onChange={onViewModeChange} />}
+        {/* Below md the diff is always unified, so there is no choice to offer. */}
+        {mode !== 'flow' && hasFiles && (
+          <div className="hidden md:block">
+            <SegmentedToggle options={viewModeOptions} value={viewMode} onChange={onViewModeChange} />
+          </div>
+        )}
         <CommentToolbarActions
           threads={threads}
           onScrollToThread={onScrollToThread}

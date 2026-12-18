@@ -319,12 +319,12 @@ function PostRowItem(props: { row: PostRow; checked: boolean; undecided: boolean
       <div className="flex flex-col gap-1.5 min-w-0 grow">
         <label htmlFor={checkboxId} className={cn('flex flex-wrap items-center gap-2', readOnly ? 'cursor-not-allowed' : 'cursor-pointer')}>
           {finding && (
-            <SeverityChip severity={finding.severity} rank={finding.rank} className={checked ? undefined : 'opacity-60'} />
+            <SeverityChip severity={finding.severity} rank={finding.rank} />
           )}
           <span className="font-mono text-xs text-text-secondary break-all">{place}</span>
           {undecided && <span className="text-xs text-text-muted">not decided</span>}
         </label>
-        <ClampedMarkdown content={findingOf(thread) ?? ''} className={cn('text-sm break-words', checked ? 'text-text' : 'opacity-70')} />
+        <ClampedMarkdown content={findingOf(thread) ?? ''} className={cn('text-sm break-words', checked && 'text-text')} />
       </div>
     </li>
   );
@@ -337,7 +337,7 @@ function DismissedRow(props: { finding: Finding; onRestore?: () => void }) {
   return (
     <li className="flex flex-col gap-1.5 px-5 py-4 min-w-0 text-text-muted">
       <span className="flex flex-wrap items-center gap-2">
-        <SeverityChip severity={finding.severity} rank={finding.rank} className="opacity-60" />
+        <SeverityChip severity={finding.severity} rank={finding.rank} />
         <span className="font-mono text-xs text-text-secondary break-all">{placeOf(finding.thread)}</span>
         <span className="text-xs">marked not a problem</span>
         {onRestore && (
