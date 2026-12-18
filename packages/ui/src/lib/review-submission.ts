@@ -1,6 +1,6 @@
 import type { CommentKind, CommentThread } from '../components/comments/types';
 import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types';
-import type { PrComment, ReviewEvent } from './api';
+import type { PostedReviewEvent, PrComment, ReviewEvent } from './api';
 import { originOf } from './findings';
 
 export function isReviewComment(comment: { kind?: CommentKind }): boolean {
@@ -72,11 +72,11 @@ export function submitLabel(event: ReviewEvent, comments: number): string {
 }
 
 /**
- * A plain comment needs something to say. A verdict does not: an approval with nothing attached
- * is a normal thing to send, and the forge accepts it.
+ * A plain comment needs something to say, and so does a review to finish on GitHub. A verdict does
+ * not: an approval with nothing attached is a normal thing to send, and the forge accepts it.
  */
 export function canSubmitReview(input: {
-  event: ReviewEvent;
+  event: PostedReviewEvent;
   comments: number;
   summary: string;
   reviewInProgress?: boolean;
@@ -85,7 +85,7 @@ export function canSubmitReview(input: {
     return false;
   }
 
-  if (input.event !== 'COMMENT') {
+  if (input.event !== 'COMMENT' && input.event !== 'PENDING') {
     return true;
   }
 

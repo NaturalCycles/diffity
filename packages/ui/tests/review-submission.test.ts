@@ -138,6 +138,12 @@ describe('canSubmitReview', () => {
     expect(canSubmitReview({ event: 'COMMENT', comments: 0, summary: 'looks fine' })).toBe(true);
   });
 
+  it('needs something to say for a review to finish on GitHub', () => {
+    expect(canSubmitReview({ event: 'PENDING', comments: 0, summary: ' ' })).toBe(false);
+    expect(canSubmitReview({ event: 'PENDING', comments: 1, summary: '' })).toBe(true);
+    expect(canSubmitReview({ event: 'PENDING', comments: 0, summary: 'looks fine' })).toBe(true);
+  });
+
   it('lets a verdict stand on its own', () => {
     // An approval with nothing attached is a normal thing to send, and the forge accepts it.
     expect(canSubmitReview({ event: 'APPROVE', comments: 0, summary: '' })).toBe(true);

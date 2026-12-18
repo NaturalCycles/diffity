@@ -12,10 +12,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: 41,
+    id: 42,
     date: '2026-12-18',
     title: 'Old sessions are deleted',
-    text: 'Sessions not updated for 14 days are deleted, unless you change the number of days or turn this off on Settings. The waste basket on a session in the Sessions list deletes it right away.',
+    text: 'Sessions not updated for 14 days are deleted, unless you change the number of days or turn this off on Settings. The waste basket on a session in the Sessions list deletes it right away. Sessions from before this change count as updated on the day it arrived.',
+  },
+  {
+    id: 41,
+    date: '2026-12-18',
+    title: 'Continue a review on GitHub',
+    text: 'The Post screen has a second button, Continue on GitHub. It adds the chosen comments and the summary to a review on GitHub without submitting it, and opens the pull request there, where you add more and choose Comment, Approve or Request changes.',
   },
   {
     id: 40,

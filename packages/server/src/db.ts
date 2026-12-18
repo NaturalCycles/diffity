@@ -303,6 +303,20 @@ export const MIGRATIONS: Migration[] = [
       UPDATE sessions SET edited_at = (EXTRACT(EPOCH FROM now()) * 1000)::bigint;
     `,
   },
+  {
+    version: 14,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN posted_review_id BIGINT;
+    `,
+  },
+  {
+    version: 15,
+    // A thread sent in a pending review is a draft of that review until it is submitted.
+    sql: `
+      ALTER TABLE threads ADD COLUMN submitted_review_id BIGINT;
+      ALTER TABLE threads ADD COLUMN submitted_pending BOOLEAN NOT NULL DEFAULT false;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

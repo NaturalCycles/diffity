@@ -47,7 +47,7 @@ import {
   reconcileViewed,
   saveViewedFiles,
 } from '../../lib/viewed-storage';
-import { fetchGitHubDetails, type GitHubDetails, type ReviewEvent } from '../../lib/api';
+import { fetchGitHubDetails, type GitHubDetails, type PostedReviewEvent } from '../../lib/api';
 import type { ReviewResult } from '@diffity/api';
 import type { LineSelection } from '../comments/types';
 import type { ParsedDiff } from '@diffity/parser';
@@ -471,8 +471,29 @@ export function DiffPage() {
     void refreshThreads();
     void queryClient.invalidateQueries({ queryKey: repoInfoOptions().queryKey });
   }, [queryClient, refreshThreads]);
+  // Comments sent to a review still pending on GitHub may be discarded or deleted there; coming back to
+  // the tab asks again, and the server frees those comments so they can be chosen again.
+  const pendingOnGitHub = !readOnly && !!info?.github && info.postedReview?.event === 'PENDING';
+  useEffect(() => {
+    if (!pendingOnGitHub) {
+      return;
+    }
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      fetchGitHubDetails()
+        .then(data => {
+          setGithubDetails(data);
+          refreshAfterPost();
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [pendingOnGitHub, refreshAfterPost]);
   /** The title and the post screen show the posted review at once, before the info query refetches it. */
-  const onPosted = useCallback((result: ReviewResult, event: ReviewEvent) => {
+  const onPosted = useCallback((result: ReviewResult, event: PostedReviewEvent) => {
     if (result.accepted) {
       const postedReview = { url: result.reviewUrl, event, at: new Date().toISOString() };
       queryClient.setQueryData(repoInfoOptions().queryKey, current => (current ? { ...current, postedReview } : current));

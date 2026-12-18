@@ -257,3 +257,279 @@ describe('a pull request that moved on', () => {
     expect((await info(commits.id)).movedOn).toBeNull();
   });
 });
+
+describe('continuing a review on GitHub', () => {
+  // A user of their own, as a user has one session per pair of commits and Alice's pairs are taken.
+  let carolCookie: string;
+  let carolId: string;
+  let session: ReviewSessionRecord;
+
+  beforeAll(async () => {
+    carolCookie = await login(server.base, 'carol@example.com');
+    carolId = (await server.users.findOrCreate('carol@example.com')).id;
+    await server.users.setGitHubToken(carolId, 'alice-token');
+    repoPulls[3] = { title: 'A review to finish on GitHub', baseSha: fixture.mainTip, headSha: fixture.head1, author: 'dave-gh' };
+    session = (await server.service.reviews.findOrCreateSession({
+      userId: carolId, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 3, prMeta: null, baseSha: fixture.mainTip, headSha: fixture.head1,
+    })).session;
+  });
+
+  it('sends the review without an event, which leaves it pending, and records it as PENDING with the files page', async () => {
+    const thread = await server.service.reviews.createThread({
+      userId: carolId, sessionId: session.id, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10,
+      body: 'P2: worth a look', author: { name: 'Agent', type: 'agent' },
+    });
+    const res = await post(session.id, '/github/create-review', {
+      event: 'PENDING',
+      body: 'Started here.',
+      comments: [{ threadId: thread.id, filePath: 'src.ts', side: 'RIGHT', endLine: 10, body: 'P2: worth a look' }],
+    }, carolCookie);
+    const filesUrl = 'https://github.com/acme/widgets/pull/3/files';
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ accepted: true, submitted: 1, submittedThreadIds: [thread.id], reviewUrl: filesUrl });
+    const sent = github.postedReviews.at(-1);
+    expect(sent).toEqual({
+      commit_id: fixture.head1,
+      body: 'Started here.',
+      comments: [{ path: 'src.ts', side: 'RIGHT', line: 10, body: 'P2: worth a look' }],
+    });
+    expect(sent).not.toHaveProperty('event');
+    expect((await info(session.id, carolCookie)).postedReview).toEqual({ url: filesUrl, event: 'PENDING', at: expect.any(String) });
+    expect((await server.service.reviews.getThread(carolId, thread.id))!.submittedReviewUrl).toBe(filesUrl);
+  });
+
+  it('refuses an empty one, like a plain comment', async () => {
+    const res = await post(session.id, '/github/create-review', { event: 'PENDING', body: ' ' }, carolCookie);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('needs a summary or at least one comment');
+  });
+
+  it('says a review is already in progress on GitHub when GitHub refuses a second, and records nothing', async () => {
+    repoPulls[4] = { title: 'One pending review only', baseSha: fixture.mainTip, headSha: fixture.head2, author: 'dave-gh' };
+    const { session: other } = await server.service.reviews.findOrCreateSession({
+      userId: carolId, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 4, prMeta: null, baseSha: fixture.mainTip, headSha: fixture.head2,
+    });
+    const thread = await server.service.reviews.createThread({
+      userId: carolId, sessionId: other.id, filePath: 'src.ts', side: 'new', startLine: 6, endLine: 6,
+      body: 'P3: a nit', author: { name: 'Agent', type: 'agent' },
+    });
+    github.failReviewWith = 422;
+    github.failReviewError = 'User can only have one pending review per pull request';
+    try {
+      const res = await post(other.id, '/github/create-review', {
+        event: 'PENDING',
+        comments: [{ threadId: thread.id, filePath: 'src.ts', side: 'RIGHT', endLine: 6, body: 'P3: a nit' }],
+      }, carolCookie);
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: 'You already have a review in progress on GitHub. Submit or discard it there, then try again.',
+        code: 'pending_exists',
+        url: 'https://github.com/acme/widgets/pull/4/files',
+      });
+    } finally {
+      github.failReviewWith = null;
+      github.failReviewError = 'Line could not be resolved';
+    }
+    expect((await info(other.id, carolCookie)).postedReview).toBeNull();
+    expect((await server.service.reviews.getThread(carolId, thread.id))!.submittedAt).toBeNull();
+  });
+  /** Pulls from GitHub as Carol, which first looks up her pending review there. */
+  async function pullFromGitHub(sessionId: string): Promise<void> {
+    expect((await post(sessionId, '/github/pull-comments', { sessionId }, carolCookie)).status).toBe(200);
+  }
+
+  async function carolsSession(prNumber: number, baseSha: string, headSha: string): Promise<ReviewSessionRecord> {
+    repoPulls[prNumber] = { title: `Pull ${prNumber}`, baseSha, headSha, author: 'dave-gh' };
+    return (await server.service.reviews.findOrCreateSession({
+      userId: carolId, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber, prMeta: null, baseSha, headSha,
+    })).session;
+  }
+
+  async function carolsFinding(sessionId: string, line: number, body: string) {
+    return server.service.reviews.createThread({
+      userId: carolId, sessionId, filePath: 'src.ts', side: 'new', startLine: line, endLine: line,
+      body, author: { name: 'Agent', type: 'agent' },
+    });
+  }
+
+  it('forgets a review discarded on GitHub, so its comments can be posted again', async () => {
+    const discarded = await carolsSession(5, fixture.base, fixture.head1);
+    const thread = await carolsFinding(discarded.id, 10, 'P2: send me again');
+    const comment = { threadId: thread.id, filePath: 'src.ts', side: 'RIGHT', endLine: 10, body: 'P2: send me again' };
+    expect((await post(discarded.id, '/github/create-review', { event: 'PENDING', comments: [comment] }, carolCookie)).body)
+      .toMatchObject({ accepted: true, submitted: 1 });
+    const pending = github.pendingReviews.find(review => review.pull === 5);
+    expect(pending).toBeDefined();
+
+    github.pendingReviews = github.pendingReviews.filter(review => review !== pending);
+    github.comments = github.comments.filter(one => one.review_id !== pending?.id);
+    await pullFromGitHub(discarded.id);
+
+    expect((await info(discarded.id, carolCookie)).postedReview).toBeNull();
+    expect(await server.service.reviews.getThread(carolId, thread.id)).toMatchObject({
+      submittedAt: null, submittedReviewUrl: null, githubCommentId: null,
+    });
+    const again = await post(discarded.id, '/github/create-review', { event: 'COMMENT', comments: [comment] }, carolCookie);
+    expect(again.body).toMatchObject({ accepted: true, submitted: 1, skipped: 0 });
+  });
+
+  it('keeps the marks of a review submitted on GitHub, and takes the verdict it was submitted with', async () => {
+    const pending = github.pendingReviews.find(review => review.pull === 3);
+    expect(pending).toBeDefined();
+    if (!pending) {
+      return;
+    }
+    pending.state = 'APPROVED';
+    const [thread] = await server.service.reviews.threadsForSession(carolId, session.id);
+    await pullFromGitHub(session.id);
+
+    expect((await info(session.id, carolCookie)).postedReview).toMatchObject({ event: 'APPROVE', url: pending.htmlUrl });
+    expect((await server.service.reviews.getThread(carolId, thread.id))?.submittedAt).not.toBeNull();
+  });
+
+  it('frees a comment whose draft was deleted from a review still pending on GitHub', async () => {
+    const drafts = await carolsSession(6, fixture.base, fixture.head2);
+    const deleted = await carolsFinding(drafts.id, 6, 'P3: deleted on GitHub');
+    const kept = await carolsFinding(drafts.id, 7, 'P3: kept on GitHub');
+    const res = await post(drafts.id, '/github/create-review', {
+      event: 'PENDING',
+      comments: [deleted, kept].map(thread => ({
+        threadId: thread.id, filePath: 'src.ts', side: 'RIGHT', endLine: thread.endLine, body: thread.comments[0].body,
+      })),
+    }, carolCookie);
+    expect(res.body).toMatchObject({ accepted: true, submitted: 2 });
+    const deletedId = (await server.service.reviews.getThread(carolId, deleted.id))?.githubCommentId;
+    expect(deletedId).toBeTypeOf('number');
+
+    github.comments = github.comments.filter(one => one.id !== deletedId);
+    await pullFromGitHub(drafts.id);
+
+    expect((await server.service.reviews.getThread(carolId, deleted.id))?.submittedAt).toBeNull();
+    expect((await server.service.reviews.getThread(carolId, kept.id))?.submittedAt).not.toBeNull();
+    expect((await info(drafts.id, carolCookie)).postedReview).toMatchObject({ event: 'PENDING' });
+  });
+});
+
+describe('the drafts of a pending review', () => {
+  interface Reader { id: string; cookie: string }
+  let erin: Reader;
+  let gina: Reader;
+
+  beforeAll(async () => {
+    erin = await reader('erin@example.com');
+    gina = await reader('gina@example.com');
+  });
+
+  it('frees a finding carried to a newer session once the pending review it went in is discarded', async () => {
+    const older = await sessionOf(erin, 7, fixture.mainTip, fixture.head1);
+    const thread = await findingIn(erin, older.id, 10, 'P2: carried to the next head');
+    await sendPending(erin, older.id, [thread]);
+    const newer = await sessionOf(erin, 7, fixture.mainTip, fixture.head2);
+    expect(await server.service.reviews.moveOpenWork(erin.id, [older.id], newer.id)).toEqual([thread.id]);
+
+    discard(7);
+    await pullFromGitHub(erin, newer.id);
+
+    expect(await server.service.reviews.getThread(erin.id, thread.id)).toMatchObject({
+      sessionId: newer.id, submittedAt: null, submittedReviewUrl: null, githubCommentId: null,
+    });
+    expect((await server.service.reviews.getSession(erin.id, older.id))?.postedReview).toBeNull();
+  });
+
+  it('frees a draft deleted on GitHub before the review was submitted, and keeps the rest sent', async () => {
+    const session = await sessionOf(erin, 8, fixture.base, fixture.head2);
+    const deleted = await findingIn(erin, session.id, 6, 'P3: deleted before submitting');
+    const kept = await findingIn(erin, session.id, 7, 'P3: submitted');
+    await sendPending(erin, session.id, [deleted, kept]);
+    const deletedId = (await server.service.reviews.getThread(erin.id, deleted.id))?.githubCommentId;
+    expect(deletedId).toBeTypeOf('number');
+
+    github.comments = github.comments.filter(one => one.id !== deletedId);
+    const review = github.pendingReviews.find(one => one.pull === 8);
+    expect(review).toBeDefined();
+    if (review) {
+      review.state = 'COMMENTED';
+    }
+    await pullFromGitHub(erin, session.id);
+
+    expect((await server.service.reviews.getThread(erin.id, deleted.id))?.submittedAt).toBeNull();
+    expect((await server.service.reviews.getThread(erin.id, kept.id))?.submittedAt).not.toBeNull();
+    expect((await info(session.id, erin.cookie)).postedReview).toMatchObject({ event: 'COMMENT', url: review?.htmlUrl });
+  });
+
+  it('copies a draft of a review still pending as unsent, as only its author sees it on GitHub', async () => {
+    const source = await sessionOf(erin, 10, fixture.base, fixture.head1);
+    const draft = await findingIn(erin, source.id, 10, 'P2: still a draft');
+    await sendPending(erin, source.id, [draft]);
+    const frank = (await server.users.findOrCreate('frank@example.com')).id;
+    const { session: destination } = await server.service.reviews.findOrCreateSession({
+      userId: frank, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 10, prMeta: null, baseSha: fixture.base, headSha: fixture.head1,
+    });
+
+    expect(await server.service.reviews.copySessionReview({ userId: erin.id, sessionId: source.id }, { userId: frank, sessionId: destination.id }))
+      .toBe(true);
+
+    const [copy] = await server.service.reviews.threadsForSession(frank, destination.id);
+    expect(copy).toMatchObject({ submittedAt: null, submittedReviewUrl: null, submittedBody: null, githubCommentId: null });
+  });
+
+  it('leaves the drafts of a newer pending review alone when reconciling with a session loaded before it', async () => {
+    const session = await sessionOf(gina, 11, fixture.base, fixture.head2);
+    const first = await findingIn(gina, session.id, 6, 'P3: in the first review');
+    await sendPending(gina, session.id, [first]);
+    const stale = await server.service.reviews.getSession(gina.id, session.id);
+    const second = await findingIn(gina, session.id, 7, 'P3: in the second review');
+    await sendPending(gina, session.id, [second]);
+
+    expect(stale).not.toBeNull();
+    if (stale) {
+      await server.service.pullComments(stale);
+    }
+
+    expect((await server.service.reviews.getThread(gina.id, first.id))?.submittedAt).not.toBeNull();
+    expect((await server.service.reviews.getThread(gina.id, second.id))?.submittedAt).not.toBeNull();
+  });
+
+  async function reader(email: string): Promise<Reader> {
+    const cookie = await login(server.base, email);
+    const id = (await server.users.findOrCreate(email)).id;
+    await server.users.setGitHubToken(id, 'alice-token');
+    return { id, cookie };
+  }
+
+  async function sessionOf(who: Reader, prNumber: number, baseSha: string, headSha: string): Promise<ReviewSessionRecord> {
+    repoPulls[prNumber] = { title: `Pull ${prNumber}`, baseSha, headSha, author: 'dave-gh' };
+    return (await server.service.reviews.findOrCreateSession({
+      userId: who.id, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber, prMeta: null, baseSha, headSha,
+    })).session;
+  }
+
+  async function findingIn(who: Reader, sessionId: string, line: number, body: string) {
+    return server.service.reviews.createThread({
+      userId: who.id, sessionId, filePath: 'src.ts', side: 'new', startLine: line, endLine: line,
+      body, author: { name: 'Agent', type: 'agent' },
+    });
+  }
+
+  async function sendPending(who: Reader, sessionId: string, threads: { id: string; endLine: number; comments: { body: string }[] }[]): Promise<void> {
+    const res = await post(sessionId, '/github/create-review', {
+      event: 'PENDING',
+      comments: threads.map(thread => ({
+        threadId: thread.id, filePath: 'src.ts', side: 'RIGHT', endLine: thread.endLine, body: thread.comments[0].body,
+      })),
+    }, who.cookie);
+    expect(res.body).toMatchObject({ accepted: true, submitted: threads.length });
+  }
+
+  /** Discards the pull request's pending review on GitHub, with its draft comments. */
+  function discard(prNumber: number): void {
+    const review = github.pendingReviews.find(one => one.pull === prNumber);
+    expect(review).toBeDefined();
+    github.pendingReviews = github.pendingReviews.filter(one => one !== review);
+    github.comments = github.comments.filter(one => one.review_id !== review?.id);
+  }
+
+  async function pullFromGitHub(who: Reader, sessionId: string): Promise<void> {
+    expect((await post(sessionId, '/github/pull-comments', { sessionId }, who.cookie)).status).toBe(200);
+  }
+});

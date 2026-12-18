@@ -6,6 +6,7 @@ import {
   type FileGroup,
   type GitHubDetails,
   type MovedOn,
+  type PostedReviewEvent,
   type PullCommentsResult,
   type ReviewResult,
   type ReviewSubmission,
@@ -100,6 +101,12 @@ export interface PullsQuery {
 }
 
 const MAX_PATCH_BYTES = 10 * 1024 * 1024;
+/** GitHub's state of a submitted review, as the event it was submitted with. */
+const SUBMITTED_EVENTS: Partial<Record<string, PostedReviewEvent>> = {
+  COMMENTED: 'COMMENT',
+  APPROVED: 'APPROVE',
+  CHANGES_REQUESTED: 'REQUEST_CHANGES',
+};
 const CACHE_ENTRIES = 256;
 const REVIEW_REQUESTS_TTL_MS = 60_000;
 /** GitHub's search allows 30 requests a minute, and a refused one reads as an empty list. */
@@ -974,6 +981,10 @@ export class ReviewService {
         this.github.pullComments(token, session.owner, session.repo, stored.prNumber),
         this.github.reviews(token, session.owner, session.repo, stored.prNumber),
         this.github.viewerLogin(token),
+        // Only the owner's own token sees their pending review; a guest's read changes nothing.
+        viewerId === session.userId
+          ? this.githubLock(session.userId)(() => this.reconcilePendingReviews(session, token)).catch(() => undefined)
+          : undefined,
       ]);
       return {
         ...stored,
@@ -995,12 +1006,44 @@ export class ReviewService {
    */
   async postReview(session: ReviewSessionRecord, submission: ReviewSubmission): Promise<ReviewResult> {
     const token = await this.prToken(session);
-    // A verdict carries its own meaning; only a plain comment needs something in it.
-    if (submission.event === 'COMMENT' && submission.comments.length === 0 && !submission.body.trim()) {
-      throw new ServiceError('A comment review needs a summary or at least one comment');
+    // A verdict carries its own meaning; only a plain comment, or one to finish on GitHub, needs something in it.
+    if (needsContent(submission.event) && submission.comments.length === 0 && !submission.body.trim()) {
+      throw new ServiceError(submission.event === 'PENDING'
+        ? 'A review to continue on GitHub needs a summary or at least one comment'
+        : 'A comment review needs a summary or at least one comment');
     }
-    return this.githubLock(session.userId)(() =>
-      this.submitReview(session, submission, { token, login: this.github.viewerLogin(token), footer: '', skipEmpty: false }));
+    return this.githubLock(session.userId)(async () => {
+      await this.reconcilePendingReviews(session, token);
+      return this.submitReview(session, submission, { token, login: this.github.viewerLogin(token), footer: '', skipEmpty: false });
+    });
+  }
+
+  /**
+   * A review left pending on GitHub can be discarded there, or lose draft comments, which would
+   * leave its drafts marked as sent for good. A discarded review's drafts, and drafts whose comment
+   * was deleted, can be posted again; a submitted review's drafts stay sent, and the sessions it was
+   * posted from get the verdict. GitHub is asked only about pending reviews this session's records
+   * name, read now, as a post may have replaced one since `session` was loaded. Called holding
+   * `githubLock`, with the owner's token.
+   */
+  private async reconcilePendingReviews(session: ReviewSessionRecord, token: string): Promise<void> {
+    const { prNumber, owner, repo, userId } = session;
+    if (prNumber === null) {
+      return;
+    }
+    for (const reviewId of await this.reviews.pendingReviewIds(userId, session.id)) {
+      const remote = await this.github.reviewState(token, owner, repo, prNumber, reviewId);
+      if (!remote) {
+        await this.reviews.forgetPostedReview(userId, reviewId);
+        continue;
+      }
+      const kept = await this.github.reviewComments(token, owner, repo, prNumber, reviewId);
+      await this.reviews.unmarkDeletedDrafts(userId, reviewId, kept.map(comment => comment.id));
+      if (remote.state !== 'PENDING') {
+        const event = SUBMITTED_EVENTS[remote.state];
+        await this.reviews.settlePostedReview(userId, reviewId, event ? { url: remote.htmlUrl, event } : null);
+      }
+    }
   }
 
   /**
@@ -1133,15 +1176,17 @@ export class ReviewService {
       reviewUrl: null,
       commitSha: session.headSha,
     };
-    if (payload.length === 0 && !body && (submission.event === 'COMMENT' || as.skipEmpty)) {
+    if (payload.length === 0 && !body && (needsContent(submission.event) || as.skipEmpty)) {
       return result;
     }
 
+    const pending = submission.event === 'PENDING';
+    const filesUrl = `${pull.url}/files`;
     let review: { id: number; htmlUrl: string | null };
     try {
       review = await this.github.createReview(token, owner, repo, prNumber, {
         commit_id: session.headSha,
-        event: submission.event,
+        ...(pending ? {} : { event: submission.event }),
         body: [body, as.footer].filter(Boolean).join('\n\n'),
         comments: payload,
       });
@@ -1150,13 +1195,22 @@ export class ReviewService {
         as.onUnauthorized();
         throw err;
       }
+      if (pending && isPendingReviewConflict(err)) {
+        throw new ServiceError(
+          'You already have a review in progress on GitHub. Submit or discard it there, then try again.',
+          409,
+          { code: 'pending_exists', url: filesUrl },
+        );
+      }
       return {
         ...result,
         failed: errors.length + payload.length,
         errors: [...errors, err instanceof Error ? err.message : 'GitHub rejected the review'],
       };
     }
-    await this.reviews.recordPostedReview(session.userId, session.id, { url: review.htmlUrl, event: submission.event });
+    // A pending review's own page shows only to its author; the files page is where it is finished.
+    const reviewUrl = pending ? filesUrl : review.htmlUrl;
+    await this.reviews.recordPostedReview(session.userId, session.id, { id: review.id, url: reviewUrl, event: submission.event });
     // Without the ids a sent finding is still recognised by its wording later.
     const created = await this.github.reviewComments(token, owner, repo, prNumber, review.id).catch(() => []);
     const commentIds = matchCreatedComments(sent, created);
@@ -1164,7 +1218,7 @@ export class ReviewService {
     await this.reviews.markThreadsSubmitted(
       session.userId,
       sent.map(entry => ({ threadId: entry.threadId, body: entry.body, githubCommentId: ids.get(entry.threadId) })),
-      { reviewUrl: review.htmlUrl, headSha: session.headSha },
+      { reviewUrl, headSha: session.headSha, review: { id: review.id, pending } },
     );
     return {
       ...result,
@@ -1172,7 +1226,7 @@ export class ReviewService {
       submittedThreadIds: sent.map(entry => entry.threadId),
       commentIds,
       accepted: true,
-      reviewUrl: review.htmlUrl,
+      reviewUrl,
     };
   }
 
@@ -1186,6 +1240,7 @@ export class ReviewService {
     const { owner, repo, userId } = session;
     const prNumber = session.prNumber!;
     return this.githubLock(userId)(async () => {
+      await this.reconcilePendingReviews(session, token);
       const [remoteComments, remoteState] = await Promise.all([
         this.github.pullComments(token, owner, repo, prNumber),
         this.github.threadState(token, owner, repo, prNumber),
@@ -1249,6 +1304,16 @@ export class ReviewService {
       return { pulled, skipped, resolved: settled.length, resolutionUnavailable: remoteState === null, unmapped: unmappable.size };
     });
   }
+}
+
+/** A verdict says something on its own; a plain comment, and a review finished on GitHub, need a summary or a comment. */
+function needsContent(event: PostedReviewEvent): boolean {
+  return event === 'COMMENT' || event === 'PENDING';
+}
+
+/** GitHub allows one pending review per reader and pull request, and answers 422 to a second. */
+function isPendingReviewConflict(err: unknown): boolean {
+  return err instanceof GitHubApiError && err.status === 422 && /pending review/i.test(err.message);
 }
 
 /** A time from GitHub in the form this server stores; one it cannot read is now. */

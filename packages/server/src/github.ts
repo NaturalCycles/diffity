@@ -442,16 +442,40 @@ export class GitHubApi {
         body: review.body ?? '',
         submittedAt: review.submitted_at ?? '',
       }))
-      // A review with no body and no verdict is the wrapper of a batch of inline comments.
-      .filter(review => review.body.trim().length > 0 || review.state !== 'COMMENTED');
+      // A review with no body and no verdict is the wrapper of a batch of inline comments. A pending
+      // one is the viewer's own, not submitted.
+      .filter(review => review.state !== 'PENDING' && (review.body.trim().length > 0 || review.state !== 'COMMENTED'));
   }
 
+  /**
+   * One review's state and page, or null when the pull request has no such review any more: a
+   * pending review the viewer discarded. GitHub lists a pending review to its author only.
+   */
+  async reviewState(
+    token: string,
+    owner: string,
+    repo: string,
+    prNumber: number,
+    reviewId: number,
+  ): Promise<{ state: string; htmlUrl: string | null } | null> {
+    try {
+      const review = await this.json<{ state?: string; html_url?: string }>(token, `${repoPath(owner, repo)}/pulls/${prNumber}/reviews/${reviewId}`);
+      return { state: review.state ?? 'COMMENTED', htmlUrl: review.html_url ?? null };
+    } catch (e) {
+      if (e instanceof GitHubApiError && e.status === 404) {
+        return null;
+      }
+      throw e;
+    }
+  }
+
+  /** Without `event` GitHub keeps the review PENDING: started, and visible only to its author until submitted. */
   async createReview(
     token: string,
     owner: string,
     repo: string,
     prNumber: number,
-    review: { commit_id: string; event: string; body: string; comments: ReviewCommentPayload[] },
+    review: { commit_id: string; event?: string; body: string; comments: ReviewCommentPayload[] },
   ): Promise<{ id: number; htmlUrl: string | null }> {
     const json = await this.json<{ id: number; html_url?: string }>(token, `${repoPath(owner, repo)}/pulls/${prNumber}/reviews`, {
       method: 'POST',
