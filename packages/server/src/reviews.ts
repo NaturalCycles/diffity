@@ -679,22 +679,27 @@ export class Reviews {
         userId,
         moved.map(row => row.id),
       ]);
-      await tx.query('UPDATE tours SET session_id = $1 WHERE user_id = $2 AND session_id = ANY($3)', [
-        toSessionId,
-        userId,
-        fromSessionIds,
-      ]);
+      const tours = await tx.query<{ id: string }>(
+        'UPDATE tours SET session_id = $1 WHERE user_id = $2 AND session_id = ANY($3) RETURNING id',
+        [toSessionId, userId, fromSessionIds],
+      );
       // The newest source's groups, unless the destination has its own already. An example's lines
       // were of the old head and may show other code at the new one, so it stays behind.
-      await tx.query(
+      const grouped = await tx.query<{ id: string }>(
         `UPDATE sessions SET file_groups = (
            SELECT (SELECT jsonb_agg(g.value - 'example' ORDER BY g.ordinality)
                      FROM jsonb_array_elements(file_groups) WITH ORDINALITY AS g(value, ordinality))
              FROM sessions WHERE user_id = $2 AND id = ANY($3) AND file_groups IS NOT NULL
             ORDER BY created_at DESC, seq DESC LIMIT 1)
-          WHERE id = $1 AND user_id = $2 AND file_groups IS NULL`,
+          WHERE id = $1 AND user_id = $2 AND file_groups IS NULL AND EXISTS (
+            SELECT 1 FROM sessions WHERE user_id = $2 AND id = ANY($3) AND file_groups IS NOT NULL)
+          RETURNING id`,
         [toSessionId, userId, fromSessionIds],
       );
+      // Carried work keeps its own old times, so the destination would otherwise look as old as its sources.
+      if (moved.length > 0 || tours.length > 0 || grouped.length > 0) {
+        await tx.query('UPDATE sessions SET edited_at = $1 WHERE id = $2', [Date.now(), toSessionId]);
+      }
       return moved.map(row => row.id);
     });
   }

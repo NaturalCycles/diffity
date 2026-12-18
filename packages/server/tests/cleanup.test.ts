@@ -211,6 +211,17 @@ describe('deleting sessions not updated for a while', () => {
     expect(await remainingIds(alice)).toEqual(new Set([imported.id, rechecked.id]));
   });
 
+  it('keeps an old session that open work was just moved into', async () => {
+    const source = await sessionOf(alice, 30);
+    await oldThread(source.id);
+    const destination = await sessionOf(alice, 30);
+
+    await reviews.moveOpenWork(alice, [source.id], destination.id);
+
+    expect(await cleanup.run(NOW)).toEqual(new Map([[alice, 1]]));
+    expect(await remainingIds(alice)).toEqual(new Set([destination.id]));
+  });
+
   it('leaves no rows of a deleted session behind', async () => {
     const old = await sessionOf(alice, 30);
     const thread = await reviews.createThread({
