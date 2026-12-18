@@ -168,18 +168,35 @@ describe.each(['flow', 'diff'] as const)('a reviewed session in the %s', mode =>
   });
 });
 
-describe.each(['flow', 'diff'] as const)('an unreviewed session in the %s', mode => {
-  it('offers the first review in the bar and not in the menu', async () => {
+describe('an unreviewed session', () => {
+  beforeEach(() => {
     threads = [];
     info = infoWith(run('none'));
-    mountPage(`/diff?mode=${mode}`);
+  });
+
+  it('in the diff offers the first review in the bar and not in the menu', async () => {
+    mountPage('/diff?mode=diff');
     await loaded();
 
     expect(screen.getByTestId('review-banner').dataset.state).toBe('none');
     openMenu();
     expect(screen.queryByRole('button', { name: REVIEW_AGAIN })).toBeNull();
-    expect(screen.queryAllByTestId('review-next-step')).toHaveLength(mode === 'flow' ? 1 : 0);
+    expect(screen.queryByTestId('review-next-step')).toBeNull();
     fireEvent.click(within(screen.getByTestId('review-banner')).getByRole('button', { name: 'Ask your agent to review' }));
+    await waitFor(() => expect(posted).toEqual(['/api/review-request']));
+  });
+
+  it('on the brief offers the first review once, in the brief, while the bar keeps saying who is listening', async () => {
+    mountPage('/diff?mode=flow');
+    await loaded();
+
+    const bar = screen.getByTestId('review-banner');
+    expect(bar.textContent).toContain('An agent is listening.');
+    expect(within(bar).queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Ask your agent to review' })).toHaveLength(1);
+    openMenu();
+    expect(screen.queryByRole('button', { name: REVIEW_AGAIN })).toBeNull();
+    fireEvent.click(within(screen.getByTestId('review-next-step')).getByRole('button', { name: 'Ask your agent to review' }));
     await waitFor(() => expect(posted).toEqual(['/api/review-request']));
   });
 });

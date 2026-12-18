@@ -10,6 +10,7 @@ import { useReviewThreads } from '../../hooks/use-review-threads';
 import { useTours } from '../../hooks/use-tours';
 import { isReviewPending, useHeld, useReviewArrival } from '../../hooks/use-review-arrival';
 import { useHideWhitespace } from '../../hooks/use-hide-whitespace';
+import { shownViewMode, useNarrowScreen } from '../../hooks/use-narrow-screen';
 import { useAnswerAlerts } from '../../hooks/use-answer-alerts';
 import { useTabBadge } from '../../hooks/use-tab-badge';
 import { useFollowHead } from '../../hooks/use-follow-head';
@@ -66,6 +67,7 @@ export function DiffPage() {
   }>();
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode || 'split');
+  const narrow = useNarrowScreen();
   const { hideWhitespace, setHideWhitespace } = useHideWhitespace();
   const [showHelp, setShowHelp] = useState(false);
   const { theme, toggleTheme } = useTheme(initialTheme);
@@ -642,6 +644,7 @@ export function DiffPage() {
             findings={threads.length}
             ready={arrival.ready}
             unreviewed={unreviewed}
+            briefOffersReview={review.onBrief && unreviewed}
             onOpenReview={() => {
               arrival.reload();
               review.setMode('flow', { brief: true });
@@ -701,7 +704,7 @@ export function DiffPage() {
           {orderedDiff ? (
             <DiffView
               diff={orderedDiff}
-              viewMode={viewMode}
+              viewMode={shownViewMode(viewMode, narrow)}
               theme={theme}
               collapsedFiles={collapsedFiles}
               onToggleCollapse={handleToggleCollapse}

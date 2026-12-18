@@ -16,7 +16,7 @@ export default function NotFound() {
         <p className="text-sm text-text-secondary mb-6">This session has no page at this address.</p>
         <Link
           to="/diff"
-          className="px-4 py-2 text-sm rounded-md bg-accent text-white hover:bg-accent-hover transition-colors"
+          className="px-4 py-2 text-sm rounded-md bg-button text-white hover:bg-button-hover transition-colors"
         >
           Open the review
         </Link>

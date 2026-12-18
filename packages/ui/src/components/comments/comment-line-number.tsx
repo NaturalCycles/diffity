@@ -46,7 +46,7 @@ export function CommentLineNumber(props: CommentLineNumberProps) {
         <button
           disabled={readOnly}
           className={cn(
-            'absolute right-[-2px] top-0.5 w-5 h-5 flex items-center justify-center rounded bg-accent text-white cursor-pointer z-10 hover:bg-accent-hover',
+            'absolute right-[-2px] top-0.5 w-5 h-5 flex items-center justify-center rounded bg-button text-white cursor-pointer z-10 hover:bg-button-hover',
             forceShowButton ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 group-hover/line:opacity-100',
             readOnly && 'bg-text-muted hover:bg-text-muted cursor-not-allowed group-hover/row:opacity-50 group-hover/line:opacity-50',
           )}

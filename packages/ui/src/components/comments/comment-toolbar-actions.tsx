@@ -30,7 +30,7 @@ export function CommentToolbarActions(props: CommentToolbarActionsProps) {
   return (
     <>
       <div className="flex items-stretch bg-bg-tertiary rounded-md overflow-hidden">
-        <span className="flex items-center text-xs text-text-muted px-2 py-1">
+        <span className="flex items-center text-xs text-text-muted px-2 py-1 max-sm:hidden">
           {currentIndex >= 0
             ? `${currentIndex + 1} of ${unresolvedCount} ${unresolvedCount === 1 ? 'comment' : 'comments'}`
             : `${unresolvedCount} ${unresolvedCount === 1 ? 'comment' : 'comments'}`}
@@ -68,12 +68,12 @@ export function CommentToolbarActions(props: CommentToolbarActionsProps) {
           {copied ? (
             <>
               <CheckIcon className="w-3 h-3 text-added" />
-              Copied
+              <span className="max-md:sr-only">Copied</span>
             </>
           ) : (
             <>
               <CopyIcon className="w-3 h-3" />
-              Copy comments
+              <span className="max-md:sr-only">Copy comments</span>
             </>
           )}
         </button>

@@ -32,9 +32,9 @@ function show(agentListening: boolean, agentWorking: number) {
 describe('the agent indicator', () => {
   it('says the agent is working, with a pulse, while it holds a request', () => {
     show(true, 2);
-    const working = screen.getByText('Agent working');
+    const working = screen.getByTitle('The agent is working on 2 requests.');
+    expect(working.textContent).toBe('Agent working');
     expect(working.querySelector('.animate-pulse')).toBeTruthy();
-    expect(working.getAttribute('title')).toBe('The agent is working on 2 requests.');
     expect(screen.queryByText('Agent listening')).toBeNull();
   });
 

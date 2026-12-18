@@ -12,6 +12,7 @@ import { ExpandAllIcon } from '../icons/expand-all-icon';
 import { ListOrderedIcon } from '../icons/list-ordered-icon';
 import { ReviewOrderList } from '../diff/review-order-list';
 import type { TourFileStop } from '../../lib/tour-order';
+import { isNarrowScreen } from '../../hooks/use-narrow-screen';
 
 interface SidebarProps {
   files: DiffFile[];
@@ -40,7 +41,8 @@ export function Sidebar(props: SidebarProps) {
   } = props;
   const fileTreeRef = useRef<FileTreeHandle>(null);
   const [search, setSearch] = useState('');
-  const [collapsed, setCollapsed] = useState(false);
+  // A phone has no room for the file list beside the diff, so it starts closed there.
+  const [collapsed, setCollapsed] = useState(isNarrowScreen);
   const [commentedFilesOnly, setCommentedFilesOnly] = useState(false);
   const [allExpanded, setAllExpanded] = useState(true);
 

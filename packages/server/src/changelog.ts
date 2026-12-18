@@ -12,6 +12,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 40,
+    date: '2026-12-17',
+    title: 'Clearer words on the review page',
+    text: 'On the brief of a session no agent has reviewed, Ask your agent to review shows once. Dismissed, Resolve and the bot badge say what they mean when you point at them, and a failed routine call links to Settings only where Settings exists.',
+  },
+  {
+    id: 39,
+    date: '2026-12-17',
+    title: 'Easier to read, and fits a phone',
+    text: 'Grey text, and the blue buttons in dark mode, have more contrast. On a phone the review page fits the screen: the toolbar leaves out the branch and file counts, and the diff starts unified with the file list closed.',
+  },
+  {
     id: 38,
     date: '2026-12-17',
     title: 'Which repositories Settings lists',

@@ -52,7 +52,7 @@ export function SharedBanner(props: SharedBannerProps) {
         type="button"
         onClick={() => void copy()}
         disabled={copying}
-        className="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-accent text-white font-medium hover:bg-accent-hover cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        className="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-button text-white font-medium hover:bg-button-hover cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
       >
         {copying && <Spinner className="w-3 h-3" />}
         Copy session

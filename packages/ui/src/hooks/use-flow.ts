@@ -81,7 +81,10 @@ export function useReviewMode(input: {
     return () => cancelAnimationFrame(frame);
   }, [mode, reveal]);
 
-  return { mode, setMode, openInDiff };
+  // The flow's brief: where the brief itself offers what to do with a session no agent has reviewed.
+  const onBrief = mode === 'flow' && screenAt(searchParams.get(AT_PARAM)).kind === 'brief';
+
+  return { mode, setMode, openInDiff, onBrief };
 }
 
 const AT_PARAM = 'at';
