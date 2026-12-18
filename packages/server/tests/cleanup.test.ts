@@ -87,6 +87,7 @@ describe('deleting sessions not updated for a while', () => {
     });
     await reviews.addReply(alice, thread.id, 'Answer', agent, 'review', iso(2));
     await db.query('UPDATE threads SET created_at = $1, updated_at = $1 WHERE id = $2', [iso(30), thread.id]);
+    await db.query('UPDATE sessions SET edited_at = NULL WHERE id = $1', [commented.id]);
 
     const walked = await sessionOf(alice, 30);
     const tour = await reviews.createTour(alice, walked.id, 'Order', '');
@@ -194,6 +195,22 @@ describe('deleting sessions not updated for a while', () => {
     expect(await reviews.getSession(bob, bobs.id)).not.toBeNull();
   });
 
+  it('keeps an old session that just got old comments from GitHub or an agent verdict', async () => {
+    const imported = await sessionOf(alice, 30);
+    const importedThread = await reviews.createThread({
+      userId: alice, sessionId: imported.id, filePath: 'a.ts', side: 'new', startLine: 1, endLine: 1, body: 'Finding', author: agent,
+      createdAt: iso(30),
+    });
+    await db.query('UPDATE threads SET updated_at = $1 WHERE id = $2', [iso(30), importedThread.id]);
+
+    const rechecked = await sessionOf(alice, 30);
+    const thread = await oldThread(rechecked.id);
+    await reviews.recordRecheck(alice, thread.id, { verdict: 'kept', note: null, previousBody: null, headSha: 'h' });
+
+    expect(await cleanup.run(NOW)).toEqual(new Map());
+    expect(await remainingIds(alice)).toEqual(new Set([imported.id, rechecked.id]));
+  });
+
   it('leaves no rows of a deleted session behind', async () => {
     const old = await sessionOf(alice, 30);
     const thread = await reviews.createThread({
@@ -215,6 +232,7 @@ describe('deleting sessions not updated for a while', () => {
     await db.query('UPDATE comments SET created_at = $1', [iso(30)]);
     await db.query('UPDATE tours SET created_at = $1', [iso(30)]);
     await db.query('UPDATE tour_steps SET created_at = $1', [iso(30)]);
+    await db.query('UPDATE sessions SET edited_at = NULL WHERE id = $1', [old.id]);
 
     expect(await cleanup.run(NOW)).toEqual(new Map([[alice, 1]]));
     for (const table of ['threads', 'comments', 'tours', 'tour_steps', 'live_requests', 'live_tokens']) {
@@ -255,6 +273,7 @@ async function oldThread(sessionId: string) {
     userId: alice, sessionId, filePath: 'a.ts', side: 'new', startLine: 1, endLine: 1, body: 'Finding', author: agent, createdAt: iso(30),
   });
   await db.query('UPDATE threads SET updated_at = $1 WHERE id = $2', [iso(30), thread.id]);
+  await db.query('UPDATE sessions SET edited_at = NULL WHERE id = $1', [sessionId]);
   return thread;
 }
 

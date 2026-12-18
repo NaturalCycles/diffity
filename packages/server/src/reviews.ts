@@ -656,6 +656,11 @@ export class Reviews {
       return [];
     }
     return this.db.transaction(async tx => {
+      // Every session first, in one order, as cleanup locks a session before what is under it.
+      await tx.query('SELECT id FROM sessions WHERE user_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE', [
+        userId,
+        [...fromSessionIds, toSessionId],
+      ]);
       const moved = await tx.query<{ id: string }>(
         `UPDATE threads SET session_id = $1, carried_head_sha = (SELECT head_sha FROM sessions WHERE id = $1)
           WHERE user_id = $2 AND status = 'open' AND session_id = ANY($3) RETURNING id`,
@@ -746,7 +751,7 @@ export class Reviews {
     const threadId = randomUUID();
     const now = input.createdAt ?? new Date().toISOString();
     await this.db.transaction(async tx => {
-      await touchSession(tx, input.userId, 'SELECT $1::text', input.sessionId, null);
+      await touchSession(tx, input.userId, 'SELECT $1::text', input.sessionId);
       if (input.stepId !== undefined && !(await stepInSession(tx, input.userId, input.sessionId, input.stepId))) {
         throw new UnknownStepError(`Step ${input.stepId} is not in a walkthrough of this session`);
       }
@@ -828,7 +833,7 @@ export class Reviews {
     now = new Date().toISOString(),
   ): Promise<Comment> {
     const id = await this.db.transaction(async tx => {
-      await touchSession(tx, userId, 'SELECT session_id FROM threads WHERE id = $1', threadId, null);
+      await touchSession(tx, userId, 'SELECT session_id FROM threads WHERE id = $1', threadId);
       const commentId = await insertComment(tx, userId, threadId, author, body, kind, now);
       // A person answering a finding reopens it; an agent's note on it does not.
       await tx.query(
@@ -894,14 +899,17 @@ export class Reviews {
     threadId: string,
     recheck: { verdict: RecheckVerdict; note: string | null; previousBody: string | null; headSha: string },
   ): Promise<void> {
-    await this.db.query(
-      `UPDATE threads SET recheck_verdict = $1, recheck_note = $2,
-         recheck_previous_body = COALESCE(CASE WHEN recheck_head_sha = $4 THEN recheck_previous_body END, $3),
-         recheck_head_sha = $4,
-         revised_head_sha = CASE WHEN $1 = 'changed' THEN $4 ELSE revised_head_sha END
-       WHERE id = $5 AND user_id = $6`,
-      [recheck.verdict, recheck.note, recheck.previousBody, recheck.headSha, threadId, userId],
-    );
+    await this.db.transaction(async tx => {
+      await touchSession(tx, userId, 'SELECT session_id FROM threads WHERE id = $1', threadId);
+      await tx.query(
+        `UPDATE threads SET recheck_verdict = $1, recheck_note = $2,
+           recheck_previous_body = COALESCE(CASE WHEN recheck_head_sha = $4 THEN recheck_previous_body END, $3),
+           recheck_head_sha = $4,
+           revised_head_sha = CASE WHEN $1 = 'changed' THEN $4 ELSE revised_head_sha END
+         WHERE id = $5 AND user_id = $6`,
+        [recheck.verdict, recheck.note, recheck.previousBody, recheck.headSha, threadId, userId],
+      );
+    });
   }
 
   /** The verdict stored for the thread at `headSha`, whether or not the thread is still at that head. */
