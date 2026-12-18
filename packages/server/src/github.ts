@@ -458,9 +458,15 @@ export class GitHubApi {
     prNumber: number,
     reviewId: number,
   ): Promise<{ state: string; htmlUrl: string | null } | null> {
-    const raw = await this.paginate<{ id: number; state?: string; html_url?: string }>(token, `${repoPath(owner, repo)}/pulls/${prNumber}/reviews`);
-    const review = raw.find(one => one.id === reviewId);
-    return review ? { state: review.state ?? 'COMMENTED', htmlUrl: review.html_url ?? null } : null;
+    try {
+      const review = await this.json<{ state?: string; html_url?: string }>(token, `${repoPath(owner, repo)}/pulls/${prNumber}/reviews/${reviewId}`);
+      return { state: review.state ?? 'COMMENTED', htmlUrl: review.html_url ?? null };
+    } catch (e) {
+      if (e instanceof GitHubApiError && e.status === 404) {
+        return null;
+      }
+      throw e;
+    }
   }
 
   /** Without `event` GitHub keeps the review PENDING: started, and visible only to its author until submitted. */

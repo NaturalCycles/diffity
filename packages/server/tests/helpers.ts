@@ -431,6 +431,16 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
         ]));
         return;
       }
+      const oneReview = /^\/reviews\/(\d+)$/.exec(rest);
+      if (oneReview) {
+        const found = fake.pendingReviews.find(review => review.pull === number && review.id === Number(oneReview[1]));
+        if (found) {
+          send(200, { id: found.id, state: found.state, html_url: found.htmlUrl });
+        } else {
+          send(404, { message: 'Not Found' });
+        }
+        return;
+      }
       const reviewComments = /^\/reviews\/(\d+)\/comments$/.exec(rest);
       if (reviewComments) {
         send(200, page(fake.comments.filter(c => c.review_id === Number(reviewComments[1]))));
