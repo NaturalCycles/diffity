@@ -114,12 +114,12 @@ afterEach(() => {
   queryClient?.clear();
 });
 
-function mountDiffPage(url = '/diff?mode=diff') {
+function mountDiffPage(url = '/diff?mode=diff', view: 'unified' | 'split' = 'unified') {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter(
     [{
       path: '/diff',
-      loader: () => ({ ref: 'work', theme: 'light', view: 'unified' }),
+      loader: () => ({ ref: 'work', theme: 'light', view }),
       Component: DiffPage,
     }],
     { initialEntries: [url] },
@@ -176,6 +176,30 @@ describe('the diff page, mounted whole', () => {
       expect(screen.queryByRole('button', { name: 'Split' })).toBeNull();
     } finally {
       vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
+describe('the diff on a phone', () => {
+  it('starts with the file list closed and shows the diff unified, keeping the split the reader chose', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(width < 48rem)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      mountDiffPage('/diff?mode=diff', 'split');
+
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+      expect(screen.queryByRole('navigation', { name: 'Changed files' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('true');
+      expect(document.querySelector('table.code-table col.w-5')).not.toBeNull();
+
+      fireEvent.click(screen.getByTitle('Show sidebar'));
+      expect(screen.getByRole('navigation', { name: 'Changed files' }).textContent).toContain('greeter.ts');
+    } finally {
+      vi.stubGlobal('matchMedia', undefined);
     }
   });
 });

@@ -14,6 +14,8 @@ interface ReviewBannerProps {
   onOpenReview: () => void;
   /** No agent has done any review work on the session, so the bar asks for the first review. */
   unreviewed: boolean;
+  /** The flow's brief shows its own way to ask for the first review, so the bar does not offer a second button for it. */
+  briefOffersReview?: boolean;
   /** An agent waits on this session or on the user's queue, so a review asked for now gets picked up. */
   agentListening?: boolean;
   /** Diffity called the user's routine for this session and it has not started listening yet. */
@@ -35,7 +37,7 @@ const BAR = 'flex items-center gap-2 px-4 py-2 border-b text-xs text-text';
  */
 export function ReviewBanner(props: ReviewBannerProps) {
   const {
-    review, findings, ready, onOpenReview, unreviewed, agentListening = false, agentCalled = false, agentReachable = false, callFailed = false,
+    review, findings, ready, onOpenReview, unreviewed, briefOffersReview = false, agentListening = false, agentCalled = false, agentReachable = false, callFailed = false,
     onRequestReview, prUrl = null,
   } = props;
   const readOnly = useReadOnly();
@@ -123,7 +125,7 @@ export function ReviewBanner(props: ReviewBannerProps) {
     return (
       <div data-testid="review-banner" data-state={review.state} className={`${BAR} border-border bg-bg-secondary`}>
         <span className="text-text-secondary">{agentListening ? 'An agent is listening.' : 'Diffity calls your routine when you ask.'}</span>
-        {requestButton(review.update ? 'Ask your agent to update the review' : 'Ask your agent to review')}
+        {!briefOffersReview && requestButton(review.update ? 'Ask your agent to update the review' : 'Ask your agent to review')}
       </div>
     );
   }
@@ -133,7 +135,14 @@ export function ReviewBanner(props: ReviewBannerProps) {
 
 /** What to do about a routine diffity could not call. */
 export function RoutineFailedHint() {
-  return <>Check the fire URL and key under “Call an agent” on <a href="/settings#call-agent" className="text-accent underline">Settings</a>, then ask again.</>;
+  // Only the hosted server serves a review under a base path, and only it has the Settings page.
+  const hosted = appBase() !== '';
+  return (
+    <>
+      Check the fire URL and key under “Call an agent” on{' '}
+      {hosted ? <a href="/settings#call-agent" className="text-accent underline">Settings</a> : 'Settings'}, then ask again.
+    </>
+  );
 }
 
 /**

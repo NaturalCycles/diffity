@@ -206,7 +206,7 @@ function CommentEditor(props: CommentEditorProps) {
           <button
             type="button"
             onClick={onSave}
-            className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover cursor-pointer"
+            className="px-3 py-1.5 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover cursor-pointer"
           >
             Save comment
           </button>
