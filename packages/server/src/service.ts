@@ -982,7 +982,9 @@ export class ReviewService {
         this.github.reviews(token, session.owner, session.repo, stored.prNumber),
         this.github.viewerLogin(token),
         // Only the owner's own token sees their pending review; a guest's read changes nothing.
-        viewerId === session.userId ? this.reconcilePendingReview(session, token).catch(() => undefined) : undefined,
+        viewerId === session.userId
+          ? this.githubLock(session.userId)(() => this.reconcilePendingReviews(session, token)).catch(() => undefined)
+          : undefined,
       ]);
       return {
         ...stored,
@@ -1011,44 +1013,37 @@ export class ReviewService {
         : 'A comment review needs a summary or at least one comment');
     }
     return this.githubLock(session.userId)(async () => {
-      await this.reconcilePendingReview(session, token);
+      await this.reconcilePendingReviews(session, token);
       return this.submitReview(session, submission, { token, login: this.github.viewerLogin(token), footer: '', skipEmpty: false });
     });
   }
 
   /**
    * A review left pending on GitHub can be discarded there, or lose draft comments, which would
-   * leave its threads marked as sent for good. A discarded review's threads, and threads whose
-   * draft comment was deleted, can be posted again; a submitted review gets the verdict it was
-   * submitted with. GitHub is asked only while a pending review is recorded. Takes the owner's token.
+   * leave its drafts marked as sent for good. A discarded review's drafts, and drafts whose comment
+   * was deleted, can be posted again; a submitted review's drafts stay sent, and the sessions it was
+   * posted from get the verdict. GitHub is asked only about pending reviews this session's records
+   * name, read now, as a post may have replaced one since `session` was loaded. Called holding
+   * `githubLock`, with the owner's token.
    */
-  private async reconcilePendingReview(session: ReviewSessionRecord, token: string): Promise<void> {
-    const { postedReview, postedReviewId: reviewId, prNumber, owner, repo, userId } = session;
-    if (postedReview?.event !== 'PENDING' || reviewId === null || prNumber === null) {
+  private async reconcilePendingReviews(session: ReviewSessionRecord, token: string): Promise<void> {
+    const { prNumber, owner, repo, userId } = session;
+    if (prNumber === null) {
       return;
     }
-    const remote = await this.github.reviewState(token, owner, repo, prNumber, reviewId);
-    if (!remote) {
-      await this.reviews.forgetPostedReview(userId, session.id, reviewId);
-      return;
-    }
-    if (remote.state !== 'PENDING') {
-      const event = SUBMITTED_EVENTS[remote.state];
-      if (event) {
-        await this.reviews.settlePostedReview(userId, session.id, reviewId, { url: remote.htmlUrl, event });
+    for (const reviewId of await this.reviews.pendingReviewIds(userId, session.id)) {
+      const remote = await this.github.reviewState(token, owner, repo, prNumber, reviewId);
+      if (!remote) {
+        await this.reviews.forgetPostedReview(userId, reviewId);
+        continue;
       }
-      return;
+      const kept = await this.github.reviewComments(token, owner, repo, prNumber, reviewId);
+      await this.reviews.unmarkDeletedDrafts(userId, reviewId, kept.map(comment => comment.id));
+      if (remote.state !== 'PENDING') {
+        const event = SUBMITTED_EVENTS[remote.state];
+        await this.reviews.settlePostedReview(userId, reviewId, event ? { url: remote.htmlUrl, event } : null);
+      }
     }
-    const kept = new Set((await this.github.reviewComments(token, owner, repo, prNumber, reviewId)).map(comment => comment.id));
-    const threads = await this.reviews.threadsForSession(userId, session.id);
-    // Threads sent without a known comment id cannot be told apart, so they stay marked.
-    const deleted = threads.filter(thread =>
-      thread.submittedAt !== null
-      && thread.submittedAt >= postedReview.at
-      && thread.submittedReviewUrl === postedReview.url
-      && thread.githubCommentId !== null
-      && !kept.has(thread.githubCommentId));
-    await this.reviews.unmarkSubmitted(userId, deleted.map(thread => thread.id));
   }
 
   /**
@@ -1223,7 +1218,7 @@ export class ReviewService {
     await this.reviews.markThreadsSubmitted(
       session.userId,
       sent.map(entry => ({ threadId: entry.threadId, body: entry.body, githubCommentId: ids.get(entry.threadId) })),
-      { reviewUrl, headSha: session.headSha },
+      { reviewUrl, headSha: session.headSha, review: { id: review.id, pending } },
     );
     return {
       ...result,
@@ -1245,7 +1240,7 @@ export class ReviewService {
     const { owner, repo, userId } = session;
     const prNumber = session.prNumber!;
     return this.githubLock(userId)(async () => {
-      await this.reconcilePendingReview(session, token);
+      await this.reconcilePendingReviews(session, token);
       const [remoteComments, remoteState] = await Promise.all([
         this.github.pullComments(token, owner, repo, prNumber),
         this.github.threadState(token, owner, repo, prNumber),
