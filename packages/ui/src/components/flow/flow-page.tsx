@@ -61,6 +61,8 @@ interface FlowPageProps {
   onRequestReview?: () => void;
   /** The review the post screen puts together, held by the page. */
   flowReview: FlowReview;
+  /** Told whether the brief is the screen shown, after any fallback from an address that names no item. */
+  onBriefShown?: (shown: boolean) => void;
 }
 
 const KIND_LABELS: Record<FlowItem['kind'], string> = {
@@ -81,7 +83,7 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 export function FlowPage(props: FlowPageProps) {
   const {
     diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff,
-    onOpenDiff, onRequestReview, flowReview,
+    onOpenDiff, onRequestReview, flowReview, onBriefShown,
   } = props;
   const severities = info.severities;
   const readOnly = useReadOnly();
@@ -120,6 +122,11 @@ export function FlowPage(props: FlowPageProps) {
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
   );
   const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions);
+  const briefShown = flow.screen.kind === 'brief';
+  useEffect(() => {
+    onBriefShown?.(briefShown);
+  }, [briefShown, onBriefShown]);
+  useEffect(() => () => onBriefShown?.(false), [onBriefShown]);
   const { current, decided, undecide } = flow;
   const { review, showDraft, onDraftShown } = flowReview;
   const { resetChoice } = review;

@@ -63,7 +63,7 @@ function AuthorAvatar(props: { name: string; avatarUrl?: string; type: 'user' | 
     );
   }
 
-  const bgColor = type === 'agent' ? 'bg-accent' : 'bg-text-muted';
+  const bgColor = type === 'agent' ? 'bg-button' : 'bg-neutral-500';
   const initial = name.charAt(0).toUpperCase();
 
   return (
@@ -135,7 +135,7 @@ export function CommentBubble(props: CommentBubbleProps) {
           <AuthorAvatar name={comment.author.name} avatarUrl={comment.author.avatarUrl} type={comment.author.type} />
           <span className="text-xs font-semibold text-text">{comment.author.name}</span>
           {comment.author.type === 'agent' && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent/15 text-accent font-medium">bot</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent/10 text-accent font-medium" title="Written by an agent.">bot</span>
           )}
           <span className="text-[11px] text-text-muted">{formatRelativeTime(comment.createdAt)}</span>
           {comment.kind === 'aside' && (
@@ -198,7 +198,7 @@ export function CommentBubble(props: CommentBubbleProps) {
               <button
                 onClick={handleSave}
                 disabled={!editBody.trim()}
-                className="px-3 py-1 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="px-3 py-1 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 Save
               </button>

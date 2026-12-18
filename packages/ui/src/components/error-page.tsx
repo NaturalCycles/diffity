@@ -46,7 +46,7 @@ export function ErrorPage(props: ErrorPageProps) {
               return (
                 <button
                   key={action.label}
-                  className="px-4 py-2 text-sm rounded-md bg-accent text-white hover:bg-accent-hover cursor-pointer transition-colors"
+                  className="px-4 py-2 text-sm rounded-md bg-button text-white hover:bg-button-hover cursor-pointer transition-colors"
                   onClick={action.onClick}
                 >
                   {action.label}

@@ -246,7 +246,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
                   onClick={() => void review.update()}
                   disabled={readOnly || submitting || updating || !sessionId}
                   title={lockedTitle}
-                  className="px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1.5 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover cursor-pointer disabled:opacity-50"
                 >
                   Update to {movedTo.slice(0, 7)}
                 </button>
@@ -264,7 +264,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 onClick={() => void review.submit()}
                 disabled={readOnly || submitting || !canSubmit}
                 title={lockedTitle}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-accent text-white hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 {submitting ? (
                   <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />

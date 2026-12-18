@@ -12,10 +12,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: 39,
+    id: 41,
     date: '2026-12-18',
     title: 'Old sessions are deleted',
     text: 'Sessions not updated for 14 days are deleted, unless you change the number of days or turn this off on Settings. The waste basket on a session in the Sessions list deletes it right away.',
+  },
+  {
+    id: 40,
+    date: '2026-12-17',
+    title: 'Clearer words on the review page',
+    text: 'On the brief of a session no agent has reviewed, Ask your agent to review shows once. Dismissed, Resolve and the bot badge say what they mean when you point at them, and a failed routine call links to Settings only where Settings exists.',
+  },
+  {
+    id: 39,
+    date: '2026-12-17',
+    title: 'Easier to read, and fits a phone',
+    text: 'Grey text, and the blue buttons in dark mode, have more contrast. On a phone the review page fits the screen: the toolbar leaves out the branch and file counts, and the diff starts unified with the file list closed.',
   },
   {
     id: 38,
