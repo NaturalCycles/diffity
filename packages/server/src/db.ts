@@ -295,6 +295,12 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN routine_failed_at BIGINT;
     `,
   },
+  {
+    version: 14,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN posted_review_id BIGINT;
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

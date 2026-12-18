@@ -186,6 +186,11 @@ export interface FakeGitHub {
   failReviewWith: number | null;
   /** The reason in that refusal. */
   failReviewError: string;
+  /**
+   * Reviews created without an event, listed with the pull request's reviews. A test submits one by
+   * changing its state, and discards one by removing it and its comments.
+   */
+  pendingReviews: { id: number; pull: number; state: string; htmlUrl: string }[];
   /** What `GET /search/issues` finds waiting for each token's review. */
   reviewRequests: Record<string, FakeReviewRequest[]>;
   /** What the GraphQL search finds authored by each token's own account. */
@@ -223,6 +228,7 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
     tokenEndpoint: () => ({ error: 'bad_verification_code' }),
     failReviewWith: null,
     failReviewError: 'Line could not be resolved',
+    pendingReviews: [],
     reviewRequests: {},
     ownPulls: {},
     searches: [],
@@ -407,13 +413,21 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
             review_id: reviewId,
           });
         }
-        send(200, { id: reviewId, html_url: `https://github.com/${repo.owner}/${repo.name}/pull/${number}#pullrequestreview-${reviewId}` });
+        const htmlUrl = `https://github.com/${repo.owner}/${repo.name}/pull/${number}#pullrequestreview-${reviewId}`;
+        if (review.event === undefined) {
+          fake.pendingReviews.push({ id: reviewId, pull: number, state: 'PENDING', htmlUrl });
+        }
+        send(200, { id: reviewId, html_url: htmlUrl });
         return;
       }
       if (rest === '/reviews') {
         send(200, page([
           { user: { login: 'carol', type: 'User' }, state: 'APPROVED', body: '', submitted_at: '2026-09-02T09:00:00Z' },
           { user: { login: 'dave', type: 'User' }, state: 'COMMENTED', body: '', submitted_at: '2026-09-02T09:00:00Z' },
+          ...fake.pendingReviews.filter(review => review.pull === number).map(review => ({
+            id: review.id, user: { login: fake.logins[token ?? ''] ?? 'someone', type: 'User' }, state: review.state,
+            body: '', html_url: review.htmlUrl, submitted_at: review.state === 'PENDING' ? null : '2026-09-03T09:00:00Z',
+          })),
         ]));
         return;
       }

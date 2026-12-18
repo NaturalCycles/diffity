@@ -158,7 +158,7 @@ beforeAll(async () => {
   await server.live.ask(aliceId, session.id, askThread.id, askThread.comments[0].id);
   await reviews.updateTourStatus(aliceId, tour.id, 'ready');
   await reviews.setFileGroups(aliceId, session.id, [{ title: 'Widget', files: ['src.ts', 'added.ts'], note: 'Line ten.' }]);
-  await reviews.recordPostedReview(aliceId, session.id, { url: 'https://github.com/acme/widgets/pull/1#pullrequestreview-1', event: 'COMMENT' });
+  await reviews.recordPostedReview(aliceId, session.id, { id: 1, url: 'https://github.com/acme/widgets/pull/1#pullrequestreview-1', event: 'COMMENT' });
   await reviews.finishReview(aliceId, session.id);
   session = (await reviews.getSession(aliceId, session.id))!;
 });

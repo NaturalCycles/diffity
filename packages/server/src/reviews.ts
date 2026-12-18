@@ -68,6 +68,8 @@ export interface ReviewSessionRecord {
   fileGroups: FileGroup[] | null;
   /** The last review posted from this session; the session's user posted it, or the App on their behalf. */
   postedReview: PostedReview | null;
+  /** GitHub's id of that review; null when none was posted or it was posted before the id was kept. */
+  postedReviewId: number | null;
   /** The head the review carried into this session was made at; null when no finished review was carried. */
   updateFromSha: string | null;
   /** How many walkthrough steps the agent removed while it updated the carried review at this head. */
@@ -100,6 +102,8 @@ interface SessionRow {
   posted_review_url: string | null;
   posted_review_event: string | null;
   posted_review_at: string | null;
+  /** BIGINT, which the driver hands over as a string. */
+  posted_review_id: string | number | null;
   update_from_sha: string | null;
   steps_removed: number;
 }
@@ -233,6 +237,7 @@ function rowToSession(row: SessionRow): ReviewSessionRecord {
     review: reviewRun(row),
     fileGroups: fileGroupsOf(row.file_groups),
     postedReview: postedReviewOf(row),
+    postedReviewId: row.posted_review_id === null ? null : Number(row.posted_review_id),
     updateFromSha: row.update_from_sha,
     stepsRemoved: row.steps_removed,
     createdAt: row.created_at,
@@ -643,10 +648,65 @@ export class Reviews {
   }
 
   /** Replaces the session's last posted review. */
-  async recordPostedReview(userId: string, sessionId: string, posted: { url: string | null; event: PostedReviewEvent }): Promise<void> {
+  async recordPostedReview(
+    userId: string,
+    sessionId: string,
+    posted: { id: number; url: string | null; event: PostedReviewEvent },
+  ): Promise<void> {
     await this.db.query(
-      'UPDATE sessions SET posted_review_url = $1, posted_review_event = $2, posted_review_at = $3 WHERE id = $4 AND user_id = $5',
-      [posted.url, posted.event, new Date().toISOString(), sessionId, userId],
+      `UPDATE sessions SET posted_review_id = $1, posted_review_url = $2, posted_review_event = $3, posted_review_at = $4
+       WHERE id = $5 AND user_id = $6`,
+      [posted.id, posted.url, posted.event, new Date().toISOString(), sessionId, userId],
+    );
+  }
+
+  /**
+   * Forgets a pending review the reader discarded on GitHub: the session's posted review, and the
+   * sent marks of the threads that went in it, so they can be posted again.
+   */
+  async forgetPostedReview(userId: string, sessionId: string, reviewId: number): Promise<void> {
+    await this.db.transaction(async tx => {
+      // Another post may have replaced the review since it was looked up on GitHub.
+      const row = await tx.one<{ url: string | null; at: string | null }>(
+        'SELECT posted_review_url AS url, posted_review_at AS at FROM sessions WHERE id = $1 AND user_id = $2 AND posted_review_id = $3',
+        [sessionId, userId, reviewId],
+      );
+      if (!row?.at) {
+        return;
+      }
+      // The review's threads are the ones marked with its link from the moment it was recorded on.
+      await tx.query(
+        `UPDATE threads SET submitted_at = NULL, submitted_review_url = NULL, submitted_head_sha = NULL,
+           submitted_body = NULL, github_comment_id = NULL
+         WHERE session_id = $1 AND user_id = $2 AND submitted_review_url IS NOT DISTINCT FROM $3 AND submitted_at >= $4`,
+        [sessionId, userId, row.url, row.at],
+      );
+      await tx.query(
+        `UPDATE sessions SET posted_review_id = NULL, posted_review_url = NULL, posted_review_event = NULL, posted_review_at = NULL
+         WHERE id = $1 AND user_id = $2`,
+        [sessionId, userId],
+      );
+    });
+  }
+
+  /** Records the verdict a pending review was submitted with on GitHub, and its page there. */
+  async settlePostedReview(userId: string, sessionId: string, reviewId: number, posted: { url: string | null; event: PostedReviewEvent }): Promise<void> {
+    await this.db.query(
+      'UPDATE sessions SET posted_review_url = $1, posted_review_event = $2 WHERE id = $3 AND user_id = $4 AND posted_review_id = $5',
+      [posted.url, posted.event, sessionId, userId, reviewId],
+    );
+  }
+
+  /** Clears the sent marks of these threads, whose comments were deleted from a review still pending on GitHub. */
+  async unmarkSubmitted(userId: string, threadIds: string[]): Promise<void> {
+    if (threadIds.length === 0) {
+      return;
+    }
+    await this.db.query(
+      `UPDATE threads SET submitted_at = NULL, submitted_review_url = NULL, submitted_head_sha = NULL,
+         submitted_body = NULL, github_comment_id = NULL
+       WHERE user_id = $1 AND id = ANY($2)`,
+      [userId, threadIds],
     );
   }
 

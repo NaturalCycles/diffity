@@ -220,7 +220,7 @@ function heading(ready: number, allPosted: PostedReview | null): string {
   if (!allPosted) {
     return 'No new comments for the PR';
   }
-  return allPosted.event === 'PENDING' ? 'Review started on GitHub' : 'Review posted';
+  return allPosted.event === 'PENDING' ? 'Sent to a review on GitHub' : 'Review posted';
 }
 
 /**

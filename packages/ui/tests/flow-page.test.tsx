@@ -1791,21 +1791,21 @@ describe('continuing the review on GitHub', () => {
     expect(open).toHaveBeenLastCalledWith(files, '_blank', 'noopener');
   });
 
-  it('reads as a review started and not submitted, on the post screen and the brief, linking to the files page', () => {
+  it('reads as comments sent to a review, on the post screen and the brief, linking to the files page', () => {
     const posted: PostedReview = { url: files, event: 'PENDING', at: '2026-12-10T00:00:00Z' };
     const onPr = threads.map(thread => ({ ...thread, submittedAt: '2026-12-10T00:00:00Z' }));
     mount({ threads: onPr, details, posted }, '/diff?mode=flow&at=post');
 
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Review started on GitHub');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Sent to a review on GitHub');
     const note = screen.getByTestId('posted-review');
-    expect(note.textContent).toContain('Review started on GitHub, not submitted yet');
-    expect(within(note).getByRole('link', { name: 'Finish the review on GitHub' }).getAttribute('href')).toBe(files);
+    expect(note.textContent).toContain('Comments sent to a review on GitHub');
+    expect(within(note).getByRole('link', { name: 'Open the pull request on GitHub' }).getAttribute('href')).toBe(files);
     cleanup();
 
     mount({ threads, details, posted: { ...posted, url: null } });
     const line = screen.getByTestId('brief-posted');
-    expect(line.textContent).toContain('Review started on GitHub, not submitted yet.');
-    expect(within(line).getByRole('link', { name: 'Finish the review on GitHub' }).getAttribute('href')).toBe(files);
+    expect(line.textContent).toContain('Comments sent to a review on GitHub.');
+    expect(within(line).getByRole('link', { name: 'Open the pull request on GitHub' }).getAttribute('href')).toBe(files);
   });
 });
 
