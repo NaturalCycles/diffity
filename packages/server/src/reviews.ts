@@ -555,15 +555,31 @@ export class Reviews {
   /**
    * Deletes the user's sessions last updated before `before`, in epoch milliseconds, and answers their ids. A session
    * whose request an agent holds is kept; a review under way counts as activity, so only a long-abandoned one goes.
+   * Each candidate is checked again under a lock on its row and its requests: a reply or thread being written takes
+   * a key lock on the session row, and a claim updates the request, so the check sees what they committed.
    */
   async deleteSessionsNotUpdatedSince(userId: string, before: number, now = Date.now()): Promise<string[]> {
-    const rows = await this.db.query<{ id: string }>(
-      `DELETE FROM sessions s WHERE s.user_id = $1 AND ${SESSION_LAST_ACTIVITY} < $2
-         AND NOT EXISTS (SELECT 1 FROM live_requests q WHERE q.session_id = s.id AND q.answered_at IS NULL AND q.claim_expires_at > $3)
-       RETURNING s.id`,
-      [userId, before, now],
+    const candidates = await this.db.query<{ id: string }>(
+      `SELECT s.id FROM sessions s WHERE s.user_id = $1 AND ${SESSION_LAST_ACTIVITY} < $2`,
+      [userId, before],
     );
-    return rows.map(row => row.id);
+    const deleted: string[] = [];
+    for (const { id } of candidates) {
+      const gone = await this.db.transaction(async tx => {
+        await tx.query('SELECT id FROM sessions WHERE id = $1 FOR UPDATE', [id]);
+        await tx.query('SELECT id FROM live_requests WHERE session_id = $1 FOR UPDATE', [id]);
+        return tx.one<{ id: string }>(
+          `DELETE FROM sessions s WHERE s.id = $1 AND ${SESSION_LAST_ACTIVITY} < $2
+             AND NOT EXISTS (SELECT 1 FROM live_requests q WHERE q.session_id = s.id AND q.answered_at IS NULL AND q.claim_expires_at > $3)
+           RETURNING s.id`,
+          [id, before, now],
+        );
+      });
+      if (gone) {
+        deleted.push(gone.id);
+      }
+    }
+    return deleted;
   }
 
   /** The newest session of each of these pull requests that has one, keyed by `prKey`. */
