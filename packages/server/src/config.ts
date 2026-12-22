@@ -27,6 +27,12 @@ export interface Config {
   iapAudience: string | null;
   /** Express's `trust proxy`: how many proxies stand between the client and this process. */
   trustProxy: boolean | number | string;
+  /** Lowercase GitHub owners whose repositories may be mirrored; empty allows every owner. */
+  allowedOwners: string[];
+  /** The largest repository, by GitHub's own size, that is mirrored. */
+  maxRepoMb: number;
+  /** Lowercase hosts whose https redirect targets the consent page shows without a warning. */
+  knownRedirectHosts: string[];
 }
 
 export interface GitHubAppConfig {
@@ -44,6 +50,9 @@ export interface GitHubBotConfig {
 }
 
 export class ConfigError extends Error {}
+
+const DEFAULT_MAX_REPO_MB = 1024;
+const DEFAULT_KNOWN_REDIRECT_HOSTS = 'claude.ai,claude.com,vscode.dev';
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -195,6 +204,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pgCa: env.DIFFITY_PG_CA?.trim() || null,
     iapAudience,
     trustProxy: parseTrustProxy(env.DIFFITY_TRUST_PROXY),
+    allowedOwners: parseList(env.DIFFITY_ALLOWED_OWNERS),
+    maxRepoMb: parseMaxRepoMb(env.DIFFITY_MAX_REPO_MB),
+    knownRedirectHosts: parseList(env.DIFFITY_KNOWN_REDIRECT_HOSTS ?? DEFAULT_KNOWN_REDIRECT_HOSTS),
   };
 }
 
@@ -208,4 +220,22 @@ export function isAllowedEmail(config: Pick<Config, 'allowedDomain' | 'allowedEm
     return config.allowedEmails.includes(normalised);
   }
   return normalised.endsWith(`@${config.allowedDomain}`);
+}
+
+function parseList(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map(item => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function parseMaxRepoMb(raw: string | undefined): number {
+  if (!raw?.trim()) {
+    return DEFAULT_MAX_REPO_MB;
+  }
+  const mb = Number(raw);
+  if (!Number.isInteger(mb) || mb < 1) {
+    throw new ConfigError(`DIFFITY_MAX_REPO_MB must be a whole number of megabytes, at least 1, got ${raw}`);
+  }
+  return mb;
 }

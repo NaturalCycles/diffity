@@ -332,7 +332,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
       {
         description:
           'Mint a bearer token for an agent that cannot sign in, such as a scheduled routine: it reaches this MCP endpoint '
-          + 'as you, with every tool, until revoked. Shown once; store it as a secret.',
+          + 'as you, with every tool, until revoked here or on the Settings page. Shown once; store it as a secret.',
         inputSchema: { name: tokenName },
       },
       guarded(async args => {

@@ -249,6 +249,11 @@ MCP endpoint with an automation token: a signed-in agent mints one with `automat
 and the routine holds it as a secret. It acts as the user who minted it, with every tool, until
 revoked; its sessions are that user's and show in their list. It is stored as a sha256 hash.
 
+**Connected agents** on Settings lists both kinds of agent credential: each agent connected through
+the sign-in (the name it gave itself, where its redirect goes, when it was approved and last
+renewed) and each automation token (when it was created and last used). **Revoke** deletes the
+agent's access and refresh tokens, or the automation token, and it stops working at once.
+
 ```bash
 claude mcp add --transport http diffity https://diffity.prod.naturalcycles.net/mcp \
   --header "Authorization: Bearer ${DIFFITY_AUTOMATION_TOKEN}"
@@ -324,6 +329,9 @@ environment runs the server from source and restarts it when that changes; after
 | `DIFFITY_DEV_GITHUB_TOKEN` | — | A token used for users who have not connected GitHub; localhost only |
 | `GITHUB_API_URL` | `https://api.github.com` | GitHub REST and GraphQL API |
 | `GITHUB_URL` | `https://github.com` | Where the App's authorization and token exchange happen |
+| `DIFFITY_ALLOWED_OWNERS` | — (any owner) | Comma-separated GitHub owners, ignoring case, whose repositories may be reviewed; every other repository is refused before it is copied |
+| `DIFFITY_MAX_REPO_MB` | `1024` | The largest repository, by GitHub's own size, that is copied; a larger one is refused before it is cloned |
+| `DIFFITY_KNOWN_REDIRECT_HOSTS` | `claude.ai,claude.com,vscode.dev` | Comma-separated hosts whose https redirects the consent page shows without a warning; loopback redirects never get one |
 
 An `http://` public URL other than localhost is refused by the MCP SDK's OAuth metadata unless
 `MCP_DANGEROUSLY_ALLOW_INSECURE_ISSUER_URL=1` is set; use https anywhere else.
@@ -373,6 +381,18 @@ server's version names. The deploy runs one instance (pending OAuth consents are
 - optionally the repository variable `DIFFITY_GITHUB_APP_ID`, for agents to post as the App; with
   it, the secret `diffity-github-app-private-key` is mounted as `DIFFITY_GITHUB_APP_PRIVATE_KEY`.
 
+## Operating the server
+
+- The mirrors under `DIFFITY_DATA_DIR` only grow: nothing evicts a repository, its pinned commits or
+  the trees of patch sessions. On Cloud Run without a volume the directory is held in the instance's
+  memory and is cleared on every restart, which also loses the trees that patch sessions show.
+  `DIFFITY_ALLOWED_OWNERS` and `DIFFITY_MAX_REPO_MB` bound what can be copied there.
+- Agents keep their access without a browser. Each request to `/mcp` and each token refresh
+  checks the user against `DIFFITY_ALLOWED_DOMAIN` / `DIFFITY_ALLOWED_EMAILS`, so removing a person
+  from that rule cuts their agents off; removing them from IAP alone does not. A connection can be
+  refreshed for 180 days after the user approved it, then the agent has to be approved again.
+  Automation tokens do not expire; users revoke them on Settings.
+
 ## Access and isolation
 
 - Every session, thread, comment and walkthrough belongs to one user. Another user's session opens
@@ -384,6 +404,16 @@ server's version names. The deploy runs one instance (pending OAuth consents are
   request against Google's keys and `DIFFITY_IAP_AUDIENCE`; a request without it gets 401.
 - Before a session is created, GitHub is asked whether the user's token can read the repository.
   Mirror fetches use that token through the environment, never the mirror's config.
+- An agent registers itself at `/register` with any name, so the consent page puts where its access
+  goes first, labels the name as unverified, and warns, with Cancel as the default, about a redirect
+  that is neither loopback nor a host in `DIFFITY_KNOWN_REDIRECT_HOSTS`. Registration takes https
+  redirects, http only on loopback, and an app's private-use scheme. A refresh token is used once;
+  presenting a used one revokes every token of that connection. Clients registered more than 30 days
+  ago that hold no token are deleted.
+- A routine's fire URL must be https on a public address: private, loopback, link-local and
+  carrier-grade NAT addresses are refused when it is saved and again, after resolving the host, when
+  it is called, and a redirect from it counts as a failed call.
+- A patch with a binary change is refused before git sees it.
 - OAuth client secrets, codes, access and refresh tokens, automation tokens and the web session
   cookie are stored as sha256 hashes; GitHub tokens (pasted, or the App's access and refresh tokens) are encrypted with
   `DIFFITY_SECRET_KEY`.

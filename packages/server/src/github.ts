@@ -18,6 +18,8 @@ export class StoredTokenAccess implements GitHubAccess {
 export interface RepoInfo {
   owner: string;
   name: string;
+  /** GitHub's own measure of the repository, in kilobytes. */
+  sizeKb: number;
 }
 
 export interface PullInfo {
@@ -258,8 +260,8 @@ export class GitHubApi {
     if (!res.ok) {
       throw new GitHubApiError(`GitHub answered ${res.status} for ${owner}/${repo}`, res.status);
     }
-    const json = (await res.json()) as { name: string; owner: { login: string } };
-    return { owner: json.owner.login, name: json.name };
+    const json = (await res.json()) as { name: string; owner: { login: string }; size?: unknown };
+    return { owner: json.owner.login, name: json.name, sizeKb: typeof json.size === 'number' ? json.size : 0 };
   }
 
   async getPull(token: string | null, owner: string, repo: string, prNumber: number): Promise<PullInfo | null> {

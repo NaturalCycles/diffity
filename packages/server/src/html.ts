@@ -28,6 +28,9 @@ const STYLE = `
   input.days { font: inherit; padding: 6px 8px; width: 6em; box-sizing: border-box; }
   textarea { font: inherit; padding: 6px 8px; max-width: 100%; box-sizing: border-box; }
   .notice { color: var(--done); }
+  .warning { border: 1px solid var(--danger); border-radius: 6px; padding: 0 12px; }
+  .consent-target { font-size: 16px; }
+  .consent-target code { font-weight: 600; }
   button { font: inherit; padding: 6px 12px; cursor: pointer; }
   form.inline { display: inline; }
   summary { cursor: pointer; }

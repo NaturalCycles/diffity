@@ -89,6 +89,25 @@ describe('loadConfig', () => {
     expect(loadConfig(app).githubApp?.bot).toBeNull();
   });
 
+  it('should read the repository limits and the known redirect hosts, with their defaults', () => {
+    const defaults = loadConfig({ DIFFITY_DATA_DIR: '/d' });
+    expect(defaults.allowedOwners).toEqual([]);
+    expect(defaults.maxRepoMb).toBe(1024);
+    expect(defaults.knownRedirectHosts).toEqual(['claude.ai', 'claude.com', 'vscode.dev']);
+    const set = loadConfig({
+      DIFFITY_DATA_DIR: '/d',
+      DIFFITY_ALLOWED_OWNERS: ' NaturalCycles, acme ,',
+      DIFFITY_MAX_REPO_MB: '200',
+      DIFFITY_KNOWN_REDIRECT_HOSTS: 'Agent.Example',
+    });
+    expect(set.allowedOwners).toEqual(['naturalcycles', 'acme']);
+    expect(set.maxRepoMb).toBe(200);
+    expect(set.knownRedirectHosts).toEqual(['agent.example']);
+    for (const value of ['0', '-5', '1.5', 'lots']) {
+      expect(() => loadConfig({ DIFFITY_DATA_DIR: '/d', DIFFITY_MAX_REPO_MB: value }), value).toThrow('DIFFITY_MAX_REPO_MB must be a whole number');
+    }
+  });
+
   it('binds every interface for a public URL, or where told to', () => {
     expect(loadConfig({ DIFFITY_DATA_DIR: '/d', DIFFITY_PUBLIC_URL: 'https://d.example.com', DIFFITY_SECRET_KEY: key }).bindHost)
       .toBe('0.0.0.0');
