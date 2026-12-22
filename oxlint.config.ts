@@ -59,6 +59,7 @@ export default defineOxlintConfig({
         'react-router.config.ts',
         'vite.config.ts',
         'src/ui/root.tsx',
+        'src/ui/entry.server.tsx',
         'src/ui/routes.ts',
         'src/ui/routes/**',
       ],
