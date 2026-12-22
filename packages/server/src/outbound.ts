@@ -1,5 +1,7 @@
+import { lookup as lookupCallback } from 'node:dns';
 import { lookup } from 'node:dns/promises';
-import { BlockList, isIP } from 'node:net';
+import { request } from 'node:https';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
 
 /**
  * Addresses a call to a user's URL must not reach: this machine, private networks, link-local
@@ -38,6 +40,54 @@ for (const [network, prefix] of [
   ['ff00::', 8],
 ] as const) {
   NOT_PUBLIC.addSubnet(network, prefix, 'ipv6');
+}
+
+/**
+ * `fetch` for a URL a user gave: the connection goes only to a public address, because the addresses are
+ * checked in the lookup the connection itself uses, and a redirect is returned, not followed. The response
+ * carries the status only.
+ */
+export function fetchPublic(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      input instanceof Request ? input.url : input,
+      {
+        method: init.method ?? 'GET',
+        headers: init.headers as Record<string, string> | undefined,
+        signal: init.signal ?? undefined,
+        lookup: publicLookup(),
+      },
+      res => {
+        res.resume();
+        res.on('error', reject);
+        res.on('end', () => {
+          const status = res.statusCode ?? 502;
+          resolve(new Response(null, { status: status >= 200 && status <= 599 ? status : 502 }));
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end(typeof init.body === 'string' ? init.body : undefined);
+  });
+}
+
+/** A DNS lookup for a connection that fails when any address the host resolves to is not public. */
+export function publicLookup(resolve: LookupFunction = lookupCallback): LookupFunction {
+  return (hostname, options, callback) => {
+    resolve(hostname, options, (err, address, family) => {
+      if (err) {
+        callback(err, address, family);
+        return;
+      }
+      const addresses = typeof address === 'string' ? [address] : address.map(entry => entry.address);
+      const blocked = addresses.find(found => !isPublicAddress(found));
+      if (blocked !== undefined) {
+        callback(new Error(`${hostname} resolves to ${blocked}, which is not a public address`), address, family);
+        return;
+      }
+      callback(null, address, family);
+    });
+  };
 }
 
 /** As `outboundUrlProblem`, and every address the host resolves to must be public. */

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Db } from './db.js';
-import { resolvedUrlProblem } from './outbound.js';
+import { fetchPublic, resolvedUrlProblem } from './outbound.js';
 import type { Live } from './live.js';
 import type { ReviewSessionRecord } from './reviews.js';
 import type { Users } from './users.js';
@@ -36,7 +36,8 @@ export class Routine {
     private readonly publicUrl: URL,
     private readonly opt: RoutineOptions = {},
   ) {
-    this.fetchImpl = opt.fetch ?? fetch;
+    // Without a test's fetch, the connection itself refuses a host that resolves to a non-public address.
+    this.fetchImpl = opt.fetch ?? fetchPublic;
   }
 
   async configured(userId: string): Promise<boolean> {

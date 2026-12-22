@@ -19,10 +19,14 @@ export class RepoPolicy implements MirrorGate {
   async beforeClone(owner: string, repo: string, token: string | null): Promise<void> {
     this.assertOwner(owner, repo);
     const info = await this.github.getRepo(token, owner, repo);
-    // A repository the token cannot read fails in the clone itself, as it did before this check.
-    if (info) {
-      this.assertRepo(info);
+    // Without GitHub's description the size and the canonical owner are unknown, and the clone could still work.
+    if (!info) {
+      throw new ServiceError(
+        `GitHub did not describe ${owner}/${repo} to your token, so its size cannot be checked and it is not copied here`,
+        403,
+      );
     }
+    this.assertRepo(info);
   }
 
   /** The repository as GitHub described it: its canonical owner, which differs from the asked one after a transfer, and its size. */
