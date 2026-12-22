@@ -6,6 +6,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { GitHubDialog } from '../components/layout/github-dialog.js'
 import { MovedOnBanner } from '../components/layout/moved-on-banner.js'
 import type { GitHubDetails, MovedOn } from '../lib/api.js'
+import { saveDecided } from '../lib/flow-progress.js'
 import type { ReviewMode } from '../lib/review-mode.js'
 import {
   hasReviewDraft,
@@ -322,6 +323,8 @@ const threads = [
 ]
 
 function renderDialog(sessionId: string) {
+  // The reader kept both findings in the flow, so both are checked.
+  saveDecided(sessionId, ['finding:t1', 'finding:t2'])
   return render(
     <GitHubDialog
       details={details}
@@ -398,7 +401,9 @@ describe('posting after the pull request moved on', () => {
     await user.click(screen.getByRole('button', { name: 'Write a summary' }))
     await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Looks right')
     await user.click(screen.getByRole('button', { name: /^request changes$/i }))
-    await user.click(screen.getByRole('button', { name: 'Request changes with 1 comment' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Request changes with 1 comment and summary' }),
+    )
     await user.click(await screen.findByRole('button', { name: `Update to ${NEW.slice(0, 7)}` }))
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/new/'))
     expect(calls.map(call => call.url)).toEqual(['/api/github/create-review', '/api/advance'])
@@ -411,7 +416,9 @@ describe('posting after the pull request moved on', () => {
     expect(
       screen.getByRole('button', { name: /^request changes$/i }).getAttribute('aria-pressed'),
     ).toBe('true')
-    expect(screen.getByRole('button', { name: 'Request changes with 1 comment' })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Request changes with 1 comment and summary' }),
+    ).toBeTruthy()
 
     cleanup()
     renderDialog('new')

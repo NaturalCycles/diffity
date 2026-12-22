@@ -137,18 +137,20 @@ export function FindingCard(props: FindingCardProps) {
           <CommentForm
             lineLabel="Ask the agent about this finding; it answers in the thread"
             placeholder="What do you want to know?"
-            submitLabel="Reply"
-            onSubmit={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR))}
             onAsk={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true))}
             onCancel={() => onAskingChange(false)}
           />
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
+      {/* Sticks to the bottom of the view, so a long finding does not hide what to do with it. */}
+      <div
+        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2.5 max-w-4xl py-3 bg-bg"
+        data-testid="finding-actions"
+      >
         <FlowButton
           variant="primary"
-          shortcut="K"
+          shortcut="k"
           onClick={onKeep}
           disabled={readOnly}
           title={readOnly ? READ_ONLY_TITLE : undefined}
@@ -156,7 +158,7 @@ export function FindingCard(props: FindingCardProps) {
           Keep for the PR
         </FlowButton>
         <FlowButton
-          shortcut="X"
+          shortcut="x"
           onClick={onNotAProblem}
           disabled={readOnly}
           title={readOnly ? READ_ONLY_TITLE : undefined}
@@ -164,7 +166,7 @@ export function FindingCard(props: FindingCardProps) {
           Not a problem
         </FlowButton>
         <FlowButton
-          shortcut="Q"
+          shortcut="q"
           onClick={() => onAskingChange(true)}
           disabled={asking || readOnly}
           title={readOnly ? READ_ONLY_TITLE : undefined}
@@ -172,7 +174,7 @@ export function FindingCard(props: FindingCardProps) {
           Ask the agent
         </FlowButton>
         <span className="grow" />
-        <FlowButton variant="quiet" shortcut="J" onClick={onLater}>
+        <FlowButton variant="quiet" shortcut="j" onClick={onLater}>
           Decide later
         </FlowButton>
       </div>

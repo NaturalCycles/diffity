@@ -13,7 +13,9 @@ import { CommentToolbarActions } from '../comments/comment-toolbar-actions.js'
 import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../comments/types.js'
 import type { CommentThread } from '../comments/types.js'
 import { DiffStats } from '../diff/diff-stats.js'
+import { CollapseAllIcon } from '../icons/collapse-all-icon.js'
 import { CopyIcon } from '../icons/copy-icon.js'
+import { ExpandAllIcon } from '../icons/expand-all-icon.js'
 import { EyeIcon } from '../icons/eye-icon.js'
 import { EyeOffIcon } from '../icons/eye-off-icon.js'
 import { GitBranchIcon } from '../icons/git-branch-icon.js'
@@ -23,6 +25,7 @@ import { RefreshIcon } from '../icons/refresh-icon.js'
 import { SplitViewIcon } from '../icons/split-view-icon.js'
 import { TrashIcon } from '../icons/trash-icon.js'
 import { UnifiedViewIcon } from '../icons/unified-view-icon.js'
+import { UploadIcon } from '../icons/upload-icon.js'
 import { ConfirmDialog } from '../ui/confirm-dialog.js'
 import { SegmentedToggle } from '../ui/segmented-toggle.js'
 import type { SegmentedToggleOption } from '../ui/segmented-toggle.js'
@@ -52,8 +55,16 @@ interface ToolbarProps {
   repoName: string | null
   branch: string | null
   description: string | null
+  /** Says that whitespace changes are hidden, and what that leaves out; null while they are shown. */
+  whitespaceNote?: string | null
+  /** Every file of the diff is folded. */
+  allFilesFolded?: boolean
+  /** Folds every file, or opens them all; absent where the page shows no diff. */
+  onToggleAllFiles?: () => void
   githubDetails?: GitHubDetails | null
   sessionId?: string | null
+  /** The reader's older sessions of the same pull request, for the decisions kept there. */
+  earlierSessions?: readonly string[]
   onGitHubPulled?: () => void
   /** The review flow or the full diff; without `onModeChange` there is no switch between them. */
   mode?: ReviewMode
@@ -160,11 +171,15 @@ export function Toolbar(props: ToolbarProps) {
     repoName,
     branch,
     description,
+    whitespaceNote = null,
+    allFilesFolded = false,
+    onToggleAllFiles,
     githubDetails,
     reviewInProgress,
     agentListening,
     agentWorking = 0,
     sessionId,
+    earlierSessions,
     onGitHubPulled,
     mode,
     onModeChange,
@@ -204,7 +219,7 @@ export function Toolbar(props: ToolbarProps) {
       <div className="flex items-center gap-2.5 min-w-0 shrink">
         {repoName && <span className="font-semibold text-text text-sm truncate">{repoName}</span>}
         {branch && (
-          <span className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 bg-diff-hunk-bg text-diff-hunk-text rounded font-mono text-[11px] shrink-0">
+          <span className="hidden min-[90rem]:inline-flex items-center gap-1 px-1.5 py-0.5 bg-diff-hunk-bg text-diff-hunk-text rounded font-mono text-[11px] shrink-0">
             <GitBranchIcon className="w-3 h-3" />
             {branch}
           </span>
@@ -216,6 +231,14 @@ export function Toolbar(props: ToolbarProps) {
           ) : (
             <h1 className="text-text-muted truncate max-lg:sr-only">{description}</h1>
           ))}
+        {whitespaceNote && mode !== 'flow' && (
+          <span
+            className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-bg-tertiary text-text-secondary text-[11px] shrink-0"
+            data-testid="whitespace-note"
+          >
+            {whitespaceNote}
+          </span>
+        )}
         {diff && (
           <span className="hidden md:inline-flex items-center bg-bg-tertiary rounded-md overflow-hidden text-text-muted shrink-0">
             <span className="px-2 py-0.5">
@@ -230,21 +253,25 @@ export function Toolbar(props: ToolbarProps) {
           </span>
         )}
         {githubDetails && (
-          <button
-            onClick={() => setShowGitHub(true)}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-bg-tertiary rounded-md font-mono text-[11px] text-text-muted hover:text-text transition-colors cursor-pointer shrink-0"
+          <a
+            href={githubDetails.prUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Open pull request #${githubDetails.prNumber} on GitHub`}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-bg-tertiary rounded-md font-mono text-[11px] text-text-secondary hover:text-text transition-colors shrink-0"
           >
             <GitHubIcon className="w-3 h-3" />#{githubDetails.prNumber}
             {githubDetails.prAuthor && (
-              <span className="hidden md:inline text-text-muted">by {githubDetails.prAuthor}</span>
+              <span className="hidden md:inline">by {githubDetails.prAuthor}</span>
             )}
-          </button>
+          </a>
         )}
       </div>
       <div className="flex items-center gap-2 ml-auto shrink-0">
         {agentWorking > 0 ? (
           <span
             className="flex items-center gap-1.5 px-2 py-1 text-xs text-accent"
+            role="status"
             title={`The agent is working on ${agentWorking} request${agentWorking === 1 ? '' : 's'}.`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-added animate-pulse" />
@@ -254,6 +281,7 @@ export function Toolbar(props: ToolbarProps) {
           agentListening && (
             <span
               className="flex items-center gap-1.5 px-2 py-1 text-xs text-accent"
+              role="status"
               title="An agent is waiting: Ask the agent on a comment reaches it."
             >
               <span className="w-1.5 h-1.5 rounded-full bg-added" />
@@ -263,6 +291,17 @@ export function Toolbar(props: ToolbarProps) {
         )}
         {mode && onModeChange && (
           <SegmentedToggle options={reviewModeOptions} value={mode} onChange={onModeChange} />
+        )}
+        {/* The flow posts from its last screen; the diff posts from here. */}
+        {githubDetails && mode !== 'flow' && !readOnly && (
+          <button
+            type="button"
+            onClick={() => setShowGitHub(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-button text-white text-xs font-medium hover:bg-button-hover cursor-pointer shrink-0"
+          >
+            <UploadIcon className="w-3.5 h-3.5" />
+            <span className="max-sm:sr-only">Post review…</span>
+          </button>
         )}
         {/* Below md the diff is always unified, so there is no choice to offer. */}
         {mode !== 'flow' && hasFiles && (
@@ -308,6 +347,23 @@ export function Toolbar(props: ToolbarProps) {
                 >
                   <RefreshIcon className="w-3.5 h-3.5" />
                   Review again
+                </button>
+              )}
+              {mode !== 'flow' && onToggleAllFiles && hasFiles && (
+                <button
+                  className={menuItemClass}
+                  onClick={() => {
+                    onToggleAllFiles()
+                    close()
+                  }}
+                >
+                  {allFilesFolded ? (
+                    <ExpandAllIcon className="w-3.5 h-3.5" />
+                  ) : (
+                    <CollapseAllIcon className="w-3.5 h-3.5" />
+                  )}
+                  {allFilesFolded ? 'Open all files' : 'Fold all files'}
+                  <span className="ml-auto text-text-muted">Shift+x</span>
                 </button>
               )}
               <button
@@ -376,6 +432,7 @@ export function Toolbar(props: ToolbarProps) {
           reviewInProgress={reviewInProgress}
           threads={threads}
           sessionId={sessionId ?? null}
+          earlierSessions={earlierSessions}
           onPulled={() => onGitHubPulled?.()}
           onClose={() => setShowGitHub(false)}
         />

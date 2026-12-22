@@ -176,7 +176,7 @@ export function useHighlighter() {
         return result.tokens.map(line => ({
           tokens: line.map(token => ({
             text: token.content,
-            color: token.color,
+            color: readableColor(token.color, theme),
           })),
         }))
       } catch {
@@ -187,4 +187,20 @@ export function useHighlighter() {
   )
 
   return { highlight, ready: highlighter !== null }
+}
+
+/**
+ * Colours of the GitHub themes that measure under 4.5:1 on the diff's backgrounds, each with a darker or lighter
+ * one of the same hue that passes: the light theme's orange and red, and the dark theme's grey for comments.
+ */
+const READABLE_COLORS: Record<'light' | 'dark', Record<string, string>> = {
+  light: { '#E36209': '#B04A00', '#D73A49': '#B31D28' },
+  dark: { '#6A737D': '#8B949E' },
+}
+
+export function readableColor(
+  color: string | undefined,
+  theme: 'light' | 'dark',
+): string | undefined {
+  return color ? (READABLE_COLORS[theme][color.toUpperCase()] ?? color) : color
 }

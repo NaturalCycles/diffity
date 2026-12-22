@@ -127,11 +127,11 @@ export function StepCard(props: StepCardProps) {
       )}
 
       <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
-        <FlowButton variant="primary" shortcut="K" onClick={onAgree}>
+        <FlowButton variant="primary" shortcut="k" onClick={onAgree}>
           Agree
         </FlowButton>
         <FlowButton
-          shortcut="Q"
+          shortcut="q"
           onClick={() => onQuestioningChange(true)}
           disabled={questioning || readOnly}
           title={readOnly ? READ_ONLY_TITLE : undefined}
@@ -146,7 +146,7 @@ export function StepCard(props: StepCardProps) {
           Ask the agent
         </FlowButton>
         <span className="grow" />
-        <FlowButton variant="quiet" shortcut="J" onClick={onLater}>
+        <FlowButton variant="quiet" shortcut="j" onClick={onLater}>
           Decide later
         </FlowButton>
       </div>

@@ -3,7 +3,7 @@ import { isReviewOutstanding } from './review-status.js'
 
 export const PLAIN_TITLE = 'diffity'
 
-/** An agent's review is queued or running, or the agent is answering a request. */
+/** An agent's review is queued or running. A question the agent is answering shows in the toolbar only. */
 export const WORKING_SYMBOL = '◌'
 /** The review is done and no review was posted to the pull request from this session since. */
 export const NOT_POSTED_SYMBOL = '●'
@@ -12,8 +12,6 @@ export const POSTED_SYMBOL = '✓'
 
 export interface PageTitleInput {
   reviewState: ReviewState | undefined
-  /** The agent has taken a request on this session and not answered it yet. */
-  agentWorking: boolean
   /** When the agent's last review run started, or null when none did. */
   reviewStartedAt: string | null
   /** When a review was last posted from this session to its pull request, or null when none was. */
@@ -46,9 +44,9 @@ export function pageTitle(input: PageTitleInput | null): string {
 
 /** The review's state as a tab symbol; null when no review was ever asked for. */
 export function reviewSymbol(
-  input: Pick<PageTitleInput, 'reviewState' | 'agentWorking' | 'reviewStartedAt' | 'postedAt'>,
+  input: Pick<PageTitleInput, 'reviewState' | 'reviewStartedAt' | 'postedAt'>,
 ): string | null {
-  if (input.agentWorking || isReviewOutstanding(input.reviewState)) {
+  if (isReviewOutstanding(input.reviewState)) {
     return WORKING_SYMBOL
   }
   if (input.reviewState === 'done') {

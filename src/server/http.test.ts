@@ -186,6 +186,44 @@ describe('web pages', () => {
     expect(page.body).not.toContain(bobSession.id)
   })
 
+  it('should list each review session with the state of its review and an Open button', async () => {
+    const cookie = await login(server.base, 'olga@example.com')
+    const olga = (await server.users.findOrCreate('olga@example.com')).id
+    const { session: own } = await server.service.createSession(olga, {
+      repo: 'acme/widgets',
+      base: fixture.base,
+      head: fixture.head1,
+    })
+    await server.db.query(
+      'UPDATE sessions SET review_started_at = $1, review_finished_at = $2 WHERE id = $3',
+      ['2026-10-03T10:00:00Z', '2026-10-03T10:05:00Z', own.id],
+    )
+    const page = (await api('/', { cookie })).body as string
+    expect(page).toContain(
+      `<div class="actions"><span class="badge badge-done">Reviewed</span><a class="btn btn-primary" href="/s/${own.id}/" target="_blank" rel="noopener">Open</a>`,
+    )
+  })
+
+  it('should name and link the sessions an agent is working on', async () => {
+    const cookie = await login(server.base, 'otto@example.com')
+    const otto = (await server.users.findOrCreate('otto@example.com')).id
+    const { session: busy } = await server.service.createSession(otto, {
+      repo: 'acme/widgets',
+      base: fixture.base,
+      head: fixture.head1,
+    })
+    await server.db.query('UPDATE sessions SET review_started_at = $1 WHERE id = $2', [
+      new Date().toISOString(),
+      busy.id,
+    ])
+    const page = (await api('/', { cookie })).body as string
+    expect(page).toMatch(
+      new RegExp(
+        `<p class="working"><strong>Agent working on 1 request</strong>: <a href="/s/${busy.id}/" target="_blank" rel="noopener">[^<]+</a></p>`,
+      ),
+    )
+  })
+
   it('keeps a pasted GitHub token encrypted, and removes it on request', async () => {
     expect((await api('/settings', { cookie: aliceCookie })).body).toContain('No token set')
     github.logins['ghp_pasted'] = 'alice'
@@ -203,7 +241,11 @@ describe('web pages', () => {
     )
     const routineSaved = (await api('/settings?saved=call-agent', { cookie: aliceCookie }))
       .body as string
-    expect(routineSaved).toMatch(new RegExp(`<h2 id="call-agent">Call an agent</h2>\\s*${notice}`))
+    expect(routineSaved).toMatch(
+      new RegExp(
+        `<h2 id="call-agent">Call an agent <span class="badge">Optional</span></h2>\\s*${notice}`,
+      ),
+    )
     expect(routineSaved.match(/id="settings-notice"/g)).toHaveLength(1)
     expect((await api('/settings?saved=elsewhere', { cookie: aliceCookie })).body).toMatch(
       new RegExp(`<h1>Settings</h1>\\s*${notice}`),
@@ -216,13 +258,16 @@ describe('web pages', () => {
     expect((await api('/settings', { cookie: aliceCookie })).body).toContain(
       'Your own token is set',
     )
-    await api('/settings/github-token', {
+    const removed = await api('/settings/github-token', {
       method: 'POST',
       cookie: aliceCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'clear=1',
     })
     expect(await server.users.gitHubToken(aliceId)).toBeNull()
+    expect(removed.headers.get('location')).toBe(
+      '/settings?saved=github-access&notice=token-removed#github-access',
+    )
   })
 
   it('does not name the previous account for a token saved while GitHub could not be reached', async () => {
@@ -254,9 +299,10 @@ describe('web pages', () => {
       body: new URLSearchParams({ token: 'ghp_wrong', next: '/s/abc/' }).toString(),
     })
     expect(refused.status).toBe(400)
-    expect(refused.body).toContain(
-      '<p class="error" role="status" id="settings-notice">GitHub refused this token, so it was not saved.',
+    expect(refused.body).toMatch(
+      /<h2 id="github-access">GitHub access<\/h2>\s*<p class="error" role="status" id="settings-notice">GitHub refused this token, so it was not saved\./,
     )
+    expect(refused.body).toContain('missing access to that repository or one of the permissions')
     expect(refused.body).toContain('<input type="hidden" name="next" value="/s/abc/">')
     expect(await server.users.gitHubToken(aliceId)).toBeNull()
   })
@@ -324,13 +370,17 @@ describe('web pages', () => {
       })
     }
 
-    expect((await api('/settings', { cookie: aliceCookie })).body).toContain('No key yet')
+    expect((await api('/settings', { cookie: aliceCookie })).body).toContain(
+      '<span class="muted field-note">Not set</span>',
+    )
     const insecure = await save('url=http%3A%2F%2Finsecure.example%2Ffire&key=sk-routine')
     expect(insecure.status).toBe(400)
     expect(insecure.body).toContain('<h1>Settings</h1>')
-    expect(insecure.body).toContain(
-      '<p class="error" role="status" id="settings-notice">The fire URL must start with https://, so it was not saved.</p>',
+    expect(insecure.body).toMatch(
+      /<h2 id="call-agent">Call an agent <span class="badge">Optional<\/span><\/h2>\s*<p class="error" role="status" id="settings-notice">The routine URL must start with https:\/\/, so it was not saved\.<\/p>/,
     )
+    expect(insecure.body).toContain('value="http://insecure.example/fire"')
+    expect(insecure.body).not.toContain('sk-routine')
     expect(await server.users.routine(aliceId)).toBeNull()
 
     const saved = await save('url=+https%3A%2F%2Fapi.example%2Ffire+&key=sk-routine')
@@ -344,7 +394,7 @@ describe('web pages', () => {
       'sk-routine',
     )
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string
-    expect(settings).toContain('Key is set')
+    expect(settings).toContain('API key is set')
     expect(settings).toContain('value="https://api.example/fire"')
     expect(settings).not.toContain('sk-routine')
     expect(await server.users.routine(bobId)).toBeNull()
@@ -355,7 +405,9 @@ describe('web pages', () => {
       key: 'sk-routine',
     })
 
-    await save('clear=1')
+    expect((await save('clear=1')).headers.get('location')).toBe(
+      '/settings?saved=call-agent&notice=removed#call-agent',
+    )
     expect(await server.users.routine(aliceId)).toBeNull()
     expect(await server.users.routineSettings(aliceId)).toEqual({ url: null, keySet: false })
   })
@@ -371,7 +423,9 @@ describe('web pages', () => {
       `<pre class="wrap" id="routine-prompt">${escapeHtml(routinePrompt(server.config.publicUrl))}</pre>`,
     )
     expect(settings).toContain('&lt;token&gt;')
-    expect(settings).toContain('<script src="/settings.js"></script>')
+    expect(settings).toContain(
+      '<script src="/settings.js"></script><script src="/copy.js"></script>',
+    )
     // A fixed size would overflow a phone's width; the page's style caps every text field at its container.
     expect(settings).toContain('<input type="text" name="url" class="wide" value="">')
     expect(settings).not.toMatch(/<input[^>]* size=/)
@@ -384,17 +438,54 @@ describe('web pages', () => {
 
     const script = await api('/settings.js')
     expect(script.headers.get('content-type')).toContain('javascript')
-    expect(script.body).toContain('navigator.clipboard.writeText')
-    expect(script.body).toContain("closest('button[data-copy]')")
     expect(script.body).toContain("url.searchParams.delete('saved')")
+    expect(script.body).toContain("document.querySelector('#settings-notice.error')")
+    expect(script.body).toContain("scrollIntoView({ block: 'center' })")
+    const copy = await api('/copy.js')
+    expect(copy.headers.get('content-type')).toContain('javascript')
+    expect(copy.body).toContain('navigator.clipboard.writeText')
+    expect(copy.body).toContain("closest('button[data-copy]')")
   })
 
   it('should show on Settings the command that connects Claude Code to this server', async () => {
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string
     expect(settings).toContain('<h2 id="connect-agent">Connect an agent</h2>')
     expect(settings).toContain(
-      `<pre>claude mcp add --transport http diffity ${server.base}/mcp</pre>`,
+      `<pre class="wrap" id="connect-command">claude mcp add --transport http diffity ${server.base}/mcp</pre><button type="button" data-copy="connect-command">Copy</button>`,
     )
+    expect(settings).toContain('<li>In a terminal, run this command.')
+    expect(settings).toContain('your browser opens the page “Connect an agent?” on this site')
+    expect(settings).toContain('posts the link to the review in the chat')
+  })
+
+  it('should list the Settings sections in setup order, with the preferences last', async () => {
+    const settings = (await api('/settings', { cookie: aliceCookie })).body as string
+    const order = [
+      '<h2 id="github-access">',
+      '<h2 id="connect-agent">',
+      '<h2 id="connected-agents">',
+      '<h2 id="call-agent">',
+      '<h2 id="preferences">Preferences</h2>',
+      '<h3 id="review-requests">Pull request lists</h3>',
+      '<h3 id="cleanup">Old sessions</h3>',
+    ].map(heading => settings.indexOf(heading))
+    expect(order.every(at => at >= 0)).toBe(true)
+    expect(order.toSorted((a, b) => a - b)).toEqual(order)
+  })
+
+  it('should say which GitHub token to create, with its permissions and a link to GitHub', async () => {
+    const settings = (await api('/settings', { cookie: aliceCookie })).body as string
+    expect(settings).toContain(
+      '<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">',
+    )
+    expect(settings).toContain('<strong>Contents: Read-only</strong>')
+    expect(settings).toContain('<strong>Pull requests: Read and write</strong>')
+  })
+
+  it('should say that the routine cannot reach a server on localhost', async () => {
+    const settings = (await api('/settings', { cookie: aliceCookie })).body as string
+    expect(new URL(server.base).hostname).toBe('127.0.0.1')
+    expect(settings).toContain('The routine needs a public https address for this server.')
   })
 
   it('signs out', async () => {
@@ -425,7 +516,7 @@ describe('pull requests awaiting review', () => {
     const page = await api('/', { cookie: aliceCookie })
     expect(page.body).toContain('<h2>Awaiting your review</h2>')
     expect(page.body).toContain(
-      'Connect GitHub on Settings</a> to see pull requests waiting for your review',
+      'Set up GitHub access on Settings</a> to see pull requests waiting for your review',
     )
     expect(page.body).toContain('<h2>Your review sessions (2)</h2>')
   })
@@ -697,7 +788,7 @@ describe('pull requests awaiting review', () => {
       await server.users.setGitHubToken(aliceId, null)
     }
     expect((await api('/', { cookie: aliceCookie })).body).toContain(
-      'Connect GitHub on Settings</a> to see your open pull requests.',
+      'Set up GitHub access on Settings</a> to see your open pull requests.',
     )
   })
 
@@ -988,7 +1079,8 @@ describe('pull requests awaiting review', () => {
       skipRepos: [],
       hiddenPulls: [],
       gettingStartedDismissed: false,
-      changelogSeenId: 2,
+      reviewPageOpened: false,
+      changelogSeenId: 4,
       cleanupDays: 14,
     })
 
@@ -1005,7 +1097,8 @@ describe('pull requests awaiting review', () => {
       skipRepos: [],
       hiddenPulls: [],
       gettingStartedDismissed: false,
-      changelogSeenId: 2,
+      reviewPageOpened: false,
+      changelogSeenId: 4,
       cleanupDays: 14,
     })
     const settings = (await api('/settings', { cookie: aliceCookie })).body as string
@@ -1019,7 +1112,8 @@ describe('pull requests awaiting review', () => {
       skipRepos: [],
       hiddenPulls: [],
       gettingStartedDismissed: false,
-      changelogSeenId: 2,
+      reviewPageOpened: false,
+      changelogSeenId: 4,
       cleanupDays: 14,
     })
     expect(await server.users.settings(bobId)).toEqual({
@@ -1028,6 +1122,7 @@ describe('pull requests awaiting review', () => {
       skipRepos: [],
       hiddenPulls: [],
       gettingStartedDismissed: false,
+      reviewPageOpened: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -1152,6 +1247,7 @@ describe('pull requests awaiting review', () => {
         skipRepos: [],
         hiddenPulls: [],
         gettingStartedDismissed: false,
+        reviewPageOpened: false,
       })
 
       for (const [path, body] of [
@@ -1177,6 +1273,7 @@ describe('pull requests awaiting review', () => {
         skipRepos: [],
         hiddenPulls: [],
         gettingStartedDismissed: false,
+        reviewPageOpened: false,
       })
     }
   })
@@ -1221,7 +1318,7 @@ describe('pull requests awaiting review', () => {
 
     try {
       const page = (await api('/settings', { cookie: aliceCookie })).body as string
-      expect(page).toContain('<h2 id="review-requests">Pull request lists</h2>')
+      expect(page).toContain('<h3 id="review-requests">Pull request lists</h3>')
       const settingsForm = page.slice(
         page.indexOf('action="/settings/review-requests"'),
         page.indexOf('</form>', page.indexOf('action="/settings/review-requests"')),
@@ -1313,6 +1410,7 @@ describe('pull requests awaiting review', () => {
         skipRepos: [],
         hiddenPulls: [],
         gettingStartedDismissed: false,
+        reviewPageOpened: false,
       })
     }
   })
@@ -1443,7 +1541,7 @@ describe('old sessions', () => {
     const cookie = await login(server.base, 'wendy@example.com')
     const wendy = (await server.users.findOrCreate('wendy@example.com')).id
     const page = (await api('/settings', { cookie })).body as string
-    expect(page).toContain('<h2 id="cleanup">Old sessions</h2>')
+    expect(page).toContain('<h3 id="cleanup">Old sessions</h3>')
     expect(page).toContain(
       'name="cleanupDays" class="days" min="0" max="3650" step="1" inputmode="numeric" value="14"',
     )
@@ -1464,7 +1562,7 @@ describe('old sessions', () => {
     expect((await server.users.settings(wendy)).cleanupDays).toBe(30)
     const notice = '<p class="notice" role="status" id="settings-notice">Saved.</p>'
     expect((await api('/settings?saved=cleanup', { cookie })).body).toMatch(
-      new RegExp(`<h2 id="cleanup">Old sessions</h2>\\s*${notice}`),
+      new RegExp(`<h3 id="cleanup">Old sessions</h3>\\s*${notice}`),
     )
 
     for (const off of ['', '0']) {
@@ -1480,8 +1578,9 @@ describe('old sessions', () => {
     const refused = await form('/settings/cleanup', { cleanupDays: '1.5' }, cookie)
     expect(refused.status).toBe(400)
     expect(refused.body).toMatch(
-      /<h2 id="cleanup">Old sessions<\/h2>\s*<p class="error" role="status" id="settings-notice">The number of days must be a whole number from 1 to 3650/,
+      /<h3 id="cleanup">Old sessions<\/h3>\s*<p class="error" role="status" id="settings-notice">The number of days must be a whole number from 1 to 3650/,
     )
+    expect(refused.body).toContain('inputmode="numeric" value="1.5"')
     expect((await server.users.settings(wendy)).cleanupDays).toBeNull()
   })
 
@@ -1570,9 +1669,15 @@ describe('the getting-started guide', () => {
     expect(page).toContain('<button type="submit" class="dismiss" aria-label="Dismiss"')
     expect(page).toContain('<a href="/settings#connect-agent">Connect an agent</a>')
     expect(page).toContain('<a href="/settings#call-agent">Call an agent</a>')
-    expect(page).toContain('Set up the attendant routine<span class="badge">Optional</span>')
+    expect(page).toContain('Let diffity start Claude for you<span class="badge">Optional</span>')
     expect(page).toContain('<q>Review &lt;pull request URL&gt; with diffity</q>')
     expect(page).toContain('<strong>That is all you need to use diffity.</strong>')
+    expect(page).toContain('<div class="step-title">Add a GitHub token</div>')
+    expect(page).toContain(
+      `<pre class="wrap" id="guide-command">claude mcp add --transport http diffity ${server.base}/mcp</pre><button type="button" data-copy="guide-command">Copy</button>`,
+    )
+    expect(page).toContain('<script src="/copy.js"></script>')
+    expect(page).toContain('<kbd>k</kbd> keeps a finding')
     expect(page).toContain(
       'Your sessions show here once you follow the getting-started steps above.',
     )
@@ -1580,7 +1685,9 @@ describe('the getting-started guide', () => {
     expect(page).not.toContain('(done)')
     const settings = (await api('/settings', { cookie })).body as string
     expect(settings).toContain('<h2 id="connect-agent">Connect an agent</h2>')
-    expect(settings).toContain('<h2 id="call-agent">Call an agent</h2>')
+    expect(settings).toContain(
+      '<h2 id="call-agent">Call an agent <span class="badge">Optional</span></h2>',
+    )
     expect(settings).not.toContain('/getting-started/show')
   })
 
@@ -1605,43 +1712,74 @@ describe('the getting-started guide', () => {
     try {
       await server.users.setGitHubToken(kate, 'kate-token')
       const connected = await page()
-      expect(doneSteps(connected)).toEqual(['Connect GitHub'])
-      expect(connected).toContain('Connect GitHub<span class="sr-only"> (done)</span>')
+      expect(doneSteps(connected)).toEqual(['Add a GitHub token'])
+      expect(connected).toContain('Add a GitHub token<span class="sr-only"> (done)</span>')
       expect(connected).toContain(
         '<q>Review https://github.com/acme/widgets/pull/2 with diffity</q>',
       )
 
       await server.users.setRoutine(kate, 'https://api.example/fire', 'sk-routine')
-      expect(doneSteps(await page())).toEqual(['Connect GitHub', 'Set up the attendant routine'])
+      expect(doneSteps(await page())).toEqual([
+        'Add a GitHub token',
+        'Let diffity start Claude for you',
+      ])
 
       const created = (await server.service.createSession(kate, { repo: 'acme/widgets', pr: 2 }))
         .session
-      expect(doneSteps(await page())).toEqual(['Connect GitHub', 'Set up the attendant routine'])
-
-      await server.db.query('UPDATE sessions SET review_started_at = $1 WHERE id = $2', [
-        '2026-10-03T10:00:00Z',
-        created.id,
-      ])
       expect(doneSteps(await page())).toEqual([
-        'Connect GitHub',
-        'Connect your agent',
-        'Set up the attendant routine',
+        'Add a GitHub token',
+        'Let diffity start Claude for you',
       ])
 
-      await server.db.query('UPDATE sessions SET review_finished_at = $1 WHERE id = $2', [
-        '2026-10-03T10:05:00Z',
-        created.id,
-      ])
+      await server.db.query(
+        'UPDATE sessions SET review_started_at = $1, review_finished_at = $2 WHERE id = $3',
+        ['2026-10-03T10:00:00Z', '2026-10-03T10:05:00Z', created.id],
+      )
       expect(doneSteps(await page())).toEqual([
-        'Connect GitHub',
+        'Add a GitHub token',
         'Connect your agent',
-        'Set up the attendant routine',
+        'Let diffity start Claude for you',
+      ])
+
+      expect((await api(`/s/${created.id}/`, { cookie })).status).toBe(200)
+      expect(doneSteps(await page())).toEqual([
+        'Add a GitHub token',
+        'Connect your agent',
+        'Let diffity start Claude for you',
         'Read a review',
       ])
     } finally {
       await server.users.setRoutine(kate, null, null)
       await server.users.setGitHubToken(kate, null)
     }
+  })
+
+  it('should fold the guide into one line once every required step is done, with a way to show it again', async () => {
+    const lara = (await server.users.findOrCreate('lara@example.com')).id
+    const cookie = await login(server.base, 'lara@example.com')
+    await server.db.query('UPDATE users SET live_polled_at = $1 WHERE id = $2', [Date.now(), lara])
+    await server.users.setSettings(lara, { reviewPageOpened: true })
+    expect((await api('/', { cookie })).body).not.toContain('<details class="set-up"')
+
+    github.reviewRequests['lara-token'] = []
+    await server.users.setGitHubToken(lara, 'lara-token')
+    try {
+      const page = (await api('/', { cookie })).body as string
+      expect(page).toContain(
+        '<details class="set-up" data-section="getting-started"><summary>You are set up. Show the guide</summary><section class="getting-started"',
+      )
+    } finally {
+      await server.users.setGitHubToken(lara, null)
+    }
+  })
+
+  it('should not tick Read a review when another user opens a shared session', async () => {
+    const cookie = await login(server.base, 'nora@example.com')
+    const nora = (await server.users.findOrCreate('nora@example.com')).id
+    await api(`/s/${session.id}/`, { cookie })
+    expect((await server.users.settings(nora)).reviewPageOpened).toBe(false)
+    await api(`/s/${session.id}/`, { cookie: aliceCookie })
+    expect((await server.users.settings(aliceId)).reviewPageOpened).toBe(true)
   })
 
   it('counts an agent that polled the queue as connected', async () => {
@@ -1708,9 +1846,18 @@ describe('the changelog', () => {
     ].map(match => match[1])
   }
 
-  it('has a tab after Settings on every page, counting a new user’s entries of the last two weeks only', async () => {
-    const cookie = await login(server.base, 'nina@example.com')
+  /** Makes the user's first sign-in older than every entry of the fixture. */
+  async function joinedLongAgo(userId: string): Promise<void> {
+    await server.db.query('UPDATE users SET created_at = $1 WHERE id = $2', [
+      '2020-01-01T00:00:00.000Z',
+      userId,
+    ])
+  }
+
+  it('has a tab after Settings on every page, counting an earlier user’s entries of the last two weeks only', async () => {
     const nina = (await server.users.findOrCreate('nina@example.com')).id
+    await joinedLongAgo(nina)
+    const cookie = await login(server.base, 'nina@example.com')
     expect((await server.users.settings(nina)).changelogSeenId).toBeNull()
 
     const sessions = await api('/', { cookie })
@@ -1727,9 +1874,16 @@ describe('the changelog', () => {
     expect(body.body).not.toContain('changelog-link')
   })
 
+  it('should count no entry as new for a user who joined after the newest one', async () => {
+    const cookie = await login(server.base, 'nils@example.com')
+    expect((await api('/', { cookie })).body).toContain(noPill)
+    expect(newEntries((await api('/changelog', { cookie })).body)).toEqual([])
+  })
+
   it('highlights what is new, then counts it as seen, and never lowers what is stored', async () => {
-    const cookie = await login(server.base, 'omar@example.com')
     const omar = (await server.users.findOrCreate('omar@example.com')).id
+    await joinedLongAgo(omar)
+    const cookie = await login(server.base, 'omar@example.com')
 
     const first = await api('/changelog', { cookie })
     expect(first.status).toBe(200)

@@ -1,4 +1,5 @@
 import type { CommentSide, CommentThread, Tour, TourStep } from '../../shared/api/index.js'
+import { isOpenAgentFinding, originOf } from './findings.js'
 import type { Finding } from './findings.js'
 import { DEFAULT_SECTION_ORDER } from './flow-section-order.js'
 
@@ -25,6 +26,8 @@ export interface FlowItem {
   title: string
   finding?: Finding
   step?: TourStep
+  /** A finding the reader wrote: their own comment, shown apart from the agent's findings. */
+  own: boolean
 }
 
 export interface FlowCounts {
@@ -53,8 +56,12 @@ export function buildFlowItems(
   session: FlowSession = PLAIN_SESSION,
 ): FlowItem[] {
   const steps = tour ? [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder) : []
+  const toDecide = findings.filter(isToDecide)
   const sections: Record<FlowItemKind, FlowItem[]> = {
-    finding: findings.filter(isToDecide).map(finding => findingItem(finding, session)),
+    finding: [
+      ...toDecide.filter(finding => !isOwnComment(finding)),
+      ...toDecide.filter(isOwnComment),
+    ].map(finding => findingItem(finding, session)),
     decision: steps
       .filter(step => step.kind === 'decision')
       .map(step => stepItem(step, 'decision')),
@@ -63,6 +70,37 @@ export function buildFlowItems(
       .map(step => stepItem(step, 'interface')),
   }
   return order.flatMap(kind => sections[kind])
+}
+
+/** A comment the reader wrote, not an agent: the reader's own comment rather than a finding. */
+export function isOwnComment(finding: Finding): boolean {
+  return isOwnThread(finding.thread)
+}
+
+/** A thread whose review comment the reader wrote. */
+export function isOwnThread(thread: CommentThread): boolean {
+  return thread.comments.find(comment => comment.kind === 'review')?.author.type === 'user'
+}
+
+/**
+ * The agent's findings, among `threads`, that are still to post and that the reader has neither kept nor
+ * dismissed: a review sends one of them only when the reader checks it. The flow's post screen and the diff's post
+ * dialog both use this rule.
+ */
+export function undecidedFindingIds(
+  threads: CommentThread[],
+  decided: ReadonlySet<string>,
+): Set<string> {
+  return new Set(
+    threads
+      .filter(
+        thread =>
+          isOpenAgentFinding(thread) &&
+          originOf(thread) === 'local' &&
+          !decided.has(threadDecidedKey(thread)),
+      )
+      .map(thread => thread.id),
+  )
 }
 
 /** A finding not on the pull request yet, so the reader keeps or dismisses it. */
@@ -159,6 +197,7 @@ function findingItem(finding: Finding, session: FlowSession): FlowItem {
     endLine: thread.endLine,
     title: finding.title,
     finding,
+    own: isOwnComment(finding),
   }
 }
 
@@ -176,6 +215,7 @@ function stepItem(step: TourStep, kind: 'decision' | 'interface'): FlowItem {
     endLine: step.endLine,
     title: step.annotation || step.filePath,
     step,
+    own: false,
   }
 }
 
@@ -195,7 +235,11 @@ export function findingChange(
 
 /** The finding's decided key; see `FlowItem.decidedKey`. */
 export function findingDecidedKey(finding: Finding): string {
-  return decidedKeyOf(findingKey(finding), finding.thread.revision ?? null)
+  return threadDecidedKey(finding.thread)
+}
+
+function threadDecidedKey(thread: CommentThread): string {
+  return decidedKeyOf(`finding:${thread.id}`, thread.revision ?? null)
 }
 
 /** The one place the revision goes on a decided key. */
@@ -229,7 +273,7 @@ export function firstItemKey(items: FlowItem[], kind: FlowItemKind): string | nu
   return items.find(item => item.kind === kind)?.key ?? null
 }
 
-/** Where an item stands among the items of its own kind, both 1-based. */
+/** Where an item stands among the items of its own kind, both 1-based; the reader's own comments count apart. */
 export function positionOf(
   items: FlowItem[],
   key: string,
@@ -238,7 +282,9 @@ export function positionOf(
   if (!item) {
     return null
   }
-  const sameKind = items.filter(candidate => candidate.kind === item.kind)
+  const sameKind = items.filter(
+    candidate => candidate.kind === item.kind && candidate.own === item.own,
+  )
   return { index: sameKind.indexOf(item) + 1, total: sameKind.length }
 }
 

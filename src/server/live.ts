@@ -392,6 +392,19 @@ export class Live {
     return liveStatus([row?.live_polled_at], await this.working(userId, null, now), now)
   }
 
+  /** The user's sessions with a request an agent holds and has not answered, or a review it has started and not finished. */
+  async workingSessions(userId: string, now = Date.now()): Promise<string[]> {
+    const rows = await this.db.query<{ session_id: string }>(
+      `SELECT session_id FROM live_requests
+         WHERE user_id = $1 AND answered_at IS NULL AND claim_expires_at > $2
+       UNION
+       SELECT id AS session_id FROM sessions
+         WHERE user_id = $1 AND review_started_at IS NOT NULL AND review_finished_at IS NULL`,
+      [userId, now],
+    )
+    return rows.map(row => row.session_id)
+  }
+
   /**
    * Requests an agent holds and has not answered yet, plus reviews it has started and not finished,
    * on one session or across the user's. A review outlasts its claim, so it counts on its own, and

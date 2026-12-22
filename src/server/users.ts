@@ -9,6 +9,8 @@ export interface User {
   email: string
   name: string
   githubLogin: string | null
+  /** When the user first signed in, as an ISO time. */
+  createdAt: string
 }
 
 /** What the Sessions page lists of the pull requests waiting for the user's review and of their own. */
@@ -22,6 +24,8 @@ export interface UserSettings {
   hiddenPulls: string[]
   /** The user closed the getting-started guide on the Sessions page. */
   gettingStartedDismissed: boolean
+  /** The user opened one of their own review pages. */
+  reviewPageOpened: boolean
   /** The newest changelog entry the user has seen; null until a page first counted it for them. */
   changelogSeenId: number | null
   /** Sessions not updated for this many days are deleted; null keeps them. */
@@ -52,10 +56,17 @@ interface UserRow {
   email: string
   name: string
   github_login: string | null
+  created_at: string
 }
 
 function rowToUser(row: UserRow): User {
-  return { id: row.id, email: row.email, name: row.name, githubLogin: row.github_login }
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    githubLogin: row.github_login,
+    createdAt: row.created_at,
+  }
 }
 
 export class Users {
@@ -286,6 +297,7 @@ function readSettings(row: SettingsRow | null | undefined): UserSettings {
     skipRepos: [...new Set(strings(stored.skipRepos).map(slug => slug.toLowerCase()))],
     hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
     gettingStartedDismissed: stored.gettingStartedDismissed === true,
+    reviewPageOpened: stored.reviewPageOpened === true,
     changelogSeenId: entryId(stored.changelogSeenId),
     cleanupDays: cleanupDaysOf(stored),
   }

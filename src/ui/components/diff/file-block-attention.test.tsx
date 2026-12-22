@@ -85,7 +85,7 @@ describe('FileBlock attention', () => {
   it('dims an imports-only hunk and says why', () => {
     renderFileBlock(file('src/a.ts', [importsHunk]))
 
-    expect(tbodyClasses().some(c => c.includes('opacity-45'))).toBe(true)
+    expect(tbodyClasses().some(c => c.includes('opacity-85'))).toBe(true)
     const titled = Array.from(document.querySelectorAll('tbody[title]'))
     expect(titled.length).toBeGreaterThan(0)
     expect(titled[0].getAttribute('title')).toBe('Dimmed: imports only')
@@ -94,7 +94,7 @@ describe('FileBlock attention', () => {
   it('leaves real work at full attention', () => {
     renderFileBlock(file('src/a.ts', [workHunk]))
 
-    expect(tbodyClasses().some(c => c.includes('opacity-45'))).toBe(false)
+    expect(tbodyClasses().some(c => c.includes('opacity-85'))).toBe(false)
     expect(document.querySelectorAll('tbody[title]')).toHaveLength(0)
   })
 
@@ -105,14 +105,14 @@ describe('FileBlock attention', () => {
     ])
     renderFileBlock(file('.github/workflows/ci.yml', [reindent]))
 
-    expect(tbodyClasses().some(c => c.includes('opacity-45'))).toBe(false)
+    expect(tbodyClasses().some(c => c.includes('opacity-85'))).toBe(false)
   })
 
   it('highlights a hunk the walkthrough points at, in preference to dimming it', () => {
     renderFileBlock(file('src/a.ts', [importsHunk]), [{ startLine: 1, endLine: 1, stepIndex: 0 }])
 
     expect(tbodyClasses().some(c => c.includes('bg-accent/5'))).toBe(true)
-    expect(tbodyClasses().some(c => c.includes('opacity-45'))).toBe(false)
+    expect(tbodyClasses().some(c => c.includes('opacity-85'))).toBe(false)
     // The walkthrough explains itself in the lamp's note, not in a tooltip over the code.
     expect(document.querySelector('tbody[title]')).toBeNull()
   })
@@ -123,7 +123,7 @@ describe('FileBlock attention', () => {
     ])
 
     const focused = tbodyClasses().filter(c => c.includes('bg-accent/5'))
-    const dimmed = tbodyClasses().filter(c => c.includes('opacity-45'))
+    const dimmed = tbodyClasses().filter(c => c.includes('opacity-85'))
     expect(focused.length).toBeGreaterThan(0)
     expect(dimmed.length).toBeGreaterThan(0)
   })

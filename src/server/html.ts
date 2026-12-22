@@ -102,8 +102,20 @@ const STYLE = `
   li.done .step-mark { color: var(--bg); background: var(--done); border-color: var(--done); }
   .step-title { font-weight: 600; }
   .step-title .badge { margin-left: 6px; font-weight: 500; }
-  .step-body { margin: 2px 0 0; }
-  .step-body { overflow-wrap: anywhere; }
+  .step-body { margin: 2px 0 0; min-width: 0; overflow-wrap: anywhere; }
+  .step-body > p { margin: 0 0 6px; }
+  ol.procedure { margin: 6px 0 8px; padding-left: 20px; }
+  ol.procedure > li { margin: 0 0 6px; }
+  .command { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; margin: 4px 0; }
+  .command pre { flex: 1 1 16em; min-width: 0; margin: 0; }
+  .field-help { max-width: 44em; }
+  .field-help ul { margin: 4px 0 8px; padding-left: 20px; }
+  .field-note { display: block; margin-top: 4px; }
+  .note { border-left: 3px solid var(--attention); padding: 2px 10px; }
+  details.set-up { margin: 8px 0 24px; padding: 8px 14px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; }
+  details.set-up[open] > summary { margin-bottom: 4px; }
+  details.set-up .getting-started { margin: 8px 0 6px; }
+  .working a { font-weight: 600; }
   .nowrap { white-space: nowrap; }
   kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; }
   header nav { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
@@ -141,7 +153,9 @@ const STYLE = `
 export const SECTIONS_SCRIPT = `function applySections(root) {
   for (const details of root.querySelectorAll('details[data-section]')) {
     try {
-      if (localStorage.getItem('diffity.section:' + details.dataset.section) === 'closed') details.open = false;
+      const state = localStorage.getItem('diffity.section:' + details.dataset.section);
+      if (state === 'closed') details.open = false;
+      else if (state === 'open') details.open = true;
     } catch {}
   }
 }
@@ -155,15 +169,21 @@ document.addEventListener('toggle', event => {
 `
 
 /**
- * A `button[data-copy]` copies the text of the element whose id it names. The flag that shows the saved
- * notice leaves the address, so a reload does not show it again.
+ * The flags that show a saved notice leave the address, so a reload does not show it again. A form whose save
+ * was refused comes back as the answer to its post, so the page scrolls to the error in the form's section.
  */
 export const SETTINGS_SCRIPT = `if (new URLSearchParams(location.search).has('saved')) {
   const url = new URL(location.href);
   url.searchParams.delete('saved');
+  url.searchParams.delete('notice');
   history.replaceState(null, '', url.pathname + url.search + url.hash);
 }
-document.addEventListener('click', async event => {
+const refused = document.querySelector('#settings-notice.error');
+if (refused) refused.scrollIntoView({ block: 'center' });
+`
+
+/** A `button[data-copy]` copies the text of the element whose id it names. */
+export const COPY_SCRIPT = `document.addEventListener('click', async event => {
   const button = event.target instanceof Element ? event.target.closest('button[data-copy]') : null;
   if (!button) return;
   const source = document.getElementById(button.dataset.copy);

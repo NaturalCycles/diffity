@@ -1,4 +1,4 @@
-import { render, cleanup, screen } from '@testing-library/react'
+import { render, cleanup, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, afterEach } from 'vitest'
 import type { GitHubDetails } from '../../lib/api.js'
 import { Toolbar } from './toolbar.js'
@@ -18,7 +18,7 @@ const details: GitHubDetails = {
   reviews: [],
 }
 
-function show(githubDetails: GitHubDetails | null) {
+function show(githubDetails: GitHubDetails | null, mode: 'flow' | 'diff' = 'diff') {
   render(
     <Toolbar
       viewMode="split"
@@ -37,6 +37,9 @@ function show(githubDetails: GitHubDetails | null) {
       branch="DEV-13465-no-longer-preg"
       description="Changes from master"
       githubDetails={githubDetails}
+      mode={mode}
+      onModeChange={() => {}}
+      sessionId="s1"
     />,
   )
 }
@@ -55,5 +58,26 @@ describe('the toolbar says whose pull request this is', () => {
 
     expect(screen.getByText('#14390')).toBeTruthy()
     expect(screen.queryByText(/^by /)).toBeNull()
+  })
+})
+
+describe('posting from the diff', () => {
+  it('should link the pull request number to the pull request on GitHub', () => {
+    show(details)
+
+    const chip = screen.getByRole('link', { name: /#14390/ })
+    expect(chip.getAttribute('href')).toBe(details.prUrl)
+    expect(chip.getAttribute('title')).toBe('Open pull request #14390 on GitHub')
+  })
+
+  it('should open the post dialog from a Post review… button in the diff, and offer none in the flow', () => {
+    show(details)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Post review…' }))
+    expect(screen.getByRole('dialog', { name: 'Post to GitHub' })).toBeTruthy()
+
+    cleanup()
+    show(details, 'flow')
+    expect(screen.queryByRole('button', { name: 'Post review…' })).toBeNull()
   })
 })

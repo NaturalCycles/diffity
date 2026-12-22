@@ -1,6 +1,7 @@
 import { render, cleanup, screen } from '@testing-library/react'
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import type { GitHubDetails } from '../../lib/api.js'
+import { saveDecided } from '../../lib/flow-progress.js'
 import { isSubmittable, threadToPayload } from '../../lib/review-submission.js'
 import { makeComment, makeThread } from '../../test/wire.js'
 import type { CommentThread } from '../comments/types.js'
@@ -49,7 +50,13 @@ function submitButton(): HTMLButtonElement {
     ) as HTMLButtonElement
 }
 
-afterEach(cleanup)
+// The reader kept the finding in the flow, so it is checked as before.
+beforeEach(() => saveDecided('s1', ['finding:t1']))
+
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
 
 describe('a finding already sent to the forge', () => {
   it('says so, rather than looking identical to an unsent one', () => {

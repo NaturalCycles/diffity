@@ -31,9 +31,9 @@ describe('the diff ties its words for a finding to the flow', () => {
 describe('the badges on a comment', () => {
   it('each say in a sentence what they mean', () => {
     render(<CommentBubble comment={makeComment({ body: 'x', kind: 'aside', ask: 'pending' })} />)
-    expect(screen.getByText('bot').getAttribute('title')).toBe('Written by an agent.')
-    expect(screen.getByText('aside').getAttribute('title')).toBe(
-      'Asides are never sent to the pull request.',
+    expect(screen.getByText('agent').getAttribute('title')).toBe('Written by an agent.')
+    expect(screen.getByText('not posted').getAttribute('title')).toBe(
+      'A question to the agent or its answer. It is never sent to the pull request.',
     )
     expect(screen.getByText('asked').getAttribute('title')).toBe(
       'Sent to the agent; not picked up yet.',

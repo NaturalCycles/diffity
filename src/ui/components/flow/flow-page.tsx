@@ -19,14 +19,16 @@ import {
   buildFlowItems,
   findingDecidedKey,
   findingKey,
+  isOwnComment,
   isPrAuthors,
   isToDecide,
   positionOf,
   threadsOnPr,
+  undecidedFindingIds,
 } from '../../lib/flow-items.js'
 import type { FlowItem, FlowSession } from '../../lib/flow-items.js'
 import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress.js'
-import { useReadOnly } from '../../lib/read-only.js'
+import { READ_ONLY_KEY_NOTE, useReadOnly } from '../../lib/read-only.js'
 import { isUnreviewed } from '../../lib/review-status.js'
 import { holdUnsavedWork } from '../../lib/sign-in.js'
 import { pickActiveTour } from '../../lib/tour-order.js'
@@ -121,6 +123,10 @@ export function FlowPage(props: FlowPageProps) {
     [threads, severities, diffPaths, authorPending, prAuthor],
   )
   const toDecide = useMemo(() => findings.filter(isToDecide), [findings])
+  const agentFindings = useMemo(
+    () => toDecide.filter(finding => !isOwnComment(finding)),
+    [toDecide],
+  )
   const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor])
   const onPrThreads = useMemo(
     () => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }),
@@ -182,17 +188,12 @@ export function FlowPage(props: FlowPageProps) {
   // post screen. A comment the reader wrote, such as a question to the author, goes without a decision.
   const undecided = useMemo(
     () =>
-      new Set(
-        readOnly
-          ? []
-          : toDecide
-              .filter(
-                finding =>
-                  finding.thread.comments.find(comment => comment.kind === 'review')?.author
-                    .type === 'agent' && !decided.has(findingDecidedKey(finding)),
-              )
-              .map(finding => finding.thread.id),
-      ),
+      readOnly
+        ? new Set<string>()
+        : undecidedFindingIds(
+            toDecide.map(finding => finding.thread),
+            decided,
+          ),
     [readOnly, toDecide, decided],
   )
   const { setUndecided } = review
@@ -275,7 +276,11 @@ export function FlowPage(props: FlowPageProps) {
 
   /** Keeping a finding keeps it as the reader last worded it. Agreeing to a step is only marked in the browser. */
   const keep = useCallback(() => {
-    if (!current || formOpen || (readOnly && current.kind === 'finding')) {
+    if (current && readOnly && current.kind === 'finding') {
+      toast.info(READ_ONLY_KEY_NOTE)
+      return
+    }
+    if (!current || formOpen) {
       return
     }
     if (!edit) {
@@ -290,15 +295,77 @@ export function FlowPage(props: FlowPageProps) {
     })
   }, [current, formOpen, readOnly, edit, saveDraft, flow])
 
+  /** Opens a dismissed finding again, and it is back among the ones to decide; settles false when that failed. */
+  const restore = useCallback(
+    async (finding: Finding): Promise<boolean> => {
+      try {
+        await commentActions.unresolveThread(finding.thread.id)
+      } catch (err) {
+        toast.error('Could not restore the finding', {
+          description: err instanceof Error ? err.message : 'Unknown error',
+        })
+        return false
+      }
+      // A check made on the post screen before the dismissal would still send the finding, though it is to decide again.
+      resetChoice(finding.thread.id)
+      undecide(findingDecidedKey(finding))
+      return true
+    },
+    [commentActions, undecide, resetChoice],
+  )
+
+  // The restored finding is shown once the queue holds it again, from the render that has it: the toast's Undo keeps
+  // the callbacks of an older render, whose screen is not the one the reader is on.
+  const [toShow, setToShow] = useState<string | null>(null)
+  const { setScreen } = flow
+  useEffect(() => {
+    if (toShow !== null && items.some(item => item.key === toShow)) {
+      setToShow(null)
+      setScreen({ kind: 'item', key: toShow })
+    }
+  }, [toShow, items, setScreen])
+
+  /** Restores a dismissed finding and shows it, for the rail's dismissed entries and for Undo. */
+  const reopen = useCallback(
+    async (finding: Finding) => {
+      if (readOnly) {
+        toast.info(READ_ONLY_KEY_NOTE)
+        return
+      }
+      if (await restore(finding)) {
+        setToShow(findingKey(finding))
+      }
+    },
+    [readOnly, restore],
+  )
+
+  /** The finding last marked not a problem here, which Undo and `z` restore. */
+  const lastDismissed = useRef<Finding | null>(null)
+
+  const undoDismissal = useCallback(() => {
+    const finding = lastDismissed.current
+    if (!finding || readOnly) {
+      return
+    }
+    lastDismissed.current = null
+    toast.dismiss(UNDO_TOAST)
+    void reopen(finding)
+  }, [readOnly, reopen])
+
   const notAProblem = useCallback(async () => {
-    if (current?.finding?.origin !== 'local' || formOpen || saving.current || readOnly) {
+    if (current?.finding && readOnly) {
+      toast.info(READ_ONLY_KEY_NOTE)
+      return
+    }
+    if (current?.finding?.origin !== 'local' || formOpen || saving.current) {
       return
     }
     // Taken before the threads are refetched, while the queue still holds the finding to count the next item from.
     const { decideLeft } = flow
+    const { finding } = current
     saving.current = true
     try {
-      await commentActions.dismissThread(current.finding.thread.id)
+      await commentActions.dismissThread(finding.thread.id)
     } catch (err) {
       toast.error('Could not dismiss the finding', {
         description: err instanceof Error ? err.message : 'Unknown error',
@@ -309,25 +376,12 @@ export function FlowPage(props: FlowPageProps) {
     }
     setDraft(null)
     decideLeft()
-  }, [current, formOpen, readOnly, commentActions, flow])
-
-  /** Opens a dismissed finding again, and it is back among the ones to decide. */
-  const restore = useCallback(
-    async (finding: Finding) => {
-      try {
-        await commentActions.unresolveThread(finding.thread.id)
-      } catch (err) {
-        toast.error('Could not restore the finding', {
-          description: err instanceof Error ? err.message : 'Unknown error',
-        })
-        return
-      }
-      // A check made on the post screen before the dismissal would still send the finding, though it is to decide again.
-      resetChoice(finding.thread.id)
-      undecide(findingDecidedKey(finding))
-    },
-    [commentActions, undecide, resetChoice],
-  )
+    lastDismissed.current = finding
+    toast(current.own ? 'Left out of the review' : 'Marked not a problem', {
+      id: UNDO_TOAST,
+      action: { label: 'Undo (z)', onClick: undoDismissal },
+    })
+  }, [current, formOpen, readOnly, commentActions, flow, undoDismissal])
 
   /** The new-side lines an item covers, kept with a thread made on them. */
   const anchorOf = useCallback(
@@ -407,6 +461,7 @@ export function FlowPage(props: FlowPageProps) {
     },
     onNext: flow.next,
     onPrevious: flow.previous,
+    onUndo: undoDismissal,
   })
 
   const decidedCounts = useMemo(
@@ -425,7 +480,7 @@ export function FlowPage(props: FlowPageProps) {
   const position = current ? positionOf(items, current.key) : null
   const where =
     current && position
-      ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}`
+      ? `${current.own ? 'Your comment' : KIND_LABELS[current.kind]} ${position.index} of ${position.total}`
       : SCREEN_LABELS[flow.screen.kind]
 
   return (
@@ -437,6 +492,8 @@ export function FlowPage(props: FlowPageProps) {
       <div className="flex flex-col lg:flex-row gap-8 max-w-[110rem] mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <FlowRail
           items={items}
+          dismissed={dismissed}
+          onReopen={finding => void reopen(finding)}
           screen={flow.screen}
           currentKey={current?.key ?? null}
           decided={decided}
@@ -463,9 +520,10 @@ export function FlowPage(props: FlowPageProps) {
               summary={info.github && githubDetails ? firstParagraph(githubDetails.prBody) : ''}
               files={diff.stats.filesChanged}
               linesChanged={diff.stats.totalAdditions + diff.stats.totalDeletions}
-              severityCounts={countBySeverity(toDecide, severities)}
+              severityCounts={countBySeverity(agentFindings, severities)}
               severities={severities}
-              findings={toDecide.length}
+              findings={agentFindings.length}
+              ownComments={toDecide.length - agentFindings.length}
               decisions={items.filter(item => item.kind === 'decision').length}
               interfaces={items.filter(item => item.kind === 'interface').length}
               onPr={onPr.length}
@@ -541,10 +599,11 @@ export function FlowPage(props: FlowPageProps) {
             <PostScreen
               toPost={toDecide}
               dismissed={dismissed}
-              onRestore={readOnly ? undefined : restore}
+              onRestore={readOnly ? undefined : finding => void restore(finding)}
               onPr={onPr.length}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               decided={decidedCounts}
+              savedInBrowser={!readOnly}
               details={githubDetails}
               reviewInProgress={reviewInProgress}
               leaving={leaving}
@@ -559,6 +618,9 @@ export function FlowPage(props: FlowPageProps) {
     </div>
   )
 }
+
+/** The one toast that offers to undo the last "Not a problem", replaced by the next one. */
+const UNDO_TOAST = 'undo-dismissal'
 
 /** The description up to its first blank line, as one line of text. */
 function firstParagraph(body: string): string {

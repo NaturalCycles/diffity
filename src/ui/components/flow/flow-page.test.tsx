@@ -310,6 +310,7 @@ function mountChanging(
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <Toaster />
     </QueryClientProvider>,
   )
   return router
@@ -656,7 +657,15 @@ describe('the findings', () => {
     await user.keyboard('j')
     await user.click(screen.getByRole('button', { name: /Ask the agent/ }))
     await user.type(screen.getByPlaceholderText('What do you want to know?'), 'Is it ever false?')
-    await user.click(screen.getByRole('button', { name: 'Reply' }))
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
+    // The card's own Ask the agent button is disabled while the form is open; the form's button sends.
+    const send = screen
+      .getAllByRole<HTMLButtonElement>('button', { name: 'Ask the agent' })
+      .find(button => !button.disabled)
+    if (!send) {
+      throw new Error('no enabled Ask the agent button')
+    }
+    await user.click(send)
 
     expect(await screen.findByText('Could not save the reply')).toBeTruthy()
     expect(
@@ -740,7 +749,14 @@ describe('a decision', () => {
     mount({ threads: [], tours, agentReachable: false })
 
     await user.click(screen.getByRole('button', { name: /Start here/ }))
-    await user.click(screen.getByRole('button', { name: 'Ask the agent' }))
+    // The card's own Ask the agent button is disabled while the form is open; the form's button sends.
+    const send = screen
+      .getAllByRole<HTMLButtonElement>('button', { name: 'Ask the agent' })
+      .find(button => !button.disabled)
+    if (!send) {
+      throw new Error('no enabled Ask the agent button')
+    }
+    await user.click(send)
     await user.type(
       screen.getByPlaceholderText('What do you want to know?'),
       'Why one more?{Control>}{Enter}{/Control}',
@@ -760,7 +776,14 @@ describe('a decision', () => {
     mount({ threads: [], tours })
 
     await user.click(screen.getByRole('button', { name: /Start here/ }))
-    await user.click(screen.getByRole('button', { name: 'Ask the agent' }))
+    // The card's own Ask the agent button is disabled while the form is open; the form's button sends.
+    const send = screen
+      .getAllByRole<HTMLButtonElement>('button', { name: 'Ask the agent' })
+      .find(button => !button.disabled)
+    if (!send) {
+      throw new Error('no enabled Ask the agent button')
+    }
+    await user.click(send)
     expect(screen.queryByPlaceholderText(/What should the author explain/)).toBeNull()
     expect(sendToAgent()).toBeTruthy()
     await user.type(screen.getByPlaceholderText('What do you want to know?'), 'Why one more?')
@@ -1262,7 +1285,7 @@ describe('the brief before an agent has reviewed the change', () => {
     mount({ threads: [own], infoExtra: { review: none } })
 
     expect(screen.getByTestId('not-reviewed')).toBeTruthy()
-    expect(screen.getByText('1 finding')).toBeTruthy()
+    expect(screen.getByText('0 findings · 1 of your comments')).toBeTruthy()
     expect(
       within(screen.getByRole('list', { name: 'Groups' })).queryByText('No findings'),
     ).toBeNull()
@@ -1895,6 +1918,34 @@ describe('posting from the last screen', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('should say Summary posted when a review sent only its summary', async () => {
+    answer = (method, path) =>
+      method === 'POST' && path === '/api/github/create-review'
+        ? Promise.resolve(
+            Response.json({
+              submitted: 0,
+              submittedThreadIds: [],
+              commentIds: [],
+              skipped: 0,
+              failed: 0,
+              errors: [],
+              accepted: true,
+              commitSha: details.headSha,
+            }),
+          )
+        : undefined
+    const user = userEvent.setup({ delay: null })
+    mount({ threads, details }, '/diff?mode=flow&at=post')
+
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/view.ts:2' }))
+    await user.click(screen.getByRole('button', { name: 'Write a summary' }))
+    await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Looks right.')
+    await user.click(screen.getByRole('button', { name: 'Post summary' }))
+
+    expect(await screen.findByText('Summary posted')).toBeTruthy()
+  })
+
   it('leaves out a comment the reader unchecks', async () => {
     const user = userEvent.setup({ delay: null })
     mount({ threads, details }, '/diff?mode=flow&at=post')
@@ -1918,7 +1969,7 @@ describe('posting from the last screen', () => {
     expect(box.value).toBe('Fine. kjxp')
     expect(current()).toBe('Post')
 
-    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }))
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments and summary' }))
     await waitFor(() => expect(sent()).toHaveLength(1))
     expect(sent()[0]).toMatchObject({ event: 'COMMENT', body: 'Fine. kjxp' })
   })
@@ -2111,7 +2162,9 @@ describe('posting from the last screen', () => {
       expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe(
         'Needs a second look.',
       )
-      expect(screen.getByRole('button', { name: 'Request changes with 1 comment' })).toBeTruthy()
+      expect(
+        screen.getByRole('button', { name: 'Request changes with 1 comment and summary' }),
+      ).toBeTruthy()
     }
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
@@ -2654,7 +2707,7 @@ describe('a link to the session in the posted review', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Write a summary' }))
     await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Fine.')
-    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }))
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments and summary' }))
 
     await waitFor(() => expect(sentBodies()).toEqual([`Fine.\n\n${linkLine()}`]))
   })
@@ -2673,12 +2726,12 @@ describe('a link to the session in the posted review', () => {
     await user.click(screen.getByRole('checkbox', { name: LABEL }))
     await user.click(screen.getByRole('button', { name: 'Write a summary' }))
     await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Fine.')
-    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }))
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments and summary' }))
     await waitFor(() => expect(sentBodies()).toHaveLength(1))
     expect(await screen.findByText('Failed to submit review')).toBeTruthy()
 
     fail = false
-    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }))
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments and summary' }))
     await waitFor(() => expect(sentBodies()).toHaveLength(2))
     expect(sentBodies()).toEqual([`Fine.\n\n${linkLine()}`, `Fine.\n\n${linkLine()}`])
   })
@@ -2956,3 +3009,186 @@ function comesBefore(node: Node, other: Node): boolean {
   // oxlint-disable-next-line no-bitwise -- compareDocumentPosition answers with a bit mask
   return (node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 }
+
+describe('taking back Not a problem', () => {
+  it('should offer Undo in a toast, and z opens the finding again', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads })
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }))
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }))
+    expect(await screen.findByText('Marked not a problem')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Undo (z)' })).toBeTruthy()
+
+    await user.keyboard('z')
+    await waitFor(() =>
+      expect(requests.filter(request => request.method === 'PATCH').map(r => r.body)).toEqual([
+        { status: 'dismissed' },
+        { status: 'open' },
+      ]),
+    )
+    await waitFor(() => expect(current()).toBe('P1The flag is always true.'))
+  })
+
+  it.each([
+    ['the button', 'Finding 1 of 1'],
+    ['z', 'Finding 1 of 1'],
+    ['the button', 'Post'],
+    ['z', 'Post'],
+  ])(
+    'should return from the next screen to the restored finding: %s, from %s',
+    async (by, from) => {
+      const user = userEvent.setup({ delay: null })
+      let shown = from === 'Post' ? [threads[1]] : threads
+      answer = (method, path) => {
+        if (method === 'PATCH' && path === '/api/threads/major/status') {
+          const { status } = requests[requests.length - 1].body as {
+            status: CommentThread['status']
+          }
+          shown = shown.map(thread => (thread.id === 'major' ? { ...thread, status } : thread))
+        }
+        return undefined
+      }
+      mountChanging(shown, '/diff?mode=flow&at=finding:major')
+      await user.click(screen.getByRole('button', { name: /Not a problem/ }))
+      act(() => setShownThreads(shown))
+      const where = from === 'Post' ? () => current() : () => screen.queryByText(from)?.textContent
+      await waitFor(() => expect(where()).toBe(from))
+
+      if (by === 'z') {
+        await user.keyboard('z')
+      } else {
+        // jsdom has no pointer capture, which the toast takes on a pointer press.
+        fireEvent.click(await screen.findByRole('button', { name: 'Undo (z)' }))
+      }
+      await waitFor(() => expect(requests.at(-1)?.body).toEqual({ status: 'open' }))
+      act(() => setShownThreads(shown))
+
+      await waitFor(() => expect(current()).toBe('P1The flag is always true.'))
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The flag is always true.')
+    },
+  )
+
+  it('should list a dismissed finding struck through in the contents, and open it again on a click', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads: [threads[0], { ...threads[1], status: 'dismissed' }] })
+
+    const entry = rail().getByRole('button', { name: /dismissed · reopen/ })
+    expect(entry.textContent).toBe('P1The flag is always true.dismissed · reopen')
+    expect(entry.querySelector('.line-through')?.textContent).toBe('The flag is always true.')
+
+    await user.click(entry)
+    await waitFor(() =>
+      expect(requests.find(request => request.method === 'PATCH')).toEqual({
+        method: 'PATCH',
+        path: '/api/threads/major/status',
+        body: { status: 'open' },
+      }),
+    )
+  })
+})
+
+describe('the reader’s own comments', () => {
+  const own = makeThread({
+    id: 'own',
+    sessionId: 's1',
+    filePath: 'src/core.ts',
+    startLine: 2,
+    endLine: 2,
+    comments: [
+      makeComment({ id: 'c-own', body: 'Why one?', author: { name: 'Me', type: 'user' } }),
+    ],
+  })
+
+  it('should come after the agent’s findings under their own heading, and count apart', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads: [...threads, own] })
+
+    expect(screen.getByText('2 findings · 1 of your comments')).toBeTruthy()
+    const entries = rail()
+      .getAllByRole('button')
+      .map(button => button.textContent)
+    expect(entries.slice(1, 4)).toEqual([
+      'P1The flag is always true.',
+      'P3The name is vague.',
+      'Why one?',
+    ])
+    expect(rail().getByText('Your comments')).toBeTruthy()
+
+    await user.click(rail().getByRole('button', { name: 'Why one?' }))
+    expect(screen.getByText('Your comment 1 of 1')).toBeTruthy()
+  })
+
+  it('should come after a dismissed finding of the agent in the contents', () => {
+    mount({ threads: [threads[0], { ...threads[1], status: 'dismissed' }, own] })
+
+    const text = screen.getByRole('navigation', { name: 'Review steps' }).textContent ?? ''
+    expect(text.indexOf('dismissed · reopen')).toBeGreaterThan(-1)
+    expect(text.indexOf('dismissed · reopen')).toBeLessThan(text.indexOf('Your comments'))
+    expect(text.indexOf('Your comments')).toBeLessThan(text.indexOf('Why one?'))
+  })
+
+  it('should be labelled your comment on the post screen, which says where decisions are kept', () => {
+    mount({ threads: [...threads, own] }, '/diff?mode=flow&at=post')
+
+    expect(
+      screen.getByRole('checkbox', { name: 'Include src/core.ts:2' }).closest('li')?.textContent,
+    ).toContain('your comment')
+    expect(screen.getByText('Your decisions are saved in this browser only.')).toBeTruthy()
+  })
+})
+
+describe('the contents on a narrow screen', () => {
+  it('should fold into one Contents button with the number of entries, opened on a click', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads })
+
+    const toggle = screen.getByRole('button', { name: /^Contents \(2\)/ })
+    const nav = screen.getByRole('navigation', { name: 'Review steps' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(nav.classList.contains('hidden')).toBe(true)
+
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(nav.classList.contains('hidden')).toBe(false)
+  })
+})
+
+describe('a guest pressing a key that decides', () => {
+  it('should be told that the session is read-only', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads, readOnly: true })
+
+    await user.click(screen.getByRole('button', { name: /Start here/ }))
+    await user.keyboard('k')
+    expect(
+      await screen.findByText('Read-only. Copy the session to decide on findings.'),
+    ).toBeTruthy()
+    expect(requests.some(request => request.method === 'PATCH')).toBe(false)
+  })
+})
+
+describe('the brief’s entry cards', () => {
+  it('should say Start here on the first card only, and name the part on the others', () => {
+    mount({ threads, tours })
+
+    // Decisions come first by default, so their card starts the review.
+    expect(screen.getAllByText('Start here →')).toHaveLength(1)
+    expect(screen.getByText('Go to findings →')).toBeTruthy()
+  })
+})
+
+describe('the key hints on the finding buttons', () => {
+  it('should show each key in lowercase, as it is pressed, and name it for assistive technology', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads })
+
+    await user.keyboard('j')
+    const keep = screen.getByRole('button', { name: 'Keep for the PR' })
+    expect(keep.querySelector('kbd')?.textContent).toBe('k')
+    expect(keep.getAttribute('aria-keyshortcuts')).toBe('k')
+    expect(
+      screen.getByRole('button', { name: 'Not a problem' }).getAttribute('aria-keyshortcuts'),
+    ).toBe('x')
+  })
+})

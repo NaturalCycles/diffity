@@ -4,7 +4,6 @@ import type { PageTitleInput } from './page-title.js'
 
 const pullRequest: PageTitleInput = {
   reviewState: 'none',
-  agentWorking: false,
   reviewStartedAt: null,
   postedAt: null,
   prTitle: 'fix: a session follows the head',
@@ -53,11 +52,6 @@ describe('the review page title', () => {
       `◌ fix: a session follows the head · ${where}`,
     ],
     [
-      'agent answering a request',
-      { ...pullRequest, agentWorking: true },
-      `◌ fix: a session follows the head · ${where}`,
-    ],
-    [
       'done, nothing posted',
       { ...pullRequest, ...done },
       `● fix: a session follows the head · ${where}`,
@@ -76,11 +70,6 @@ describe('the review page title', () => {
       'done with no start time, posted',
       { ...pullRequest, reviewState: 'done', postedAt: postedBefore },
       `✓ fix: a session follows the head · ${where}`,
-    ],
-    [
-      'done, agent answering',
-      { ...pullRequest, ...done, postedAt: postedAfter, agentWorking: true },
-      `◌ fix: a session follows the head · ${where}`,
     ],
     [
       'posted with no review asked for',

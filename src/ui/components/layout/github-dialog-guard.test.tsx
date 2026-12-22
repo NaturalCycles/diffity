@@ -1,7 +1,8 @@
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import type { GitHubDetails } from '../../lib/api.js'
+import { saveDecided } from '../../lib/flow-progress.js'
 import { makeComment, makeThread, requestUrl, bodyText } from '../../test/wire.js'
 import type { CommentThread } from '../comments/types.js'
 import { GitHubDialog } from './github-dialog.js'
@@ -53,7 +54,13 @@ function submitButton(): HTMLButtonElement {
   return found as HTMLButtonElement
 }
 
-afterEach(cleanup)
+// The reader kept the finding in the flow, so it is checked as before.
+beforeEach(() => saveDecided('s1', ['finding:t1']))
+
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
 
 describe('submitting while a review is still running', () => {
   it('is refused, with the reason visible', () => {

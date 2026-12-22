@@ -194,7 +194,15 @@ describe('agents on Settings', () => {
     const disconnected = await form('/settings/agents/disconnect', { client: agent.clientId })
     expect(disconnected.status).toBe(303)
     expect(disconnected.headers.get('location')).toBe(
-      '/settings?saved=connected-agents#connected-agents',
+      '/settings?saved=connected-agents&notice=revoked#connected-agents',
+    )
+    const revokedNotice = await (
+      await fetch(`${server.base}/settings?saved=connected-agents&notice=revoked`, {
+        headers: { cookie: aliceCookie },
+      })
+    ).text()
+    expect(revokedNotice).toContain(
+      '<p class="notice" role="status" id="settings-notice">Revoked.</p>',
     )
     expect(await mcpStatus(agent.accessToken)).toBe(401)
     expect(
@@ -349,7 +357,7 @@ describe('consent page', () => {
     const html = await consentPage('https://attacker.example/cb', 'Claude Code')
     expect(html).toContain('<h1>Connect an agent?</h1>')
     expect(html).toContain('Approving sends access to <code>https://attacker.example</code>')
-    expect(html).toContain('Name given by the client, not verified: <strong>Claude Code</strong>')
+    expect(html).toContain('The agent calls itself: <strong>Claude Code</strong>')
     expect(html).toContain('<div class="warning" role="alert">')
     const buttons = [
       ...html.matchAll(
@@ -370,6 +378,16 @@ describe('consent page', () => {
       const buttons = [...html.matchAll(/name="decision" value="(\w+)"/g)].map(match => match[1])
       expect(buttons).toEqual(['allow', 'deny'])
     }
+  })
+
+  it('should focus Allow when there is no warning, and say why the page appears', async () => {
+    const html = await consentPage('http://127.0.0.1:9/callback', 'Claude')
+    expect(html).toContain(
+      '<button type="submit" name="decision" value="allow" class="btn btn-primary" autofocus>Allow</button>',
+    )
+    expect(html).toContain(
+      'You see this page because an agent asked to connect to your diffity account.',
+    )
   })
 
   it('should refuse to register a redirect URI that is plain http off loopback, or a file or network scheme', async () => {

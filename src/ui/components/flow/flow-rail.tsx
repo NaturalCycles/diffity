@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
 import type { FlowScreen } from '../../hooks/use-flow.js'
 import { cn } from '../../lib/cn.js'
+import type { Finding } from '../../lib/findings.js'
 import type { FlowItem, FlowItemKind } from '../../lib/flow-items.js'
 import { moveSection } from '../../lib/flow-section-order.js'
 import { GripVerticalIcon } from '../icons/grip-vertical-icon.js'
@@ -11,6 +12,9 @@ import { SeverityChip } from './severity-chip.js'
 
 interface FlowRailProps {
   items: FlowItem[]
+  /** Findings marked not a problem: listed struck through under the findings, each opened again on a click. */
+  dismissed: Finding[]
+  onReopen: (finding: Finding) => void
   screen: FlowScreen
   currentKey: string | null
   decided: Set<string>
@@ -45,11 +49,28 @@ const CLICK_AFTER_DRAG_MS = 300
 
 const ARROW_STEPS: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowDown: 1 }
 
-/** The flow's parts and items; on a narrow screen it sits above the item rather than beside it. */
+/**
+ * The flow's parts and items. On a narrow screen it sits above the item rather than beside it, folded into one
+ * "Contents" button until the reader opens it.
+ */
 export function FlowRail(props: FlowRailProps) {
-  const { items, screen, currentKey, decided, onPr, changes, onSelect, sectionOrder, onReorder } =
-    props
-  const shown = sectionOrder.filter(kind => items.some(item => item.kind === kind))
+  const {
+    items,
+    dismissed,
+    onReopen,
+    screen,
+    currentKey,
+    decided,
+    onPr,
+    changes,
+    onSelect: select,
+    sectionOrder,
+    onReorder,
+  } = props
+  const [open, setOpen] = useState(false)
+  const shown = sectionOrder.filter(
+    kind => items.some(item => item.kind === kind) || (kind === 'finding' && dismissed.length > 0),
+  )
   const reorderable = shown.length > 1
   const [dragging, setDragging] = useState<FlowItemKind | null>(null)
   const [dropOn, setDropOn] = useState<FlowItemKind | null>(null)
@@ -141,166 +162,219 @@ export function FlowRail(props: FlowRailProps) {
     endDrag()
   }
 
+  function onSelect(next: FlowScreen) {
+    setOpen(false)
+    select(next)
+  }
+
+  const entries = items.length + dismissed.length
+  // Dismissed findings follow the agent's findings to decide, before the reader's own comments.
+  const dismissedEntries = dismissed.map(finding => (
+    <button
+      key={finding.thread.id}
+      type="button"
+      className={entryClass}
+      title="Marked not a problem. Click to open it again."
+      onClick={() => {
+        setOpen(false)
+        onReopen(finding)
+      }}
+    >
+      <SeverityChip severity={finding.severity} rank={finding.rank} />
+      <span className="min-w-0 break-words">
+        <span className="line-clamp-2 line-through">{finding.title}</span>
+        <span className="block text-xs text-text-secondary">dismissed · reopen</span>
+      </span>
+    </button>
+  ))
   return (
-    <nav aria-label="Review steps" className="flex flex-col gap-0.5 w-full lg:w-64 shrink-0">
-      {changes && (
-        <button
-          type="button"
-          className={cn(entryClass, screen.kind === 'changes' && currentClass)}
-          aria-current={screen.kind === 'changes' ? 'step' : undefined}
-          onClick={() => onSelect({ kind: 'changes' })}
-        >
-          What changed
-        </button>
-      )}
+    <div className="flex flex-col w-full lg:w-64 shrink-0">
       <button
         type="button"
-        className={cn(entryClass, screen.kind === 'brief' && currentClass)}
-        aria-current={screen.kind === 'brief' ? 'step' : undefined}
-        onClick={() => onSelect({ kind: 'brief' })}
+        className="lg:hidden flex items-center justify-between w-full px-3 py-2 rounded-lg border border-border bg-bg-secondary text-sm font-medium text-text cursor-pointer"
+        aria-expanded={open}
+        aria-controls="flow-rail"
+        onClick={() => setOpen(value => !value)}
       >
-        Brief
+        Contents ({entries})<span aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
-      {shown.map(kind => {
-        const inSection = items.filter(item => item.kind === kind)
-        const title = SECTION_TITLES[kind]
-        // A dropped section takes the place of the one it is dropped on, so the line is on the side it arrives from.
-        let line: 'top' | 'bottom' | null = null
-        if (dragging !== null && dragging !== kind && dropOn === kind) {
-          line = shown.indexOf(dragging) > shown.indexOf(kind) ? 'top' : 'bottom'
-        }
-        return (
-          <div
-            key={kind}
-            className={cn('relative flex flex-col gap-0.5', dragging === kind && 'opacity-50')}
-            data-testid={`flow-section-${kind}`}
-            onDragOver={reorderable ? event => onDragOver(event, kind) : undefined}
-            onDragLeave={reorderable ? event => onDragLeave(event, kind) : undefined}
-            onDrop={reorderable ? event => onDrop(event, kind) : undefined}
+      <nav
+        id="flow-rail"
+        aria-label="Review steps"
+        className={cn('flex-col gap-0.5 w-full max-lg:mt-2 lg:flex', open ? 'flex' : 'hidden')}
+      >
+        {changes && (
+          <button
+            type="button"
+            className={cn(entryClass, screen.kind === 'changes' && currentClass)}
+            aria-current={screen.kind === 'changes' ? 'step' : undefined}
+            onClick={() => onSelect({ kind: 'changes' })}
           >
-            {line && (
-              <div
-                aria-hidden="true"
-                data-testid="flow-section-drop-line"
-                className={cn(
-                  'absolute inset-x-0 h-0.5 rounded-full bg-accent',
-                  line === 'top' ? '-top-px' : '-bottom-px',
-                )}
-              />
-            )}
-            {reorderable ? (
-              <div
-                className={cn(headingClass, 'group flex items-center')}
-                draggable
-                onDragStart={event => onDragStart(event, kind)}
-                onDragEnd={endDrag}
-              >
-                {title}
-                <button
-                  type="button"
-                  ref={element => {
-                    if (element) {
-                      handles.current.set(kind, element)
-                    } else {
-                      handles.current.delete(kind)
-                    }
-                  }}
-                  aria-label={`Reorder ${title}`}
-                  aria-haspopup="menu"
-                  aria-expanded={menuFor === kind}
-                  title="Move this section: open a menu to move it up or down, drag it, or use the arrow keys"
-                  className={cn(
-                    'ml-auto -mr-1 -my-1 flex items-center justify-center w-6 h-6 rounded text-text-secondary hover:text-text hover:bg-hover cursor-grab active:cursor-grabbing',
-                    'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
-                    (dragging === kind || menuFor === kind) && 'opacity-100',
-                  )}
-                  onClick={() => onHandleClick(kind)}
-                  onKeyDown={event => onHandleKeyDown(event, kind)}
-                >
-                  <GripVerticalIcon aria-hidden="true" className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <div className={headingClass}>{title}</div>
-            )}
-            {menuFor === kind && (
-              <SectionMenu
-                title={title}
-                canMoveUp={shown.indexOf(kind) > 0}
-                canMoveDown={shown.indexOf(kind) < shown.length - 1}
-                handle={handles.current.get(kind) ?? null}
-                onMove={step => {
-                  setMenuFor(null)
-                  moveByOne(kind, step)
-                }}
-                onClose={restoreFocus => (restoreFocus ? closeMenu(kind) : setMenuFor(null))}
-              />
-            )}
-            {inSection.map((item, index) => {
-              const current = item.key === currentKey
-              const done = decided.has(item.decidedKey)
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  className={cn(entryClass, current && currentClass)}
-                  aria-current={current ? 'step' : undefined}
-                  onClick={() => onSelect({ kind: 'item', key: item.key })}
-                >
-                  {item.finding ? (
-                    <SeverityChip severity={item.finding.severity} rank={item.finding.rank} />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full text-[11px] font-semibold shrink-0',
-                        done ? 'bg-added/15 text-added' : 'bg-bg-tertiary text-text-secondary',
-                      )}
-                    >
-                      {index + 1}
-                    </span>
-                  )}
-                  <span className="min-w-0 break-words">
-                    <span className="line-clamp-2">{item.title}</span>
-                    {(done || item.change) && (
-                      <span className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                        {item.change && <ChangeBadge change={item.change} />}
-                        {done && <span className="text-xs text-added">decided</span>}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )
-      })}
-      {onPr.count > 0 && (
+            What changed
+          </button>
+        )}
         <button
           type="button"
-          className={cn(entryClass, 'mt-3', screen.kind === 'onPr' && currentClass)}
-          aria-current={screen.kind === 'onPr' ? 'step' : undefined}
-          onClick={() => onSelect({ kind: 'onPr' })}
+          className={cn(entryClass, screen.kind === 'brief' && currentClass)}
+          aria-current={screen.kind === 'brief' ? 'step' : undefined}
+          onClick={() => onSelect({ kind: 'brief' })}
         >
-          <span className="min-w-0 break-words">
-            Already on the PR · {onPr.count}
-            {onPr.read && <span className="block text-xs text-added">read</span>}
-          </span>
+          Brief
         </button>
-      )}
-      <div className={headingClass}>Then</div>
-      <button
-        type="button"
-        className={cn(entryClass, screen.kind === 'post' && currentClass)}
-        aria-current={screen.kind === 'post' ? 'step' : undefined}
-        onClick={() => onSelect({ kind: 'post' })}
-      >
-        Post
-      </button>
-      <div aria-live="polite" className="sr-only">
-        {announcement}
-      </div>
-    </nav>
+        {shown.map(kind => {
+          const inSection = items.filter(item => item.kind === kind)
+          const title =
+            kind === 'finding' &&
+            inSection.length > 0 &&
+            dismissed.length === 0 &&
+            inSection.every(item => item.own)
+              ? 'Your comments'
+              : SECTION_TITLES[kind]
+          // A dropped section takes the place of the one it is dropped on, so the line is on the side it arrives from.
+          let line: 'top' | 'bottom' | null = null
+          if (dragging !== null && dragging !== kind && dropOn === kind) {
+            line = shown.indexOf(dragging) > shown.indexOf(kind) ? 'top' : 'bottom'
+          }
+          return (
+            <div
+              key={kind}
+              className={cn('relative flex flex-col gap-0.5', dragging === kind && 'opacity-50')}
+              data-testid={`flow-section-${kind}`}
+              onDragOver={reorderable ? event => onDragOver(event, kind) : undefined}
+              onDragLeave={reorderable ? event => onDragLeave(event, kind) : undefined}
+              onDrop={reorderable ? event => onDrop(event, kind) : undefined}
+            >
+              {line && (
+                <div
+                  aria-hidden="true"
+                  data-testid="flow-section-drop-line"
+                  className={cn(
+                    'absolute inset-x-0 h-0.5 rounded-full bg-accent',
+                    line === 'top' ? '-top-px' : '-bottom-px',
+                  )}
+                />
+              )}
+              {reorderable ? (
+                <div
+                  className={cn(headingClass, 'group flex items-center')}
+                  draggable
+                  onDragStart={event => onDragStart(event, kind)}
+                  onDragEnd={endDrag}
+                >
+                  {title}
+                  <button
+                    type="button"
+                    ref={element => {
+                      if (element) {
+                        handles.current.set(kind, element)
+                      } else {
+                        handles.current.delete(kind)
+                      }
+                    }}
+                    aria-label={`Reorder ${title}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menuFor === kind}
+                    title="Move this section: open a menu to move it up or down, drag it, or use the arrow keys"
+                    className={cn(
+                      'ml-auto -mr-1 -my-1 flex items-center justify-center w-6 h-6 rounded text-text-secondary hover:text-text hover:bg-hover cursor-grab active:cursor-grabbing',
+                      'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+                      (dragging === kind || menuFor === kind) && 'opacity-100',
+                    )}
+                    onClick={() => onHandleClick(kind)}
+                    onKeyDown={event => onHandleKeyDown(event, kind)}
+                  >
+                    <GripVerticalIcon aria-hidden="true" className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className={headingClass}>{title}</div>
+              )}
+              {menuFor === kind && (
+                <SectionMenu
+                  title={title}
+                  canMoveUp={shown.indexOf(kind) > 0}
+                  canMoveDown={shown.indexOf(kind) < shown.length - 1}
+                  handle={handles.current.get(kind) ?? null}
+                  onMove={step => {
+                    setMenuFor(null)
+                    moveByOne(kind, step)
+                  }}
+                  onClose={restoreFocus => (restoreFocus ? closeMenu(kind) : setMenuFor(null))}
+                />
+              )}
+              {inSection.map((item, index) => {
+                const current = item.key === currentKey
+                const done = decided.has(item.decidedKey)
+                const ownStart = item.own && !inSection[index - 1]?.own
+                return (
+                  <Fragment key={item.key}>
+                    {ownStart && dismissedEntries}
+                    {ownStart && (index > 0 || dismissed.length > 0) && (
+                      <div className={headingClass}>Your comments</div>
+                    )}
+                    <button
+                      type="button"
+                      className={cn(entryClass, current && currentClass)}
+                      aria-current={current ? 'step' : undefined}
+                      onClick={() => onSelect({ kind: 'item', key: item.key })}
+                    >
+                      {item.finding ? (
+                        <SeverityChip severity={item.finding.severity} rank={item.finding.rank} />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full text-[11px] font-semibold shrink-0',
+                            done ? 'bg-added/15 text-added' : 'bg-bg-tertiary text-text-secondary',
+                          )}
+                        >
+                          {index + 1}
+                        </span>
+                      )}
+                      <span className="min-w-0 break-words">
+                        <span className="line-clamp-2">{item.title}</span>
+                        {(done || item.change) && (
+                          <span className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            {item.change && <ChangeBadge change={item.change} />}
+                            {done && <span className="text-xs text-added">decided</span>}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </Fragment>
+                )
+              })}
+              {kind === 'finding' && !inSection.some(item => item.own) && dismissedEntries}
+            </div>
+          )
+        })}
+        {onPr.count > 0 && (
+          <button
+            type="button"
+            className={cn(entryClass, 'mt-3', screen.kind === 'onPr' && currentClass)}
+            aria-current={screen.kind === 'onPr' ? 'step' : undefined}
+            onClick={() => onSelect({ kind: 'onPr' })}
+          >
+            <span className="min-w-0 break-words">
+              Already on the PR · {onPr.count}
+              {onPr.read && <span className="block text-xs text-added">read</span>}
+            </span>
+          </button>
+        )}
+        <div className={headingClass}>Then</div>
+        <button
+          type="button"
+          className={cn(entryClass, screen.kind === 'post' && currentClass)}
+          aria-current={screen.kind === 'post' ? 'step' : undefined}
+          onClick={() => onSelect({ kind: 'post' })}
+        >
+          Post
+        </button>
+        <div aria-live="polite" className="sr-only">
+          {announcement}
+        </div>
+      </nav>
+    </div>
   )
 }
 
