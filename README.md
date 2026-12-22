@@ -1,4 +1,4 @@
-<img src="./packages/ui/public/brand.svg" width="80" />
+<img src="./public/brand.svg" width="80" />
 
 # diffity
 
@@ -175,7 +175,7 @@ their own agent on the copy.
 ### Changelog and new versions
 
 **Changelog**, the third link in the header, lists what changed for the user, newest first, from
-`packages/server/src/changelog.ts`. A pill after the link counts the entries newer than the last
+`src/server/changelog.ts`. A pill after the link counts the entries newer than the last
 one the user saw; opening the page highlights those entries as new once and then counts them as
 seen. A user who never opened it is shown at most the entries of the last 14 days as new. The
 Sessions page's minute refresh updates the pill from its `X-Changelog-Unread` header.
@@ -298,13 +298,13 @@ pnpm build
 DIFFITY_DATA_DIR=/tmp/diffity-data \
 DIFFITY_DEV_LOGIN=1 \
 DIFFITY_DEV_GITHUB_TOKEN=$(gh auth token) \
-  node packages/server/dist/index.js
+  node dist/index.js
 ```
 
 Open <http://localhost:5390> and sign in, and add the connector with
 `claude mcp add --transport http diffity http://localhost:5390/mcp`. `pnpm dev` with the same
 environment runs the server from source and restarts it when that changes; after a UI change,
-`pnpm -F @diffity/ui build` and reload the page.
+`pnpm exec react-router build` and reload the page.
 
 ## Environment
 

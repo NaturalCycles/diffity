@@ -9,13 +9,8 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true
+    "noEmit": true,
+    "types": ["node"]
   },
-  "references": [
-    { "path": "./packages/parser" },
-    { "path": "./packages/api" },
-    { "path": "./packages/ui" }
-  ]
+  "include": ["src/server/**/*.ts", "src/shared/**/*.ts", "scripts/**/*.ts"]
 }

@@ -6,10 +6,6 @@ ENV PATH=/pnpm:$PATH
 RUN npm install --global pnpm@12.3.1
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/api/package.json packages/api/
-COPY packages/parser/package.json packages/parser/
-COPY packages/server/package.json packages/server/
-COPY packages/ui/package.json packages/ui/
 
 FROM base AS build
 RUN pnpm install --frozen-lockfile
@@ -18,9 +14,9 @@ COPY . .
 ARG DIFFITY_COMMIT=""
 RUN pnpm build
 
-# The workspace packages are bundled into dist; only the server's own dependencies are installed.
+# The UI and src/shared are bundled into dist; only the production dependencies are installed.
 FROM base AS prod-deps
-RUN pnpm install --frozen-lockfile --prod --filter @diffity/server
+RUN pnpm install --frozen-lockfile --prod
 
 FROM node:26-slim
 RUN apt-get update \
@@ -29,12 +25,10 @@ RUN apt-get update \
   && useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin diffity \
   && mkdir -p /data \
   && chown diffity:diffity /data
-# The same layout as the install: packages/server/node_modules links into /app/node_modules/.pnpm.
 COPY --from=prod-deps /app/node_modules /app/node_modules
-COPY --from=prod-deps /app/packages/server/node_modules /app/packages/server/node_modules
-COPY --from=build /app/packages/server/package.json /app/packages/server/package.json
-COPY --from=build /app/packages/server/dist /app/packages/server/dist
-WORKDIR /app/packages/server
+COPY --from=build /app/package.json /app/package.json
+COPY --from=build /app/dist /app/dist
+WORKDIR /app
 ENV NODE_ENV=production \
   DIFFITY_DATA_DIR=/data \
   DIFFITY_BIND=0.0.0.0 \

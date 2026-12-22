@@ -5,6 +5,7 @@ tmp
 snapshot-*
 .playwright-mcp
 dist/
+/build/
 *.tsbuildinfo
 .DS_Store
 *.local

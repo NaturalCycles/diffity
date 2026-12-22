@@ -3,7 +3,7 @@
 This list names every feature of diffity that a user or an operator can see, so that a person can
 check each one by hand before and after a restructuring. To run the app locally, run `pnpm install`
 and `pnpm build`, then start the server with
-`DIFFITY_DATA_DIR=/tmp/diffity-data DIFFITY_DEV_LOGIN=1 DIFFITY_DEV_GITHUB_TOKEN=$(gh auth token) node packages/server/dist/index.js`,
+`DIFFITY_DATA_DIR=/tmp/diffity-data DIFFITY_DEV_LOGIN=1 DIFFITY_DEV_GITHUB_TOKEN=$(gh auth token) node dist/index.js`,
 open <http://localhost:5390>, and connect an agent with
 `claude mcp add --transport http diffity http://localhost:5390/mcp`. Every item names one automated
 test (file and exact title) that fails when the feature breaks; `pnpm test` at the repository root

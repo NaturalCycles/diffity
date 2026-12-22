@@ -1,19 +1,23 @@
 # Working on diffity
 
-diffity is one hosted server: `packages/server` serves the review UI (`packages/ui`) and the MCP
-endpoint. See the README for what it does, its environment and the deploy.
+diffity is one hosted server: `src/server` serves the review UI (`src/ui`) and the MCP endpoint.
+See the README for what it does, its environment and the deploy.
 
 ## Layout
 
-| Package | |
-|---|---|
-| `packages/parser` | Unified diff parsing, shared by the server and the UI |
-| `packages/api` | The wire types and request parsers of the UI's `/s/:sid/api/*` routes |
-| `packages/ui` | The review page (React Router in SPA mode, Vite, Tailwind); builds into `packages/server/dist/ui` |
-| `packages/server` | Express: IAP or dev login, OAuth for MCP clients, the MCP tools and the `review` prompt (`src/review-prompt.md`), the UI's API, GitHub App connect and posting, Postgres (PGlite without `DATABASE_URL`) |
+One package at the repository root. Tests are `*.test.ts` / `*.test.tsx` files next to the code
+they test.
 
-The server's esbuild bundle takes `api` and `parser` from source; the UI and the typecheck read
-them from their built `dist`, so build before typechecking.
+| Directory | |
+|---|---|
+| `src/shared/parser` | Unified diff parsing, shared by the server and the UI |
+| `src/shared/api` | The wire types and request parsers of the UI's `/s/:sid/api/*` routes |
+| `src/ui` | The review page (React Router in SPA mode, Vite, Tailwind); builds into `build/ui`, which the server build copies to `dist/ui` |
+| `src/server` | Express: IAP or dev login, OAuth for MCP clients, the MCP tools and the `review` prompt (`src/server/review-prompt.md`), the UI's API, GitHub App connect and posting, Postgres (PGlite without `DATABASE_URL`) |
+| `scripts/build.ts` | The esbuild bundle of the server into `dist/index.js` |
+
+The server and the UI import `src/shared` by relative paths. `tsconfig.json` checks the server,
+`src/shared` and `scripts`; `tsconfig.ui.json` checks the UI and `src/shared`.
 
 ## Commands
 
@@ -21,13 +25,13 @@ From the repository root:
 
 ```bash
 pnpm install
-pnpm build          # parser → api → ui → server; the server build copies in the UI
-pnpm test           # typecheck, then every package's tests
+pnpm build          # the UI, then the server bundle; the server build copies in the UI
+pnpm test           # typecheck, then all tests
 pnpm dev            # build once, then the server from source, restarted on change (needs the README's localhost env)
 ```
 
-One package: `pnpm -F @diffity/server test`, `pnpm -F @diffity/ui typecheck`. Server tests run
-on in-memory PGlite; nothing needs a database or network.
+One vitest project: `pnpm exec vitest run --project server`, `pnpm exec vitest run --project ui`.
+Server tests run on in-memory PGlite; nothing needs a database or network.
 
 ## Conventions
 
@@ -37,8 +41,8 @@ on in-memory PGlite; nothing needs a database or network.
   whose GitHub token can read the repository sees another user's session read-only by its full id,
   and the UI API refuses every request of theirs but reads and `POST /copy`. Keep the isolation
   tests passing.
-- Schema changes are new numbered migrations in `packages/server/src/db.ts`; never edit an applied one.
+- Schema changes are new numbered migrations in `src/server/db.ts`; never edit an applied one.
 - Comments explain a non-obvious current state only; no change history in code or docs.
-- Every user-visible change adds an entry at the top of `packages/server/src/changelog.ts` in the same
+- Every user-visible change adds an entry at the top of `src/server/changelog.ts` in the same
   pull request, with the next id: a title of a few words and one or two terse plain sentences on what
   it means for the user. No internal terms, no pull request numbers.
