@@ -218,7 +218,7 @@ describe('the review banner', () => {
       const shown = screen.getByRole('alert')
       expect(shown.dataset['state']).toBe('call-failed')
       expect(shown.textContent).toContain('Diffity could not call your routine')
-      expect(shown.textContent).toContain('Check the fire URL and key')
+      expect(shown.textContent).toContain('Check the routine URL and API key')
       expect(within(shown).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
         '/settings#call-agent',
       )
@@ -242,7 +242,7 @@ describe('the review banner', () => {
     )
     const shown = screen.getByRole('alert')
     expect(shown.textContent).toContain(
-      'Check the fire URL and key under “Call an agent” on Settings, then ask again.',
+      'Check the routine URL and API key under “Call an agent” on Settings, then ask again.',
     )
     expect(within(shown).queryByRole('link')).toBeNull()
   })
@@ -261,7 +261,7 @@ describe('the review banner', () => {
       />,
     )
     const shown = screen.getByTestId('review-banner')
-    expect(shown.textContent).toBe('An agent is listening.')
+    expect(shown.textContent).toBe('An agent is listening. Ask it to review this change.')
     expect(within(shown).queryByRole('button')).toBeNull()
   })
 

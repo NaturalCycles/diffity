@@ -491,31 +491,36 @@ export function FileBlock(props: FileBlockProps) {
     >
       <div
         data-file-header
-        className={`group flex items-center gap-2 px-3 py-1.5 border-border text-xs sticky top-0 z-10 shadow-sticky ${highlighted ? 'animate-flash-highlight' : 'bg-bg-secondary'}`}
+        className={`group flex max-md:flex-wrap items-center gap-2 px-3 py-1.5 border-border text-xs sticky top-0 z-10 shadow-sticky ${highlighted ? 'animate-flash-highlight' : 'bg-bg-secondary'}`}
       >
         <IconButton
           className="text-[10px] w-4 h-4 shrink-0"
           onClick={() => onToggleCollapse(filePath)}
           title={collapsed ? 'Expand' : 'Collapse'}
+          aria-label={collapsed ? 'Expand' : 'Collapse'}
         >
           {collapsed ? '\u25B6' : '\u25BC'}
         </IconButton>
-        <button
-          className="font-mono text-xs truncate text-left cursor-pointer hover:text-accent transition-colors"
-          onClick={() => onToggleCollapse(filePath)}
-        >
-          {showRename ? (
-            <>
-              <span className="line-through text-text-muted">{file.oldPath}</span>
-              <span className="text-text-muted"> → </span>
-              <span>{file.newPath}</span>
-            </>
-          ) : (
-            filePath
-          )}
-        </button>
+        <h2 className="min-w-0 max-md:flex-1 m-0 text-xs font-normal">
+          <button
+            className="font-mono text-xs md:truncate max-md:[overflow-wrap:anywhere] max-w-full text-left cursor-pointer hover:text-accent transition-colors"
+            onClick={() => onToggleCollapse(filePath)}
+            aria-expanded={!collapsed}
+          >
+            {showRename ? (
+              <>
+                <span className="line-through text-text-muted">{file.oldPath}</span>
+                <span className="text-text-muted"> → </span>
+                <span>{file.newPath}</span>
+              </>
+            ) : (
+              filePath
+            )}
+          </button>
+        </h2>
         <button
           onClick={() => copyPath(filePath)}
+          aria-label="Copy file path"
           className="shrink-0 text-text-muted hover:text-text transition-colors cursor-pointer"
           title="Copy file path"
         >
@@ -527,7 +532,7 @@ export function FileBlock(props: FileBlockProps) {
         </button>
         {file.status !== 'modified' && <StatusBadge status={file.status} />}
         {file.isBinary && <Badge className="bg-bg-tertiary text-text-muted">Binary</Badge>}
-        <div className="ml-auto flex items-center gap-2.5 shrink-0">
+        <div className="ml-auto flex items-center gap-2.5 shrink-0 max-md:basis-full max-md:justify-end">
           {fileThreads.length + orphanedThreads.length > 0 && (
             <span className="text-[11px] text-text-muted flex items-center gap-1">
               <CommentIcon className="w-3 h-3" />
@@ -746,7 +751,7 @@ function attentionClassFor(
     return 'bg-accent/5'
   }
   if (mechanical) {
-    return 'opacity-45 hover:opacity-100 transition-opacity'
+    return 'opacity-85 hover:opacity-100 transition-opacity'
   }
   return ''
 }

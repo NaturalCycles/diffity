@@ -344,7 +344,7 @@ describe('the review page while the agent reviews', () => {
         'Diffity could not call your routine',
       ),
     )
-    expect(waiting.textContent).toContain('Check the fire URL and key')
+    expect(waiting.textContent).toContain('Check the routine URL and API key')
     expect(screen.queryByTestId('review-build-up')).toBeNull()
     expect(within(waiting).getByRole('button', { name: 'Ask again' })).toBeTruthy()
   })

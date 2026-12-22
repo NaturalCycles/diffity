@@ -48,4 +48,10 @@ describe('counting unread entries', () => {
     expect(firstVisitSeenId(entries, Date.parse('2027-02-01T00:00:00Z'))).toBe(4)
     expect(firstVisitSeenId([], now)).toBe(0)
   })
+
+  it('should count every entry dated on or before the day the user joined as seen', () => {
+    expect(firstVisitSeenId(entries, now, '2026-12-17T11:00:00.000Z')).toBe(4)
+    expect(firstVisitSeenId(entries, now, '2026-12-05T08:00:00.000Z')).toBe(3)
+    expect(firstVisitSeenId(entries, now, '2020-01-01T00:00:00.000Z')).toBe(2)
+  })
 })

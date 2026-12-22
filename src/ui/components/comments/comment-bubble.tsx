@@ -143,7 +143,7 @@ export function CommentBubble(props: CommentBubbleProps) {
               className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent/10 text-accent font-medium"
               title="Written by an agent."
             >
-              bot
+              agent
             </span>
           )}
           <span className="text-[11px] text-text-muted">
@@ -152,9 +152,9 @@ export function CommentBubble(props: CommentBubbleProps) {
           {comment.kind === 'aside' && (
             <span
               className="text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted font-medium"
-              title="Asides are never sent to the pull request."
+              title="A question to the agent or its answer. It is never sent to the pull request."
             >
-              aside
+              not posted
             </span>
           )}
           {comment.ask && (

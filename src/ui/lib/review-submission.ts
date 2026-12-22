@@ -60,18 +60,23 @@ export const REVIEW_EVENT_LABELS: Record<ReviewEvent, string> = {
 }
 
 /**
- * The submit button's words: what the review does, then how many comments go with it. A plain
- * comment review with no comments has only its summary to send.
+ * The submit button's words: what the review does, then how many comments go with it, and whether a
+ * summary goes too. A plain comment review with no comments has only its summary to send.
  */
-export function submitLabel(event: ReviewEvent, comments: number): string {
+export function submitLabel(event: ReviewEvent, comments: number, withSummary = false): string {
   const attached = `${comments} comment${comments === 1 ? '' : 's'}`
+  const summary = withSummary ? ' and summary' : ''
   if (event === 'COMMENT') {
-    return comments > 0 ? `Post ${attached}` : 'Post summary'
+    return comments > 0 ? `Post ${attached}${summary}` : 'Post summary'
   }
-  return comments > 0
-    ? `${REVIEW_EVENT_LABELS[event]} with ${attached}`
-    : REVIEW_EVENT_LABELS[event]
+  if (comments > 0) {
+    return `${REVIEW_EVENT_LABELS[event]} with ${attached}${summary}`
+  }
+  return withSummary ? `${REVIEW_EVENT_LABELS[event]} with summary` : REVIEW_EVENT_LABELS[event]
 }
+
+/** Said where the reader keeps or dismisses findings: nothing about those decisions reaches the server. */
+export const SAVED_IN_BROWSER = 'Your decisions are saved in this browser only.'
 
 /**
  * A plain comment needs something to say, and so does a review to finish on GitHub. A verdict does

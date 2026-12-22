@@ -22,6 +22,8 @@ export interface FlowKeyboardActions {
   onQuestion: () => void
   onNext: () => void
   onPrevious: () => void
+  /** Takes back the last "Not a problem". */
+  onUndo: () => void
 }
 
 const HOTKEY_OPTIONS = { preventDefault: true }
@@ -77,4 +79,5 @@ export function useFlowKeyboard(actions: FlowKeyboardActions, enabled = true) {
   useHotkeys('q', actions.onQuestion, options)
   useHotkeys('j', actions.onNext, options)
   useHotkeys('shift+j, p', actions.onPrevious, options)
+  useHotkeys('z', actions.onUndo, options)
 }

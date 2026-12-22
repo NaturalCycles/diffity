@@ -129,7 +129,7 @@ describe('a failed call to the routine', () => {
 
     card('pending')
     expect(screen.getByRole('alert').textContent).toContain(
-      'Diffity could not call your routine. Check the fire URL and key on Settings.',
+      'Diffity could not call your routine. Check the routine URL and API key on Settings.',
     )
     await user.click(screen.getByRole('button', { name: 'Call the routine again' }))
     expect(retry).toHaveBeenCalledTimes(1)

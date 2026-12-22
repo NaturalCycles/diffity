@@ -1,13 +1,15 @@
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useReviewSubmission } from '../../hooks/use-review-submission.js'
 import { pullCommentsFromGitHub } from '../../lib/api.js'
 import type { GitHubDetails } from '../../lib/api.js'
+import { isOwnThread, undecidedFindingIds } from '../../lib/flow-items.js'
+import { loadDecided } from '../../lib/flow-progress.js'
 import { pullOutcome } from '../../lib/pull-outcome.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
-import { wasSubmitted } from '../../lib/review-submission.js'
+import { SAVED_IN_BROWSER, wasSubmitted } from '../../lib/review-submission.js'
 import type { CommentThread } from '../comments/types.js'
 import { DownloadIcon } from '../icons/download-icon.js'
 import { GitHubIcon } from '../icons/github-icon.js'
@@ -31,7 +33,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
   const { details, threads, sessionId, reviewInProgress, onPulled, onClose } = props
   const readOnly = useReadOnly()
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
-  const [commentCount, setCommentCount] = useState(details.commentCount)
+  // The count GitHub gave when the page loaded misses what was posted since; the threads know those.
+  const commentCount = Math.max(details.commentCount, threads.filter(wasSubmitted).length)
   const [pulling, setPulling] = useState(false)
   const review = useReviewSubmission({
     details,
@@ -39,7 +42,6 @@ export function GitHubDialog(props: GitHubDialogProps) {
     sessionId,
     reviewInProgress,
     onSubmitted: result => {
-      setCommentCount(prev => prev + result.submitted)
       // The page shows the posted review in its title, so it reads the session again.
       onPulled()
       // With comments held back the dialog stays, so what is still chosen is not lost.
@@ -48,7 +50,15 @@ export function GitHubDialog(props: GitHubDialogProps) {
       }
     },
   })
-  const { submittable, chosen, canSubmit, movedTo, submitting, updating } = review
+  const { submittable, chosen, canSubmit, movedTo, submitting, updating, setUndecided } = review
+  // The same rule as the flow's post screen: an agent's finding the reader has not kept is unchecked until they check it.
+  useEffect(() => {
+    setUndecided(
+      readOnly || !sessionId
+        ? new Set<string>()
+        : undecidedFindingIds(threads, loadDecided(sessionId)),
+    )
+  }, [readOnly, sessionId, threads, setUndecided])
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -108,6 +118,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
           </div>
           <button
             onClick={onClose}
+            aria-label="Close"
+            title="Close"
             className="p-1 rounded-md text-text-muted hover:text-text hover:bg-hover transition-colors cursor-pointer shrink-0 mt-0.5"
           >
             <XIcon className="w-3.5 h-3.5" />
@@ -197,6 +209,14 @@ export function GitHubDialog(props: GitHubDialogProps) {
                         <span className="text-[11px] text-text-muted tabular-nums shrink-0">
                           {lineLabel(thread)}
                         </span>
+                        {isOwnThread(thread) && (
+                          <span className="text-[10px] text-text-secondary shrink-0">
+                            your comment
+                          </span>
+                        )}
+                        {review.undecided.has(thread.id) && (
+                          <span className="text-[10px] text-text-muted shrink-0">not decided</span>
+                        )}
                         {wasSubmitted(thread) && (
                           <span className="text-[10px] text-text-muted shrink-0">
                             already on the pull request
@@ -216,6 +236,12 @@ export function GitHubDialog(props: GitHubDialogProps) {
                   </li>
                 ))}
               </ul>
+            )}
+            {!readOnly && (
+              <div className="text-[11px] text-text-secondary mt-1.5">
+                {review.undecided.size > 0 && 'Findings you have not kept are not checked. '}
+                {SAVED_IN_BROWSER}
+              </div>
             )}
           </div>
 

@@ -86,11 +86,12 @@ export function Sidebar(props: SidebarProps) {
 
   if (collapsed) {
     return (
-      <div className="w-10 min-w-10 border-r border-border bg-bg-secondary flex items-start justify-center pt-3">
+      <div className="w-10 min-w-10 max-md:w-8 max-md:min-w-8 border-r border-border bg-bg-secondary flex items-start justify-center pt-3">
         <button
-          className="p-1.5 rounded-md text-text-muted hover:text-text hover:bg-hover cursor-pointer"
+          className="p-1.5 max-md:p-1 rounded-md text-text-muted hover:text-text hover:bg-hover cursor-pointer"
           onClick={() => setCollapsed(false)}
           title="Show sidebar"
+          aria-label="Show sidebar"
         >
           <SidebarIcon className="w-4 h-4" />
         </button>
@@ -120,6 +121,7 @@ export function Sidebar(props: SidebarProps) {
               }`}
               onClick={reviewOrder.onToggle}
               title={inReviewOrder ? 'Sort files alphabetically' : 'Sort files in review order'}
+              aria-label="Sort files in review order"
               aria-pressed={inReviewOrder}
             >
               <ListOrderedIcon className="w-3.5 h-3.5" />
@@ -135,7 +137,8 @@ export function Sidebar(props: SidebarProps) {
                   fileTreeRef.current?.expandAll()
                 }
               }}
-              title={allExpanded ? 'Collapse all' : 'Expand all'}
+              title={allExpanded ? 'Collapse folders' : 'Expand folders'}
+              aria-label={allExpanded ? 'Collapse folders' : 'Expand folders'}
             >
               {allExpanded ? (
                 <CollapseAllIcon className="w-3.5 h-3.5" />
@@ -148,6 +151,7 @@ export function Sidebar(props: SidebarProps) {
             className="p-1 rounded-md text-text-muted hover:text-text hover:bg-hover cursor-pointer"
             onClick={() => setCollapsed(true)}
             title="Hide sidebar"
+            aria-label="Hide sidebar"
           >
             <SidebarIcon className="w-3.5 h-3.5" />
           </button>
@@ -160,6 +164,7 @@ export function Sidebar(props: SidebarProps) {
             className="w-full h-8 pl-7 pr-7 border border-border rounded-md bg-bg text-xs outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 placeholder:text-text-muted"
             type="text"
             placeholder="Filter files..."
+            aria-label="Filter files"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -167,6 +172,8 @@ export function Sidebar(props: SidebarProps) {
             <button
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text cursor-pointer"
               onClick={() => setSearch('')}
+              aria-label="Clear filter"
+              title="Clear filter"
             >
               <XIcon className="w-3 h-3" />
             </button>

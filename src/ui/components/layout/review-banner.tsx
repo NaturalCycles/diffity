@@ -176,7 +176,9 @@ export function ReviewBanner(props: ReviewBannerProps) {
         className={`${BAR} border-border bg-bg-secondary`}
       >
         <span className="text-text-secondary">
-          {agentListening ? 'An agent is listening.' : 'Diffity calls your routine when you ask.'}
+          {agentListening
+            ? 'An agent is listening. Ask it to review this change.'
+            : 'Diffity calls your routine when you ask.'}
         </span>
         {!briefOffersReview &&
           requestButton(
@@ -195,7 +197,7 @@ export function RoutineFailedHint() {
   const hosted = appBase() !== ''
   return (
     <>
-      Check the fire URL and key under “Call an agent” on{' '}
+      Check the routine URL and API key under “Call an agent” on{' '}
       {hosted ? (
         <a href="/settings#call-agent" className="text-accent underline">
           Settings

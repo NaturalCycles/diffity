@@ -11,7 +11,7 @@ export function RoutineCallFailed(props: { onRetry?: () => void }) {
       data-testid="routine-call-failed"
     >
       <span>
-        Diffity could not call your routine. Check the fire URL and key on{' '}
+        Diffity could not call your routine. Check the routine URL and API key on{' '}
         {hosted ? (
           <a href="/settings#call-agent" className="underline">
             Settings

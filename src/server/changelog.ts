@@ -12,6 +12,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 47,
+    date: '2026-12-22',
+    title: 'Easier to read on phones and with a screen reader',
+    text: 'On a phone the review steps fold into one Contents button, and file paths wrap instead of being cut off. File headers are headings, icon buttons have names, and dimmed lines and some code colours have more contrast.',
+  },
+  {
+    id: 46,
+    date: '2026-12-22',
+    title: 'Clearer decisions and posting',
+    text: 'Not a problem can be undone with Undo or the z key, and dismissed findings stay in the list to open again. Your own comments are listed apart from the agent’s findings. The Diff has a Post review… button, and its dialog leaves a finding you have not kept unchecked, as the Post screen does.',
+  },
+  {
+    id: 45,
+    date: '2026-12-22',
+    title: 'Clearer setup',
+    text: 'Getting started and Settings say which GitHub token to create and which permissions it needs, and show the command to connect your agent with a Copy button. Settings lists the setup steps first, and an error appears in the section it belongs to, with what you typed kept.',
+  },
+  {
     id: 44,
     date: '2026-12-22',
     title: 'See and revoke connected agents',
@@ -286,11 +304,19 @@ export function unreadCount(changelog: ChangelogEntry[], seenId: number): number
 
 /**
  * What a user who never opened the changelog counts as seen: everything except the entries of the last
- * FIRST_VISIT_NEW_DAYS days, so a new user is not shown the whole backlog as new.
+ * FIRST_VISIT_NEW_DAYS days, so a new user is not shown the whole backlog as new. An entry dated on or before
+ * the day the user joined, `joinedAt`, is not new to them either.
  */
-export function firstVisitSeenId(changelog: ChangelogEntry[], now: number): number {
+export function firstVisitSeenId(
+  changelog: ChangelogEntry[],
+  now: number,
+  joinedAt: string | null = null,
+): number {
   const cutoff = now - FIRST_VISIT_NEW_DAYS * 24 * 60 * 60 * 1000
-  const older = changelog.filter(entry => Date.parse(`${entry.date}T00:00:00Z`) < cutoff)
+  const joinedDay = joinedAt === null ? '' : joinedAt.slice(0, 10)
+  const older = changelog.filter(
+    entry => Date.parse(`${entry.date}T00:00:00Z`) < cutoff || entry.date <= joinedDay,
+  )
   return older.length > 0 ? Math.max(...older.map(entry => entry.id)) : 0
 }
 

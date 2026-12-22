@@ -175,11 +175,12 @@ dialog {
 /*
  * Code cells wrap by default (long lines stay readable without horizontal
  * scrolling). `data-wrap-lines="false"` on <html> opts out, letting the
- * surrounding .code-scroll container scroll horizontally instead.
+ * surrounding .code-scroll container scroll horizontally instead. A line
+ * breaks between words first, and inside a word only when it does not fit.
  */
 .code-cell {
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 :root[data-wrap-lines='false'] .code-cell {
   white-space: pre;

@@ -6,10 +6,11 @@ import type { ReviewSubmission } from '../../hooks/use-review-submission.js'
 import type { GitHubDetails } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
 import type { Finding } from '../../lib/findings.js'
+import { isOwnThread } from '../../lib/flow-items.js'
 import type { FlowCounts } from '../../lib/flow-items.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { reviewLinkLine } from '../../lib/review-link.js'
-import { findingOf } from '../../lib/review-submission.js'
+import { findingOf, SAVED_IN_BROWSER } from '../../lib/review-submission.js'
 import type { CommentThread } from '../comments/types.js'
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types.js'
 import { CheckIcon } from '../icons/check-icon.js'
@@ -31,6 +32,8 @@ interface PostScreenProps {
   onOpenOnPr: () => void
   /** What the reader decided on in each part of the flow. */
   decided: Pick<FlowCounts, 'findings' | 'decisions' | 'interfaces'>
+  /** Says that the reader's decisions live in this browser only; false for a guest, who decides nothing. */
+  savedInBrowser: boolean
   /** Null when the session has no pull request to post to. */
   details: GitHubDetails | null
   reviewInProgress: boolean
@@ -61,6 +64,7 @@ export function PostScreen(props: PostScreenProps) {
     onPr,
     onOpenOnPr,
     decided,
+    savedInBrowser,
     details,
     reviewInProgress,
     leaving,
@@ -106,6 +110,7 @@ export function PostScreen(props: PostScreenProps) {
           {plural(decided.decisions, 'decision')} and{' '}
           {plural(decided.interfaces, 'interface change')}.
         </p>
+        {savedInBrowser && <p className="text-xs text-text-secondary">{SAVED_IN_BROWSER}</p>}
       </section>
 
       {(rows.length + dismissed.length > 0 || onPr > 0) && (
@@ -394,6 +399,7 @@ function PostRowItem(props: {
         >
           {finding && <SeverityChip severity={finding.severity} rank={finding.rank} />}
           <span className="font-mono text-xs text-text-secondary break-all">{place}</span>
+          {isOwnThread(thread) && <span className="text-xs text-text-secondary">your comment</span>}
           {undecided && <span className="text-xs text-text-muted">not decided</span>}
         </label>
         <ClampedMarkdown

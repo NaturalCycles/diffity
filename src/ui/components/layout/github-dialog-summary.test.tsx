@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { GENERAL_THREAD_FILE_PATH } from '../../../shared/api/index.js'
 import type { GitHubDetails } from '../../lib/api.js'
+import { saveDecided } from '../../lib/flow-progress.js'
 import { saveReviewDraft } from '../../lib/session-head.js'
 import { makeComment, makeThread } from '../../test/wire.js'
 import { GitHubDialog } from './github-dialog.js'
@@ -50,6 +51,7 @@ function renderDialog(shown = threads) {
 afterEach(() => {
   cleanup()
   sessionStorage.clear()
+  localStorage.clear()
 })
 
 describe('the review summary', () => {
@@ -105,6 +107,7 @@ describe('the comments to post', () => {
         }),
       ],
     })
+    saveDecided('s1', ['finding:line'])
     renderDialog([...threads, imported])
 
     expect(
@@ -113,5 +116,39 @@ describe('the comments to post', () => {
     expect(
       screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/b.ts:10' }).checked,
     ).toBe(false)
+  })
+
+  it('should leave an agent finding the reader has not kept unchecked, marked not decided', () => {
+    renderDialog()
+
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/a.ts:10' })
+    expect(box.checked).toBe(false)
+    expect(screen.getByText('not decided')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Findings you have not kept are not checked. Your decisions are saved in this browser only.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('should check an agent finding the reader kept in the flow, and the reader’s own comment', () => {
+    saveDecided('s1', ['finding:line'])
+    const own = makeThread({
+      id: 'own',
+      filePath: 'src/c.ts',
+      comments: [
+        makeComment({ id: 'c-own', body: 'Why here?', author: { name: 'me', type: 'user' } }),
+      ],
+    })
+    renderDialog([...threads, own])
+
+    expect(
+      screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/a.ts:10' }).checked,
+    ).toBe(true)
+    expect(
+      screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/c.ts:10' }).checked,
+    ).toBe(true)
+    expect(screen.getByText('your comment')).toBeTruthy()
+    expect(screen.queryByText('not decided')).toBeNull()
   })
 })

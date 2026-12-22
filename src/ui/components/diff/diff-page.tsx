@@ -150,7 +150,6 @@ export function DiffPage() {
       ? null
       : {
           reviewState: info?.review?.state,
-          agentWorking: (liveStatus?.working ?? 0) > 0,
           reviewStartedAt: info?.review?.startedAt ?? null,
           postedAt: info?.postedReview?.at ?? null,
           prTitle: githubDetails?.prTitle ?? null,
@@ -196,15 +195,14 @@ export function DiffPage() {
     setTourStepIndex(TOUR_NOT_STARTED)
   }, [activeTour?.id])
 
-  // A filtered diff disagrees with the forge's own counts, so the page names the difference.
-  const whitespaceNotice = useMemo(() => {
+  // A filtered diff disagrees with the forge's own counts, so the page names the difference beside the title.
+  const whitespaceNote = useMemo(() => {
     if (!hideWhitespace) {
       return null
     }
-    const base = info?.description ?? ''
     const suppressed = diff?.suppressed
     if (!suppressed || (suppressed.files === 0 && suppressed.lines === 0)) {
-      return `${base} · whitespace hidden`
+      return 'Whitespace hidden'
     }
     const parts: string[] = []
     if (suppressed.files > 0) {
@@ -213,8 +211,8 @@ export function DiffPage() {
     if (suppressed.lines > 0) {
       parts.push(`${suppressed.lines} line${suppressed.lines === 1 ? '' : 's'}`)
     }
-    return `${base} · whitespace hidden (${parts.join(', ')} suppressed)`
-  }, [hideWhitespace, info?.description, diff])
+    return `Whitespace hidden: ${parts.join(', ')} left out`
+  }, [hideWhitespace, diff])
 
   const tourMarksByFile = useMemo(() => marksByPath(tourMarks(activeTour)), [activeTour])
 
@@ -396,16 +394,31 @@ export function DiffPage() {
     }
   }, [])
 
-  const getCurrentFilePath = useCallback((): string | null => {
+  const allFilesFolded =
+    !!orderedDiff &&
+    orderedDiff.files.length > 0 &&
+    orderedDiff.files.every(file => collapsedFiles.has(getFilePath(file)))
+
+  /** Folds every file, or opens them all when every one is folded already. */
+  const toggleAllFiles = useCallback(() => {
     if (!orderedDiff) {
-      return null
+      return
     }
-    return getFilePath(orderedDiff.files[currentFileIdx.current])
+    const allPaths = orderedDiff.files.map(f => getFilePath(f))
+    const anyExpanded = allPaths.some(p => !collapsedFiles.has(p))
+    manuallyToggledRef.current = new Set()
+    setCollapsedFiles(anyExpanded ? new Set(allPaths) : new Set())
+  }, [orderedDiff, collapsedFiles])
+
+  const getCurrentFilePath = useCallback((): string | null => {
+    // The index can point past the files after the diff shrank, such as when whitespace is hidden.
+    const file = orderedDiff?.files[currentFileIdx.current]
+    return file ? getFilePath(file) : null
   }, [orderedDiff])
 
   const navigateFile = useCallback(
     (direction: number) => {
-      if (!orderedDiff) {
+      if (!orderedDiff || orderedDiff.files.length === 0) {
         return
       }
       const nextIdx = Math.max(
@@ -413,8 +426,7 @@ export function DiffPage() {
         Math.min(orderedDiff.files.length - 1, currentFileIdx.current + direction),
       )
       currentFileIdx.current = nextIdx
-      const path = getFilePath(orderedDiff.files[nextIdx])
-      diffViewRef.current?.scrollToFile(path)
+      diffViewRef.current?.scrollToFile(getFilePath(orderedDiff.files[nextIdx]))
     },
     [orderedDiff],
   )
@@ -596,19 +608,7 @@ export function DiffPage() {
           handleToggleCollapse(path)
         }
       },
-      onCollapseAll: () => {
-        if (!orderedDiff) {
-          return
-        }
-        const allPaths = orderedDiff.files.map(f => getFilePath(f))
-        const anyExpanded = allPaths.some(p => !collapsedFiles.has(p))
-        manuallyToggledRef.current = new Set()
-        if (anyExpanded) {
-          setCollapsedFiles(new Set(allPaths))
-        } else {
-          setCollapsedFiles(new Set())
-        }
-      },
+      onCollapseAll: toggleAllFiles,
       onToggleReviewed: () => {
         const path = getCurrentFilePath()
         if (!path) {
@@ -706,7 +706,10 @@ export function DiffPage() {
       }
       repoName={info?.name || null}
       branch={info?.branch || null}
-      description={whitespaceNotice ?? info?.description ?? null}
+      description={info?.description ?? null}
+      whitespaceNote={whitespaceNote}
+      allFilesFolded={allFilesFolded}
+      onToggleAllFiles={toggleAllFiles}
       githubDetails={githubDetails}
       reviewInProgress={info?.review?.state === 'reviewing'}
       agentListening={agentListening}

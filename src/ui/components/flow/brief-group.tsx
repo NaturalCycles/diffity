@@ -4,7 +4,7 @@ import type { DiffFile } from '../../../shared/parser/index.js'
 import type { GroupSummary } from '../../lib/file-groups.js'
 import { changeLines, opensInPlace } from '../../lib/file-preview.js'
 import type { Finding } from '../../lib/findings.js'
-import { findingKey } from '../../lib/flow-items.js'
+import { findingKey, isOwnComment } from '../../lib/flow-items.js'
 import { ChevronIcon } from '../icons/chevron-icon.js'
 import { MarkdownContent } from '../layout/markdown-content.js'
 import { DiffLinesTable } from './diff-lines-table.js'
@@ -181,6 +181,9 @@ function FileRow(props: FileRowProps) {
                 <span className="font-semibold text-sm text-text break-words">
                   {finding.title || path}
                 </span>
+                {isOwnComment(finding) && (
+                  <span className="text-xs text-text-secondary">your comment</span>
+                )}
               </div>
               {finding.detail && (
                 <div className="text-sm text-text-secondary">
@@ -192,7 +195,7 @@ function FileRow(props: FileRowProps) {
                 className="self-start text-sm font-semibold text-accent hover:text-accent-hover cursor-pointer"
                 onClick={() => onReviewFinding(findingKey(finding))}
               >
-                Review this finding →
+                {isOwnComment(finding) ? 'Review your comment →' : 'Review this finding →'}
               </button>
             </li>
           ))}

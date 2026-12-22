@@ -12,10 +12,17 @@ interface FlowButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 export function FlowButton(props: FlowButtonProps) {
   const { variant = 'secondary', shortcut, className, children, ...rest } = props
   return (
-    <button type="button" className={cn(flowButtonClass(variant), className)} {...rest}>
+    <button
+      type="button"
+      className={cn(flowButtonClass(variant), className)}
+      aria-keyshortcuts={shortcut}
+      {...rest}
+    >
       {children}
       {shortcut && (
         <kbd
+          aria-hidden="true"
+          title={`Key: ${shortcut}`}
           className={cn(
             'px-1.5 rounded border font-sans text-[11px] font-normal',
             variant === 'primary'

@@ -315,6 +315,38 @@ describe('the browser tab title', () => {
   })
 })
 
+describe('the tab title while the agent answers a question', () => {
+  it('should keep the finished review’s symbol, and leave the working sign to the toolbar', async () => {
+    const review: ReviewRun = {
+      state: 'done',
+      queuedAt: null,
+      startedAt: null,
+      doneAt: null,
+      note: '',
+    }
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const { pathname } = new URL(requestUrl(input), 'http://localhost')
+      if (pathname === '/api/info') {
+        return Promise.resolve(Response.json({ ...info, review }, { status: 200 }))
+      }
+      if (pathname === '/api/live/status') {
+        return Promise.resolve(Response.json({ listening: true, working: 1, calledAt: null }))
+      }
+      return stubbedFetch(input)
+    })
+    try {
+      mountDiffPage()
+
+      await waitFor(() => expect(screen.getByText('Agent working')).toBeTruthy(), {
+        timeout: 4000,
+      })
+      expect(document.title).toBe('● Unstaged changes · repo')
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch)
+    }
+  })
+})
+
 describe('coming back from GitHub', () => {
   it('asks GitHub again while a review sent from the session is pending there', async () => {
     const pending: RepoInfoResponse = {
@@ -575,11 +607,12 @@ describe('reading the diff', () => {
 
       await waitFor(
         () =>
-          expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-            'Unstaged changes · whitespace hidden (1 file, 3 lines suppressed)',
+          expect(screen.getByTestId('whitespace-note').textContent).toBe(
+            'Whitespace hidden: 1 file, 3 lines left out',
           ),
         { timeout: 4000 },
       )
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Unstaged changes')
     } finally {
       vi.stubGlobal('fetch', stubbedFetch)
     }
@@ -711,7 +744,7 @@ describe('the file list', () => {
     }
   })
 
-  it('should close every folder from Collapse all, open them from Expand all, and hide itself from Hide sidebar', async () => {
+  it('should close every folder from Collapse folders, open them from Expand folders, and hide itself from Hide sidebar', async () => {
     mountDiffPage()
     const files = await screen.findByRole(
       'navigation',
@@ -720,10 +753,10 @@ describe('the file list', () => {
     )
     await waitFor(() => expect(files.textContent).toContain('greeter.ts'))
 
-    fireEvent.click(screen.getByTitle('Collapse all'))
+    fireEvent.click(screen.getByTitle('Collapse folders'))
     expect(files.textContent).toContain('src')
     expect(files.textContent).not.toContain('greeter.ts')
-    fireEvent.click(screen.getByTitle('Expand all'))
+    fireEvent.click(screen.getByTitle('Expand folders'))
     expect(files.textContent).toContain('greeter.ts')
 
     fireEvent.click(screen.getByTitle('Hide sidebar'))
@@ -770,6 +803,54 @@ describe('the options menu on the page', () => {
       expect(document.documentElement.dataset['wrapLines']).toBe('true')
     } finally {
       localStorage.clear()
+    }
+  })
+})
+
+describe('the file headers', () => {
+  it('should be headings named by the path, with the filter and its clear button named too', async () => {
+    const user = userEvent.setup()
+    mountDiffPage()
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+      timeout: 4000,
+    })
+
+    expect(screen.getByRole('heading', { level: 2, name: 'src/greeter.ts' })).toBeTruthy()
+    await user.type(screen.getByRole('textbox', { name: 'Filter files' }), 'greet')
+    expect(screen.getByRole('button', { name: 'Clear filter' })).toBeTruthy()
+  })
+})
+
+describe('folding every file', () => {
+  it('should fold all files from the options menu, and open them again from the same item', async () => {
+    mountDiffPage()
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+      timeout: 4000,
+    })
+
+    fireEvent.click(screen.getByTitle('More options'))
+    fireEvent.click(screen.getByRole('button', { name: /^Fold all files/ }))
+    await waitFor(() => expect(document.body.textContent).not.toContain('hello, reviewer'))
+
+    fireEvent.click(screen.getByTitle('More options'))
+    fireEvent.click(screen.getByRole('button', { name: /^Open all files/ }))
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'))
+  })
+})
+
+describe('the file keys on a diff with no files', () => {
+  it('should do nothing, rather than fail, when j, k, x or r is pressed', async () => {
+    const user = userEvent.setup()
+    withDiff({ ...parseDiff(''), suppressed: null })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      mountDiffPage()
+      await waitFor(() => expect(screen.getByText(/No changes/i)).toBeTruthy(), { timeout: 4000 })
+      await user.keyboard('jkxr')
+      expect(errors).not.toHaveBeenCalled()
+    } finally {
+      errors.mockRestore()
+      vi.stubGlobal('fetch', stubbedFetch)
     }
   })
 })

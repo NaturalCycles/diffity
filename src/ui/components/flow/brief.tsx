@@ -19,7 +19,10 @@ interface BriefProps {
   linesChanged: number
   severityCounts: { severity: string | null; count: number }[]
   severities: string[]
+  /** The agent's findings to decide on. */
   findings: number
+  /** The reader's own comments not on the pull request yet, counted apart from the findings. */
+  ownComments: number
   decisions: number
   interfaces: number
   /** Threads already on the pull request, read on their own screen. */
@@ -55,6 +58,7 @@ export function Brief(props: BriefProps) {
     severityCounts,
     severities,
     findings,
+    ownComments,
     decisions,
     interfaces,
     onPr,
@@ -74,7 +78,14 @@ export function Brief(props: BriefProps) {
     onOpenOnPr,
   } = props
   // Without an agent's review the counts would read as its result, unless the reader has items of their own.
-  const showCounts = !unreviewed || findings + decisions + interfaces > 0
+  const showCounts = !unreviewed || findings + ownComments + decisions + interfaces > 0
+  const counts: Record<FlowItemKind, number> = {
+    finding: findings + ownComments,
+    decision: decisions,
+    interface: interfaces,
+  }
+  // Only the first part that has something to start with says "Start here"; the others name where they go.
+  const first = sectionOrder.find(kind => counts[kind] > 0)
 
   function rankOf(severity: string | null) {
     return severity === null ? severities.length : severities.indexOf(severity)
@@ -124,9 +135,14 @@ export function Brief(props: BriefProps) {
                   <EntryCard
                     key={kind}
                     step={index + 1}
-                    title={plural(findings, 'finding')}
+                    title={
+                      ownComments > 0
+                        ? `${plural(findings, 'finding')} · ${ownComments.toLocaleString('en-US')} of your comments`
+                        : plural(findings, 'finding')
+                    }
                     text="Each with the code it is about. Keep it for the PR or dismiss it."
-                    onStart={findings > 0 ? () => onStart('finding') : undefined}
+                    onStart={counts.finding > 0 ? () => onStart('finding') : undefined}
+                    startLabel={kind === first ? undefined : 'Go to findings →'}
                   >
                     {severityCounts.some(entry => entry.severity !== null) && (
                       <span className="flex flex-wrap gap-1.5">
@@ -152,6 +168,7 @@ export function Brief(props: BriefProps) {
                     title={plural(decisions, 'decision')}
                     text="Choices in the control flow that change behaviour. Agree, or question the author."
                     onStart={decisions > 0 ? () => onStart('decision') : undefined}
+                    startLabel={kind === first ? undefined : 'Go to decisions →'}
                   />
                 )
               }
@@ -162,6 +179,7 @@ export function Brief(props: BriefProps) {
                   title={plural(interfaces, 'interface change')}
                   text="Exported signatures, API routes and shared types, shown before and after."
                   onStart={interfaces > 0 ? () => onStart('interface') : undefined}
+                  startLabel={kind === first ? undefined : 'Go to interface changes →'}
                 />
               )
             })}
@@ -261,11 +279,13 @@ interface EntryCardProps {
   text: string
   /** Absent when there is nothing to start: the card is then muted and does nothing. */
   onStart?: () => void
+  /** What the card's link says; "Start here →" by default. */
+  startLabel?: string
   children?: React.ReactNode
 }
 
 function EntryCard(props: EntryCardProps) {
-  const { step, title, text, onStart, children } = props
+  const { step, title, text, onStart, startLabel = 'Start here →', children } = props
   const content = (
     <>
       <span className="text-xs text-text-secondary">Step {step}</span>
@@ -295,7 +315,7 @@ function EntryCard(props: EntryCardProps) {
       onClick={onStart}
     >
       {content}
-      <span className="mt-1 font-semibold text-accent">Start here →</span>
+      <span className="mt-1 font-semibold text-accent">{startLabel}</span>
     </button>
   )
 }

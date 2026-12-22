@@ -145,9 +145,13 @@ describe('authorization code with PKCE', () => {
       headers: { cookie: aliceCookie },
     })
     const html = await page.text()
-    expect(html).toContain('Name given by the client, not verified: <strong>Claude Code</strong>')
+    expect(html).toContain(
+      'The agent calls itself: <strong>Claude Code</strong> <span class="muted">(diffity cannot check this name)</span>',
+    )
     expect(html).toContain('alice@example.com')
-    expect(html).toContain('mint automation tokens that act as you until you revoke them')
+    expect(html).toContain(
+      'create tokens for scheduled runs, which act as you until you revoke them',
+    )
     expect(page.headers.get('content-security-policy')).toContain(
       "form-action 'self' http://127.0.0.1:9",
     )

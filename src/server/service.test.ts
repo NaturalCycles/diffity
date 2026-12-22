@@ -426,6 +426,7 @@ describe('review requests', () => {
     expect(await users.settings(carol)).toEqual({
       ...noFilters,
       gettingStartedDismissed: false,
+      reviewPageOpened: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -435,6 +436,7 @@ describe('review requests', () => {
       skipTitles: ['Bump', 'release'],
       includeDrafts: true,
       gettingStartedDismissed: false,
+      reviewPageOpened: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -447,6 +449,7 @@ describe('review requests', () => {
       skipRepos: ['acme/widgets'],
       hiddenPulls: ['acme/gadgets#7'],
       gettingStartedDismissed: false,
+      reviewPageOpened: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -474,6 +477,7 @@ describe('review requests', () => {
     expect(await users.settings(alice)).toEqual({
       ...noFilters,
       gettingStartedDismissed: false,
+      reviewPageOpened: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })

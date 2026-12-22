@@ -328,4 +328,10 @@ describe('submitLabel', () => {
   ] as const)('%s with %i comments reads %s', (event, comments, label) => {
     expect(submitLabel(event, comments)).toBe(label)
   })
+  it('should say that the summary goes too, once one is written', () => {
+    expect(submitLabel('COMMENT', 2, true)).toBe('Post 2 comments and summary')
+    expect(submitLabel('COMMENT', 0, true)).toBe('Post summary')
+    expect(submitLabel('APPROVE', 1, true)).toBe('Approve with 1 comment and summary')
+    expect(submitLabel('APPROVE', 0, true)).toBe('Approve with summary')
+  })
 })

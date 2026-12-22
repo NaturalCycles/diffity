@@ -270,7 +270,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       const comments = `${result.submitted} comment${result.submitted === 1 ? '' : 's'}`
       const posted = pending
         ? `Started a review on GitHub with ${comments}${skipped}`
-        : `Submitted ${comments} as one review${skipped}`
+        : postedNote(result.submitted, comments, summary.trim() !== '', skipped)
       const filesUrl = result.reviewUrl ?? `${details.prUrl}/files`
       if (pending && tab) {
         tab.location.href = filesUrl
@@ -406,8 +406,21 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     postAnyway,
     update,
     saveDraft,
-    submitLabel: submitLabel(event, chosen.length),
+    submitLabel: submitLabel(event, chosen.length, summary.trim() !== ''),
   }
+}
+
+/** What a submitted review sent, so a review that was only a summary does not read as "0 comments". */
+function postedNote(
+  submitted: number,
+  comments: string,
+  withSummary: boolean,
+  skipped: string,
+): string {
+  if (submitted === 0 && withSummary) {
+    return `Summary posted${skipped}`
+  }
+  return `Submitted ${comments}${withSummary ? ' and the summary' : ''} as one review${skipped}`
 }
 
 const NONE: ReadonlySet<string> = new Set()
