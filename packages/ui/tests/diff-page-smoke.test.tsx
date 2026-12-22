@@ -623,6 +623,50 @@ describe('the options menu on the page', () => {
   });
 });
 
+describe('hidden lines around a hunk', () => {
+  it('should load the file and show the lines above the hunk when they are expanded', async () => {
+    const deepDiff: DiffResponse = {
+      ...parseDiff(`diff --git a/src/deep.ts b/src/deep.ts
+index 1111111..2222222 100644
+--- a/src/deep.ts
++++ b/src/deep.ts
+@@ -10,3 +10,3 @@
+ const before = 1;
+-const value = 'old';
++const value = 'new';
+ const after = 2;
+`),
+      suppressed: null,
+    };
+    const fileLines = Array.from({ length: 30 }, (_, index) => `// hidden line ${index + 1}`);
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/diff') {
+        return Promise.resolve(new Response(JSON.stringify(deepDiff), { status: 200 }));
+      }
+      if (pathname === '/api/threads') {
+        return Promise.resolve(new Response('[]', { status: 200 }));
+      }
+      if (pathname === `/api/file/${encodeURIComponent('src/deep.ts')}`) {
+        return Promise.resolve(new Response(JSON.stringify({ content: fileLines }), { status: 200 }));
+      }
+      return stubbedFetch(input);
+    });
+    try {
+      mountDiffPage();
+      await waitFor(() => expect(document.body.textContent).toContain("const value = 'new';"), { timeout: 4000 });
+      expect(document.body.textContent).not.toContain('// hidden line 9');
+
+      fireEvent.click(screen.getByTitle(/^Expand \d+ lines$/));
+
+      await waitFor(() => expect(document.body.textContent).toContain('// hidden line 9'), { timeout: 4000 });
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
 describe('a comment in the diff', () => {
   it.each(['unified', 'split'] as const)('should save an edit to the comment in the %s view', async view => {
     const requests = recordRequests();

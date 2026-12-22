@@ -21,7 +21,7 @@ runs all of them.
 - [ ] The web session cookie is stored only as a hash and expires after its lifetime or on sign-out. — reviews.test.ts: "keeps only a hash of the web session cookie, and honours expiry and sign-out"
 - [ ] A form post from another site is refused on every form that changes data. — http.test.ts: "refuses a write from another site"
 - [ ] Every answer carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. — http.test.ts: "should mark every answer nosniff, with a same-origin referrer policy"
-- [ ] A user sees no session, thread, comment or tour of another user. — reviews.test.ts: "hides every session, thread, comment and tour of another user"
+- [ ] A user's own lists and lookups hold no session, thread, comment or tour of another user; a shared session opens only through its full link (see Sharing). — reviews.test.ts: "hides every session, thread, comment and tour of another user"
 - [ ] A write aimed at another user's data does not land. — reviews.test.ts: "lets no write of another user land"
 - [ ] An email is allowed by the domain rule, or by an explicit list that replaces it. — config.test.ts: "lets an explicit list replace the domain"
 
@@ -104,7 +104,7 @@ runs all of them.
 
 ## Review page: diff
 
-- [ ] The review page is served to its owner with its base path injected, and to nobody else. — http.test.ts: "serves the UI with its base injected, to its owner only"
+- [ ] The review page is served to its owner with its base path injected; a user who cannot read the repository does not get it (guests are under Sharing). — http.test.ts: "serves the UI with its base injected, to its owner only"
 - [ ] The diff page renders the toolbar, file list, diff, comments and general comments. — diff-page-smoke.test.tsx: "renders every main surface from one stubbed fetch"
 - [ ] A diff with nothing in it says so under the toolbar. — diff-page-smoke.test.tsx: "says when the diff has nothing to show, under the toolbar"
 - [ ] The session title is the page heading in the diff. — toolbar-options-menu.test.tsx: "is the page heading in the diff"
@@ -120,7 +120,7 @@ runs all of them.
 - [ ] A binary file says it is not shown. — diff-page-smoke.test.tsx: "should say that a binary file is not shown"
 - [ ] The file header copies the file's path. — diff-page-smoke.test.tsx: "should copy a file’s path from its header"
 - [ ] An imports-only hunk is dimmed and says why on hover. — file-block-attention.test.tsx: "dims an imports-only hunk and says why"
-- [ ] Hidden lines around a hunk can be expanded from the base file. — http.test.ts: "answers file content at the base"
+- [ ] Hidden lines around a hunk can be expanded from the base file. — diff-page-smoke.test.tsx: "should load the file and show the lines above the hunk when they are expanded"
 - [ ] Keys `u` and `s` switch between unified and split, and `Shift+X` folds or opens every file. — diff-page-smoke.test.tsx: "should fold and open every file with Shift+X and switch the layout with u and s"
 - [ ] The `/` key moves the focus to the file filter. — diff-page-smoke.test.tsx: "should move focus to the file filter with /"
 - [ ] The `?` key opens the keyboard shortcuts and Escape closes them. — diff-page-smoke.test.tsx: "should open the keyboard shortcuts with ? and close them with Escape"
