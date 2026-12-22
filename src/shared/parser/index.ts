@@ -1,5 +1,5 @@
-export { parseDiff } from './parse.js';
-export { computeWordDiff } from './word-diff.js';
+export { parseDiff } from './parse.js'
+export { computeWordDiff } from './word-diff.js'
 export type {
   DiffFile,
   DiffHunk,
@@ -9,4 +9,4 @@ export type {
   LineDiffType,
   ParsedDiff,
   WordDiffSegment,
-} from './types.js';
+} from './types.js'

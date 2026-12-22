@@ -1,28 +1,28 @@
-import { cn } from '../../lib/cn.js';
-import { getStatusColor } from '../../lib/diff-utils.js';
-import { Badge } from './badge.js';
+import { cn } from '../../lib/cn.js'
+import { getStatusColor } from '../../lib/diff-utils.js'
+import { Badge } from './badge.js'
 
 interface StatusBadgeProps {
-  status: string;
-  compact?: boolean;
+  status: string
+  compact?: boolean
 }
 
 function getCompactLabel(status: string): string {
   switch (status) {
     case 'added': {
-      return 'A';
+      return 'A'
     }
     case 'deleted': {
-      return 'D';
+      return 'D'
     }
     case 'renamed': {
-      return 'R';
+      return 'R'
     }
     case 'copied': {
-      return 'C';
+      return 'C'
     }
     default: {
-      return 'M';
+      return 'M'
     }
   }
 }
@@ -30,38 +30,43 @@ function getCompactLabel(status: string): string {
 function getFullLabel(status: string): string {
   switch (status) {
     case 'added': {
-      return 'Added';
+      return 'Added'
     }
     case 'deleted': {
-      return 'Deleted';
+      return 'Deleted'
     }
     case 'renamed': {
-      return 'Renamed';
+      return 'Renamed'
     }
     case 'copied': {
-      return 'Copied';
+      return 'Copied'
     }
     default: {
-      return '';
+      return ''
     }
   }
 }
 
 export function StatusBadge(props: StatusBadgeProps) {
-  const { status, compact } = props;
+  const { status, compact } = props
 
   if (compact) {
     return (
-      <span className={cn('shrink-0 w-[18px] h-[18px] inline-flex items-center justify-center rounded text-[11px] font-bold font-mono', getStatusColor(status))}>
+      <span
+        className={cn(
+          'shrink-0 w-[18px] h-[18px] inline-flex items-center justify-center rounded text-[11px] font-bold font-mono',
+          getStatusColor(status),
+        )}
+      >
         {getCompactLabel(status)}
       </span>
-    );
+    )
   }
 
-  const label = getFullLabel(status);
+  const label = getFullLabel(status)
   if (!label) {
-    return null;
+    return null
   }
 
-  return <Badge className={getStatusColor(status)}>{label}</Badge>;
+  return <Badge className={getStatusColor(status)}>{label}</Badge>
 }

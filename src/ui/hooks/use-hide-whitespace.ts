@@ -1,4 +1,4 @@
-import { usePreference } from './use-preference.js';
+import { usePreference } from './use-preference.js'
 
 /**
  * On by default: whitespace is the formatter's business, so it should not spend a reviewer's
@@ -6,6 +6,6 @@ import { usePreference } from './use-preference.js';
  * the forge does and that must never be silent.
  */
 export function useHideWhitespace() {
-  const [stored, setHideWhitespace] = usePreference('hideWhitespace');
-  return { hideWhitespace: stored ?? true, setHideWhitespace };
+  const [stored, setHideWhitespace] = usePreference('hideWhitespace')
+  return { hideWhitespace: stored ?? true, setHideWhitespace }
 }

@@ -1,32 +1,32 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DiffFile } from '../../../shared/parser/index.js';
-import { getFilePath } from '../../lib/diff-utils.js';
-import { FileTree } from '../tree/file-tree.js';
-import type { FileTreeHandle } from '../tree/file-tree.js';
-import { SidebarIcon } from '../icons/sidebar-icon.js';
-import { SearchIcon } from '../icons/search-icon.js';
-import { XIcon } from '../icons/x-icon.js';
-import { CommentIcon } from '../icons/comment-icon.js';
-import { CollapseAllIcon } from '../icons/collapse-all-icon.js';
-import { ExpandAllIcon } from '../icons/expand-all-icon.js';
-import { ListOrderedIcon } from '../icons/list-ordered-icon.js';
-import { ReviewOrderList } from '../diff/review-order-list.js';
-import type { TourFileStop } from '../../lib/tour-order.js';
-import { isNarrowScreen } from '../../hooks/use-narrow-screen.js';
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { DiffFile } from '../../../shared/parser/index.js'
+import { isNarrowScreen } from '../../hooks/use-narrow-screen.js'
+import { getFilePath } from '../../lib/diff-utils.js'
+import type { TourFileStop } from '../../lib/tour-order.js'
+import { ReviewOrderList } from '../diff/review-order-list.js'
+import { CollapseAllIcon } from '../icons/collapse-all-icon.js'
+import { CommentIcon } from '../icons/comment-icon.js'
+import { ExpandAllIcon } from '../icons/expand-all-icon.js'
+import { ListOrderedIcon } from '../icons/list-ordered-icon.js'
+import { SearchIcon } from '../icons/search-icon.js'
+import { SidebarIcon } from '../icons/sidebar-icon.js'
+import { XIcon } from '../icons/x-icon.js'
+import { FileTree } from '../tree/file-tree.js'
+import type { FileTreeHandle } from '../tree/file-tree.js'
 
 interface SidebarProps {
-  files: DiffFile[];
-  activeFile: string | null;
-  reviewedFiles: Set<string>;
-  commentCountsByFile: Map<string, number>;
-  onFileClick: (path: string) => void;
-  onCommentedFileClick: (path: string) => void;
+  files: DiffFile[]
+  activeFile: string | null
+  reviewedFiles: Set<string>
+  commentCountsByFile: Map<string, number>
+  onFileClick: (path: string) => void
+  onCommentedFileClick: (path: string) => void
   /** Absent when no walkthrough exists for this diff, which hides the ordering toggle. */
   reviewOrder?: {
-    stops: Map<string, TourFileStop>;
-    enabled: boolean;
-    onToggle: () => void;
-  };
+    stops: Map<string, TourFileStop>
+    enabled: boolean
+    onToggle: () => void
+  }
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -38,50 +38,50 @@ export function Sidebar(props: SidebarProps) {
     onFileClick,
     onCommentedFileClick,
     reviewOrder,
-  } = props;
-  const fileTreeRef = useRef<FileTreeHandle>(null);
-  const [search, setSearch] = useState('');
+  } = props
+  const fileTreeRef = useRef<FileTreeHandle>(null)
+  const [search, setSearch] = useState('')
   // A phone has no room for the file list beside the diff, so it starts closed there.
-  const [collapsed, setCollapsed] = useState(isNarrowScreen);
-  const [commentedFilesOnly, setCommentedFilesOnly] = useState(false);
-  const [allExpanded, setAllExpanded] = useState(true);
+  const [collapsed, setCollapsed] = useState(isNarrowScreen)
+  const [commentedFilesOnly, setCommentedFilesOnly] = useState(false)
+  const [allExpanded, setAllExpanded] = useState(true)
 
-  const inReviewOrder = !!reviewOrder?.enabled;
-  const commentedFileCount = commentCountsByFile.size;
-  const commentedFileCountLabel = commentedFileCount > 99 ? '99+' : String(commentedFileCount);
+  const inReviewOrder = !!reviewOrder?.enabled
+  const commentedFileCount = commentCountsByFile.size
+  const commentedFileCountLabel = commentedFileCount > 99 ? '99+' : String(commentedFileCount)
   const countLabel = useMemo(() => {
     if (commentedFilesOnly) {
-      return `${commentedFileCount}/${files.length}`;
+      return `${commentedFileCount}/${files.length}`
     }
     if (reviewedFiles.size > 0) {
-      return `${reviewedFiles.size}/${files.length}`;
+      return `${reviewedFiles.size}/${files.length}`
     }
-    return `${files.length}`;
-  }, [commentedFilesOnly, commentedFileCount, files.length, reviewedFiles.size]);
+    return `${files.length}`
+  }, [commentedFilesOnly, commentedFileCount, files.length, reviewedFiles.size])
 
   useEffect(() => {
     if (commentedFileCount === 0 && commentedFilesOnly) {
-      setCommentedFilesOnly(false);
+      setCommentedFilesOnly(false)
     }
-  }, [commentedFileCount, commentedFilesOnly]);
+  }, [commentedFileCount, commentedFilesOnly])
 
   const visibleFiles = useMemo(() => {
-    const needle = search.trim().toLowerCase();
+    const needle = search.trim().toLowerCase()
     return files.filter(file => {
-      const path = getFilePath(file);
+      const path = getFilePath(file)
       if (commentedFilesOnly && !commentCountsByFile.has(path)) {
-        return false;
+        return false
       }
-      return !needle || path.toLowerCase().includes(needle);
-    });
-  }, [files, search, commentedFilesOnly, commentCountsByFile]);
+      return !needle || path.toLowerCase().includes(needle)
+    })
+  }, [files, search, commentedFilesOnly, commentCountsByFile])
 
   function handleTreeFileClick(path: string) {
     if (commentedFilesOnly && commentCountsByFile.has(path)) {
-      onCommentedFileClick(path);
-      return;
+      onCommentedFileClick(path)
+      return
     }
-    onFileClick(path);
+    onFileClick(path)
   }
 
   if (collapsed) {
@@ -95,11 +95,14 @@ export function Sidebar(props: SidebarProps) {
           <SidebarIcon className="w-4 h-4" />
         </button>
       </div>
-    );
+    )
   }
 
   return (
-    <nav aria-label="Changed files" className="w-72 min-w-72 border-r border-border bg-bg-secondary flex flex-col overflow-hidden">
+    <nav
+      aria-label="Changed files"
+      className="w-72 min-w-72 border-r border-border bg-bg-secondary flex flex-col overflow-hidden"
+    >
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-border">
         <span className="text-xs font-medium text-text-secondary flex items-center gap-2 uppercase tracking-wider">
           {inReviewOrder ? 'Review order' : 'Files'}
@@ -111,7 +114,9 @@ export function Sidebar(props: SidebarProps) {
           {reviewOrder && (
             <button
               className={`p-1 rounded-md cursor-pointer ${
-                inReviewOrder ? 'text-accent bg-accent/10' : 'text-text-muted hover:text-text hover:bg-hover'
+                inReviewOrder
+                  ? 'text-accent bg-accent/10'
+                  : 'text-text-muted hover:text-text hover:bg-hover'
               }`}
               onClick={reviewOrder.onToggle}
               title={inReviewOrder ? 'Sort files alphabetically' : 'Sort files in review order'}
@@ -125,9 +130,9 @@ export function Sidebar(props: SidebarProps) {
               className="p-1 rounded-md text-text-muted hover:text-text hover:bg-hover cursor-pointer"
               onClick={() => {
                 if (allExpanded) {
-                  fileTreeRef.current?.collapseAll();
+                  fileTreeRef.current?.collapseAll()
                 } else {
-                  fileTreeRef.current?.expandAll();
+                  fileTreeRef.current?.expandAll()
                 }
               }}
               title={allExpanded ? 'Collapse all' : 'Expand all'}
@@ -174,7 +179,7 @@ export function Sidebar(props: SidebarProps) {
                 ? 'border-accent bg-accent/8 text-accent'
                 : 'border-border bg-bg hover:bg-hover text-text-secondary hover:text-text'
             }`}
-            onClick={() => setCommentedFilesOnly((prev) => !prev)}
+            onClick={() => setCommentedFilesOnly(prev => !prev)}
             title={commentedFilesOnly ? 'Show all files' : 'Show only files with open comments'}
             aria-pressed={commentedFilesOnly}
             aria-label={`${commentedFilesOnly ? 'Show all files' : 'Show only files with open comments'} (${commentedFileCountLabel} files)`}
@@ -182,9 +187,7 @@ export function Sidebar(props: SidebarProps) {
             <CommentIcon className="w-3.5 h-3.5" />
             <span
               className={`inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-semibold leading-none tabular-nums ${
-                commentedFilesOnly
-                  ? 'bg-bg text-accent'
-                  : 'bg-bg-tertiary text-text-secondary'
+                commentedFilesOnly ? 'bg-bg text-accent' : 'bg-bg-tertiary text-text-secondary'
               }`}
             >
               {commentedFileCountLabel}
@@ -215,5 +218,5 @@ export function Sidebar(props: SidebarProps) {
         />
       )}
     </nav>
-  );
+  )
 }

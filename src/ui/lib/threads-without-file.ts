@@ -1,5 +1,5 @@
-import type { CommentThread } from '../components/comments/types.js';
-import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types.js';
+import type { CommentThread } from '../components/comments/types.js'
+import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types.js'
 
 /**
  * Findings whose file is not in the diff at all.
@@ -12,13 +12,16 @@ import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/commen
  * Resolved threads are left out: they have been dealt with, and the file going away is no reason to
  * ask about them again.
  */
-export function threadsWithoutFile(threads: CommentThread[], diffPaths: Iterable<string>): CommentThread[] {
-  const present = new Set(diffPaths);
+export function threadsWithoutFile(
+  threads: CommentThread[],
+  diffPaths: Iterable<string>,
+): CommentThread[] {
+  const present = new Set(diffPaths)
 
   return threads.filter(
     thread =>
-      thread.filePath !== GENERAL_THREAD_FILE_PATH
-      && !isThreadResolved(thread)
-      && !present.has(thread.filePath),
-  );
+      thread.filePath !== GENERAL_THREAD_FILE_PATH &&
+      !isThreadResolved(thread) &&
+      !present.has(thread.filePath),
+  )
 }

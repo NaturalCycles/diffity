@@ -1,29 +1,31 @@
-import { useEffect, useState } from 'react';
-import type { CommentThread as CommentThreadType } from './types.js';
-import { DEFAULT_AUTHOR, isThreadResolved } from './types.js';
-import type { CommentActions } from '../../hooks/use-comment-actions.js';
-import { CommentIcon } from '../icons/comment-icon.js';
-import { ChevronIcon } from '../icons/chevron-icon.js';
-import { ThreadBadge } from '../ui/thread-badge.js';
-import { ThreadCard } from './thread-card.js';
+import { useEffect, useState } from 'react'
+import type { CommentActions } from '../../hooks/use-comment-actions.js'
+import { ChevronIcon } from '../icons/chevron-icon.js'
+import { CommentIcon } from '../icons/comment-icon.js'
+import { ThreadBadge } from '../ui/thread-badge.js'
+import { ThreadCard } from './thread-card.js'
+import type { CommentThread as CommentThreadType } from './types.js'
+import { DEFAULT_AUTHOR, isThreadResolved } from './types.js'
 
 interface OrphanedThreadsProps {
-  threads: CommentThreadType[];
-  commentActions: CommentActions;
+  threads: CommentThreadType[]
+  commentActions: CommentActions
 }
 
 export function OrphanedThreads(props: OrphanedThreadsProps) {
-  const { threads, commentActions } = props;
-  const [isExpanded, setIsExpanded] = useState(() => threads.some(thread => !isThreadResolved(thread)));
+  const { threads, commentActions } = props
+  const [isExpanded, setIsExpanded] = useState(() =>
+    threads.some(thread => !isThreadResolved(thread)),
+  )
 
   useEffect(() => {
     if (threads.some(thread => !isThreadResolved(thread))) {
-      setIsExpanded(true);
+      setIsExpanded(true)
     }
-  }, [threads]);
+  }, [threads])
 
   if (threads.length === 0) {
-    return null;
+    return null
   }
 
   return (
@@ -41,21 +43,22 @@ export function OrphanedThreads(props: OrphanedThreadsProps) {
       </button>
       {isExpanded && (
         <div className="px-4 pb-3 space-y-2">
-          {threads.map((thread) => {
-            const lineLabel = thread.startLine === thread.endLine
-              ? `Line ${thread.startLine}`
-              : `Lines ${thread.startLine}–${thread.endLine}`;
+          {threads.map(thread => {
+            const lineLabel =
+              thread.startLine === thread.endLine
+                ? `Line ${thread.startLine}`
+                : `Lines ${thread.startLine}–${thread.endLine}`
 
             // Ask and Act stay off: the agent would be pointed at an anchor the diff no longer has.
             return (
               <ThreadCard
                 key={thread.id}
                 thread={thread}
-                onReply={(body) => commentActions.addReply(thread.id, body, DEFAULT_AUTHOR)}
+                onReply={body => commentActions.addReply(thread.id, body, DEFAULT_AUTHOR)}
                 onResolve={() => commentActions.resolveThread(thread.id)}
                 onUnresolve={() => commentActions.unresolveThread(thread.id)}
                 onEditComment={(commentId, body) => commentActions.editComment(commentId, body)}
-                onDeleteComment={(commentId) => commentActions.deleteComment(thread.id, commentId)}
+                onDeleteComment={commentId => commentActions.deleteComment(thread.id, commentId)}
                 onDeleteThread={() => commentActions.deleteThread(thread.id)}
                 className="border border-border max-w-[700px]"
                 headerLeft={
@@ -69,13 +72,15 @@ export function OrphanedThreads(props: OrphanedThreadsProps) {
                 }
               >
                 {thread.anchorContent && (
-                  <pre className="px-3 py-2 text-xs font-mono text-text-muted bg-bg-tertiary/50 border-b border-border overflow-x-auto whitespace-pre max-h-24 overflow-y-auto">{thread.anchorContent}</pre>
+                  <pre className="px-3 py-2 text-xs font-mono text-text-muted bg-bg-tertiary/50 border-b border-border overflow-x-auto whitespace-pre max-h-24 overflow-y-auto">
+                    {thread.anchorContent}
+                  </pre>
                 )}
               </ThreadCard>
-            );
+            )
           })}
         </div>
       )}
     </div>
-  );
+  )
 }

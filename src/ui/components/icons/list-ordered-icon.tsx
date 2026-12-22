@@ -14,5 +14,5 @@ export function ListOrderedIcon(props: { className?: string }) {
       <path d="M2 3.5h1V6M2 6h2" />
       <path d="M2 10h2v2H2v1.5h2" />
     </svg>
-  );
+  )
 }

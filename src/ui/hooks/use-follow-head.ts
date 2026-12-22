@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import type { MovedOn } from '../lib/api.js';
-import { advanceAndGo } from '../lib/session-head.js';
-import { readPageState, safeToLeave } from '../lib/sign-in.js';
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import type { MovedOn } from '../lib/api.js'
+import { advanceAndGo } from '../lib/session-head.js'
+import { readPageState, safeToLeave } from '../lib/sign-in.js'
 
 /** A review for the pull request held by the page, which a move to a newer head must not lose. */
 export interface FollowedReview {
-  dirty: boolean;
-  submitting: boolean;
-  saveDraft: (nextSessionId: string) => void;
+  dirty: boolean
+  submitting: boolean
+  saveDraft: (nextSessionId: string) => void
 }
 
 function postDialogOpen(doc: Document = document): boolean {
-  return doc.querySelector('[data-post-dialog]') !== null;
+  return doc.querySelector('[data-post-dialog]') !== null
 }
 
 /**
@@ -31,81 +31,84 @@ export function useFollowHead(
   reviewing = false,
   review?: FollowedReview,
 ) {
-  const checked = useRef(false);
+  const checked = useRef(false)
   // Read when the server answers, which can be after a review was asked for meanwhile.
-  const reviewingNow = useRef(reviewing);
-  reviewingNow.current = reviewing;
-  const reviewNow = useRef(review);
-  reviewNow.current = review;
-  const inFlight = useRef(false);
-  const [updating, setUpdating] = useState(false);
+  const reviewingNow = useRef(reviewing)
+  reviewingNow.current = reviewing
+  const reviewNow = useRef(review)
+  reviewNow.current = review
+  const inFlight = useRef(false)
+  const [updating, setUpdating] = useState(false)
 
-  const update = useCallback(async (mayLeave?: () => boolean, beforeLeaving?: (next: string) => void) => {
-    if (!sessionId || inFlight.current) {
-      return;
-    }
-    inFlight.current = true;
-    setUpdating(true);
-    try {
-      if (!(await advanceAndGo(sessionId, beforeLeaving, mayLeave))) {
-        inFlight.current = false;
-        setUpdating(false);
+  const update = useCallback(
+    async (mayLeave?: () => boolean, beforeLeaving?: (next: string) => void) => {
+      if (!sessionId || inFlight.current) {
+        return
       }
-    } catch (err) {
-      inFlight.current = false;
-      setUpdating(false);
-      toast.error('Could not update to the pull request’s current head', {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    }
-  }, [sessionId]);
+      inFlight.current = true
+      setUpdating(true)
+      try {
+        if (!(await advanceAndGo(sessionId, beforeLeaving, mayLeave))) {
+          inFlight.current = false
+          setUpdating(false)
+        }
+      } catch (err) {
+        inFlight.current = false
+        setUpdating(false)
+        toast.error('Could not update to the pull request’s current head', {
+          description: err instanceof Error ? err.message : undefined,
+        })
+      }
+    },
+    [sessionId],
+  )
 
   const followIfUnattended = useCallback(() => {
     function unattended() {
-      return !reviewingNow.current && safeToLeave(readPageState()) && !postDialogOpen();
+      return !reviewingNow.current && safeToLeave(readPageState()) && !postDialogOpen()
     }
-    
-if (!movedOn || !unattended()) {
-      return;
+
+    if (!movedOn || !unattended()) {
+      return
     }
-    void update(unattended);
-  }, [movedOn, update]);
+    void update(unattended)
+  }, [movedOn, update])
 
   useEffect(() => {
     if (!sessionId) {
-      return;
+      return
     }
     if (!checked.current) {
-      checked.current = true;
+      checked.current = true
       if (movedOn && !reviewing) {
-        void update(() => !reviewingNow.current && safeToLeave(readPageState()));
+        void update(() => !reviewingNow.current && safeToLeave(readPageState()))
       }
-      return;
+      return
     }
     if (document.visibilityState === 'hidden') {
-      followIfUnattended();
+      followIfUnattended()
     }
-  }, [sessionId, movedOn, reviewing, update, followIfUnattended]);
+  }, [sessionId, movedOn, reviewing, update, followIfUnattended])
 
   useEffect(() => {
-    document.addEventListener('visibilitychange', followIfUnattended);
-    return () => document.removeEventListener('visibilitychange', followIfUnattended);
-  }, [followIfUnattended]);
+    document.addEventListener('visibilitychange', followIfUnattended)
+    return () => document.removeEventListener('visibilitychange', followIfUnattended)
+  }, [followIfUnattended])
 
   /** The reader's own update: a changed review goes along as a draft; none while it is being submitted. */
   const updateAsked = useCallback(() => {
-    const held = reviewNow.current;
+    const held = reviewNow.current
     if (held?.submitting) {
-      return;
+      return
     }
     // Read when the server has answered: the review can still be edited while the request runs.
     void update(undefined, next => {
-      const latest = reviewNow.current;
+      const latest = reviewNow.current
       if (latest?.dirty) {
-        latest.saveDraft(next);
+        latest.saveDraft(next)
       }
-    });
-  }, [update]);
+    })
+  }, [update])
 
-  return { movedOn: movedOn ?? null, updating, update: updateAsked };
+  return { movedOn: movedOn ?? null, updating, update: updateAsked }
 }

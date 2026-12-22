@@ -24,8 +24,8 @@ jobs:
   gate:
     # `test` also runs on pull requests, whose branch can be named develop in a fork.
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -189,7 +189,8 @@ jobs:
         env:
           SLACK_API_TOKEN: ${{ secrets.SLACK_API_TOKEN }}
           OUTCOME: ${{ steps.deploy.outcome }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ "$OUTCOME" = success ]; then text="diffity deployed to Cloud Run"; else text="diffity deployment failed: $RUN_URL"; fi
           curl -sS -X POST https://slack.com/api/chat.postMessage \

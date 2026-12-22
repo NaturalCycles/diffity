@@ -1,30 +1,32 @@
-import { useCopy } from '../../hooks/use-copy.js';
-import { useThreadNavigation } from '../../hooks/use-thread-navigation.js';
-import type { CommentThread } from './types.js';
-import { CopyIcon } from '../icons/copy-icon.js';
-import { CheckIcon } from '../icons/check-icon.js';
-import { ChevronUpIcon } from '../icons/chevron-up-icon.js';
-import { ChevronDownIcon } from '../icons/chevron-down-icon.js';
-import { SkipToStartIcon } from '../icons/skip-to-start-icon.js';
+import { useCopy } from '../../hooks/use-copy.js'
+import { useThreadNavigation } from '../../hooks/use-thread-navigation.js'
+import { CheckIcon } from '../icons/check-icon.js'
+import { ChevronDownIcon } from '../icons/chevron-down-icon.js'
+import { ChevronUpIcon } from '../icons/chevron-up-icon.js'
+import { CopyIcon } from '../icons/copy-icon.js'
+import { SkipToStartIcon } from '../icons/skip-to-start-icon.js'
+import type { CommentThread } from './types.js'
 
 interface CommentToolbarActionsProps {
-  threads: CommentThread[];
-  onScrollToThread: (threadId: string, filePath: string) => void;
-  formatForCopy: () => string;
+  threads: CommentThread[]
+  onScrollToThread: (threadId: string, filePath: string) => void
+  formatForCopy: () => string
 }
 
 export function CommentToolbarActions(props: CommentToolbarActionsProps) {
-  const {
-    threads,
-    onScrollToThread,
-    formatForCopy,
-  } = props;
+  const { threads, onScrollToThread, formatForCopy } = props
 
-  const { copied, copy } = useCopy();
-  const { currentIndex, count: unresolvedCount, goToFirst, goToPrevious, goToNext } = useThreadNavigation(threads, onScrollToThread);
+  const { copied, copy } = useCopy()
+  const {
+    currentIndex,
+    count: unresolvedCount,
+    goToFirst,
+    goToPrevious,
+    goToNext,
+  } = useThreadNavigation(threads, onScrollToThread)
 
   if (unresolvedCount === 0) {
-    return null;
+    return null
   }
 
   return (
@@ -79,5 +81,5 @@ export function CommentToolbarActions(props: CommentToolbarActionsProps) {
         </button>
       </div>
     </>
-  );
+  )
 }

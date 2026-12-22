@@ -1,8 +1,8 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
-import type { DiffHunk, DiffLine } from '../../../shared/parser/index.js';
-import { HunkBlock } from './hunk-block.js';
-import { HunkBlockSplit } from './hunk-block-split.js';
+import { render, cleanup } from '@testing-library/react'
+import { describe, it, expect, afterEach } from 'vitest'
+import type { DiffHunk, DiffLine } from '../../../shared/parser/index.js'
+import { HunkBlockSplit } from './hunk-block-split.js'
+import { HunkBlock } from './hunk-block.js'
 
 function line(type: DiffLine['type'], content: string, num: number): DiffLine {
   return {
@@ -10,7 +10,7 @@ function line(type: DiffLine['type'], content: string, num: number): DiffLine {
     content,
     oldLineNumber: type === 'add' ? null : num,
     newLineNumber: type === 'delete' ? null : num,
-  };
+  }
 }
 
 const hunk: DiffHunk = {
@@ -20,42 +20,44 @@ const hunk: DiffHunk = {
   newStart: 1,
   newCount: 2,
   lines: [line('context', 'const a = 1;', 1), line('add', 'const b = 2;', 2)],
-};
+}
 
 // A tbody cannot live in a div, so the component gets a real table to render into.
 function renderInTable(element: React.ReactElement) {
-  const table = document.createElement('table');
-  document.body.append(table);
-  return render(element, { container: table });
+  const table = document.createElement('table')
+  document.body.append(table)
+  return render(element, { container: table })
 }
 
-afterEach(cleanup);
+afterEach(cleanup)
 
 describe.each([
   ['unified', HunkBlock],
   ['split', HunkBlockSplit],
 ])('%s hunk renderer', (_name, Component) => {
   it('renders without throwing when no attention is passed', () => {
-    expect(() => renderInTable(<Component hunk={hunk} />)).not.toThrow();
-  });
+    expect(() => renderInTable(<Component hunk={hunk} />)).not.toThrow()
+  })
 
   it('puts the attention class on every row group of the hunk', () => {
-    renderInTable(<Component hunk={hunk} attentionClass="opacity-45" attentionTitle="Dimmed: imports only" />);
+    renderInTable(
+      <Component hunk={hunk} attentionClass="opacity-45" attentionTitle="Dimmed: imports only" />,
+    )
 
-    const bodies = Array.from(document.querySelectorAll('tbody'));
-    expect(bodies.length).toBeGreaterThan(0);
+    const bodies = Array.from(document.querySelectorAll('tbody'))
+    expect(bodies.length).toBeGreaterThan(0)
     for (const body of bodies) {
-      expect(body.className).toContain('opacity-45');
-      expect(body.getAttribute('title')).toBe('Dimmed: imports only');
+      expect(body.className).toContain('opacity-45')
+      expect(body.getAttribute('title')).toBe('Dimmed: imports only')
     }
-  });
+  })
 
   it('leaves the row groups unmarked when the hunk needs no attention', () => {
-    renderInTable(<Component hunk={hunk} />);
+    renderInTable(<Component hunk={hunk} />)
 
     for (const body of Array.from(document.querySelectorAll('tbody'))) {
-      expect(body.className).not.toContain('opacity-45');
-      expect(body.getAttribute('title')).toBeNull();
+      expect(body.className).not.toContain('opacity-45')
+      expect(body.getAttribute('title')).toBeNull()
     }
-  });
-});
+  })
+})

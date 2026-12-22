@@ -1,9 +1,9 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
-import { ThreadCard } from './thread-card.js';
-import type { CommentThread } from './types.js';
+import { render, cleanup, screen } from '@testing-library/react'
+import { describe, it, expect, afterEach } from 'vitest'
+import { ThreadCard } from './thread-card.js'
+import type { CommentThread } from './types.js'
 
-afterEach(cleanup);
+afterEach(cleanup)
 
 function thread(over: Partial<CommentThread> = {}): CommentThread {
   return {
@@ -13,34 +13,41 @@ function thread(over: Partial<CommentThread> = {}): CommentThread {
     startLine: 51,
     endLine: 54,
     status: 'open',
-    comments: [{
-      id: 'c0',
-      author: { name: 'Agent', type: 'agent' },
-      body: 'Do we need .allowAdditionalProperties() here?',
-      createdAt: new Date().toISOString(),
-    }],
+    comments: [
+      {
+        id: 'c0',
+        author: { name: 'Agent', type: 'agent' },
+        body: 'Do we need .allowAdditionalProperties() here?',
+        createdAt: new Date().toISOString(),
+      },
+    ],
     ...over,
-  } as CommentThread;
+  } as CommentThread
 }
 
 function show(t: CommentThread) {
   render(
-    <ThreadCard thread={t} onEditComment={() => {}} onDeleteComment={() => {}} onDeleteThread={() => {}} />,
-  );
+    <ThreadCard
+      thread={t}
+      onEditComment={() => {}}
+      onDeleteComment={() => {}}
+      onDeleteThread={() => {}}
+    />,
+  )
 }
 
 describe('the card says whether a finding has been sent', () => {
   it('marks one that was, with the time it landed', () => {
-    const at = new Date();
-    at.setHours(15, 37, 0, 0);
-    show(thread({ submittedAt: at.toISOString() }));
+    const at = new Date()
+    at.setHours(15, 37, 0, 0)
+    show(thread({ submittedAt: at.toISOString() }))
 
-    expect(screen.getByTestId('submitted-marker').textContent).toBe('Posted to GitHub 15:37');
-  });
+    expect(screen.getByTestId('submitted-marker').textContent).toBe('Posted to GitHub 15:37')
+  })
 
   it('says nothing on one that was not', () => {
-    show(thread());
+    show(thread())
 
-    expect(screen.queryByTestId('submitted-marker')).toBeNull();
-  });
-});
+    expect(screen.queryByTestId('submitted-marker')).toBeNull()
+  })
+})

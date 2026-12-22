@@ -4,17 +4,22 @@
  * will do it — and without this it springs open each time, undoing a reader who had closed it.
  */
 export function panelStateKey(panel: string, repoRoot: string): string {
-  return `diffity:panel:${panel}:${repoRoot}`;
+  return `diffity:panel:${panel}:${repoRoot}`
 }
 
 export function readPanelOpen(storage: Storage, panel: string, repoRoot: string): boolean {
-  return storage.getItem(panelStateKey(panel, repoRoot)) !== 'closed';
+  return storage.getItem(panelStateKey(panel, repoRoot)) !== 'closed'
 }
 
-export function writePanelOpen(storage: Storage, panel: string, repoRoot: string, open: boolean): void {
+export function writePanelOpen(
+  storage: Storage,
+  panel: string,
+  repoRoot: string,
+  open: boolean,
+): void {
   if (open) {
-    storage.removeItem(panelStateKey(panel, repoRoot));
-    return;
+    storage.removeItem(panelStateKey(panel, repoRoot))
+    return
   }
-  storage.setItem(panelStateKey(panel, repoRoot), 'closed');
+  storage.setItem(panelStateKey(panel, repoRoot), 'closed')
 }

@@ -1,11 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import type { ReviewState } from '../lib/api.js';
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useRef, useState } from 'react'
+import type { ReviewState } from '../lib/api.js'
 
-export const ARRIVAL_QUERY_KEYS = [['diff'], ['threads'], ['tours'], ['repo-info']];
+export const ARRIVAL_QUERY_KEYS = [['diff'], ['threads'], ['tours'], ['repo-info']]
 
 export function isReviewPending(state: ReviewState | undefined): boolean {
-  return state === 'queued' || state === 'claimed' || state === 'reviewing';
+  return state === 'queued' || state === 'claimed' || state === 'reviewing'
 }
 
 /**
@@ -13,28 +13,28 @@ export function isReviewPending(state: ReviewState | undefined): boolean {
  * in with `reload`, rather than having the file list reorder underneath them.
  */
 export function useReviewArrival(state: ReviewState) {
-  const queryClient = useQueryClient();
-  const pending = isReviewPending(state);
-  const [watching, setWatching] = useState(pending);
+  const queryClient = useQueryClient()
+  const pending = isReviewPending(state)
+  const [watching, setWatching] = useState(pending)
   if (pending && !watching) {
-    setWatching(true);
+    setWatching(true)
   }
 
   const reload = useCallback(() => {
-    setWatching(false);
+    setWatching(false)
     for (const queryKey of ARRIVAL_QUERY_KEYS) {
-      void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey })
     }
-  }, [queryClient]);
+  }, [queryClient])
 
-  return { watching: watching || pending, ready: watching && state === 'done', reload };
+  return { watching: watching || pending, ready: watching && state === 'done', reload }
 }
 
 /** The value as it was when `hold` began, until it ends. */
 export function useHeld<T>(value: T, hold: boolean): T {
-  const held = useRef(value);
+  const held = useRef(value)
   if (!hold) {
-    held.current = value;
+    held.current = value
   }
-  return held.current;
+  return held.current
 }

@@ -1,24 +1,24 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { RefObject } from 'react';
-import { CLAMPED_HEIGHT, exceedsClamp } from '../../lib/clamp.js';
-import { cn } from '../../lib/cn.js';
-import { MarkdownContent } from '../layout/markdown-content.js';
+import { useEffect, useId, useRef, useState } from 'react'
+import type { RefObject } from 'react'
+import { CLAMPED_HEIGHT, exceedsClamp } from '../../lib/clamp.js'
+import { cn } from '../../lib/cn.js'
+import { MarkdownContent } from '../layout/markdown-content.js'
 
 /** The last line fades out, so a cut-off comment does not read as one that ends there. */
-const FADE = 'linear-gradient(to bottom, black 70%, transparent)';
-const COLLAPSED_STYLE = { maxHeight: CLAMPED_HEIGHT, maskImage: FADE, WebkitMaskImage: FADE };
+const FADE = 'linear-gradient(to bottom, black 70%, transparent)'
+const COLLAPSED_STYLE = { maxHeight: CLAMPED_HEIGHT, maskImage: FADE, WebkitMaskImage: FADE }
 
 /**
  * Markdown cut to about four lines, with a toggle to show the rest. The toggle is there only when
  * the content is really taller than the clamp, which is measured again whenever its size changes.
  */
 export function ClampedMarkdown(props: { content: string; className?: string }) {
-  const { content, className } = props;
-  const contentRef = useRef<HTMLDivElement>(null);
-  const clamped = useExceedsClamp(contentRef);
-  const [expanded, setExpanded] = useState(false);
-  const regionId = useId();
-  const collapsed = clamped && !expanded;
+  const { content, className } = props
+  const contentRef = useRef<HTMLDivElement>(null)
+  const clamped = useExceedsClamp(contentRef)
+  const [expanded, setExpanded] = useState(false)
+  const regionId = useId()
+  const collapsed = clamped && !expanded
 
   return (
     <div className={cn('flex flex-col gap-1 min-w-0', className)}>
@@ -46,29 +46,29 @@ export function ClampedMarkdown(props: { content: string; className?: string }) 
         </button>
       )}
     </div>
-  );
+  )
 }
 
 /** Whether the element's content is taller than the clamp, measured on mount and on every resize. */
 function useExceedsClamp(ref: RefObject<HTMLElement | null>): boolean {
-  const [exceeds, setExceeds] = useState(false);
+  const [exceeds, setExceeds] = useState(false)
 
   useEffect(() => {
-    const element = ref.current;
+    const element = ref.current
     if (!element) {
-      return;
+      return
     }
     // oxlint-disable-next-line func-style -- an arrow keeps the narrowing of `element` above
-    const measure = () => setExceeds(exceedsClamp(element));
-    measure();
+    const measure = () => setExceeds(exceedsClamp(element))
+    measure()
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
     }
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [ref])
 
-  return exceeds;
+  return exceeds
 }

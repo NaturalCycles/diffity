@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
-import { createHighlighter } from 'shiki';
-import type { Highlighter, BundledLanguage } from 'shiki';
+import { useState, useEffect, useCallback } from 'react'
+import { createHighlighter } from 'shiki'
+import type { Highlighter, BundledLanguage } from 'shiki'
 
 const LANG_MAP: Record<string, BundledLanguage> = {
   ts: 'typescript',
@@ -105,7 +105,7 @@ const LANG_MAP: Record<string, BundledLanguage> = {
   glsl: 'glsl',
   hlsl: 'hlsl',
   wgsl: 'wgsl',
-};
+}
 
 const FILENAME_MAP: Record<string, BundledLanguage> = {
   dockerfile: 'dockerfile',
@@ -115,76 +115,76 @@ const FILENAME_MAP: Record<string, BundledLanguage> = {
   rakefile: 'ruby',
   justfile: 'just',
   vagrantfile: 'ruby',
-};
+}
 
 function getLang(filePath: string): BundledLanguage | null {
-  const ext = filePath.split('.').pop()?.toLowerCase() || '';
-  const fileName = filePath.split('/').pop()?.toLowerCase() || '';
+  const ext = filePath.split('.').pop()?.toLowerCase() || ''
+  const fileName = filePath.split('/').pop()?.toLowerCase() || ''
 
-  const fileNameMatch = FILENAME_MAP[fileName];
+  const fileNameMatch = FILENAME_MAP[fileName]
   if (fileNameMatch) {
-    return fileNameMatch;
+    return fileNameMatch
   }
 
-  return LANG_MAP[ext] || null;
+  return LANG_MAP[ext] || null
 }
 
 const ALL_LANGS: BundledLanguage[] = [
-  ...new Set([
-    ...Object.values(LANG_MAP),
-    ...Object.values(FILENAME_MAP),
-  ]),
-];
+  ...new Set([...Object.values(LANG_MAP), ...Object.values(FILENAME_MAP)]),
+]
 
-let highlighterPromise: Promise<Highlighter> | null = null;
+let highlighterPromise: Promise<Highlighter> | null = null
 
- async function getHighlighter(): Promise<Highlighter> {
+async function getHighlighter(): Promise<Highlighter> {
   highlighterPromise ||= createHighlighter({
     themes: ['github-light', 'github-dark'],
     langs: ALL_LANGS,
-  });
-  return highlighterPromise;
+  })
+  return highlighterPromise
 }
 
 export interface HighlightedTokens {
-  tokens: { text: string; color?: string }[];
+  tokens: { text: string; color?: string }[]
 }
 
 export function useHighlighter() {
-  const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
+  const [highlighter, setHighlighter] = useState<Highlighter | null>(null)
 
   useEffect(() => {
-    void getHighlighter().then(setHighlighter);
-  }, []);
+    void getHighlighter().then(setHighlighter)
+  }, [])
 
-  const highlight = useCallback((code: string, filePath: string, theme: 'light' | 'dark'): HighlightedTokens[] | null => {
-    if (!highlighter) {
-      return null;
-    }
+  const highlight = useCallback(
+    (code: string, filePath: string, theme: 'light' | 'dark'): HighlightedTokens[] | null => {
+      if (!highlighter) {
+        return null
+      }
 
-    const lang = getLang(filePath);
-    if (!lang) {
-      return null;
-    }
+      const lang = getLang(filePath)
+      if (!lang) {
+        return null
+      }
 
-    const shikiTheme = theme === 'dark' ? 'github-dark' : 'github-light';
+      const shikiTheme = theme === 'dark' ? 'github-dark' : 'github-light'
 
-    try {
-      const result = highlighter.codeToTokens(code, {
-        lang,
-        theme: shikiTheme,
-      });
+      try {
+        const result = highlighter.codeToTokens(code, {
+          lang,
+          theme: shikiTheme,
+        })
 
-      return result.tokens.map(line => ({
-        tokens: line.map(token => ({
-          text: token.content,
-          color: token.color,
-        })),
-      }));
-    } catch {
-      return null;
-    }
-  }, [highlighter]);
+        return result.tokens.map(line => ({
+          tokens: line.map(token => ({
+            text: token.content,
+            color: token.color,
+          })),
+        }))
+      } catch {
+        return null
+      }
+    },
+    [highlighter],
+  )
 
-  return { highlight, ready: highlighter !== null };
+  return { highlight, ready: highlighter !== null }
 }

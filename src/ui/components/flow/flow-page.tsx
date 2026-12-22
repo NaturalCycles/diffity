@@ -1,66 +1,76 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { holdUnsavedWork } from '../../lib/sign-in.js';
-import type { DiffResponse, RepoInfoResponse } from '../../../shared/api/index.js';
-import type { CommentThread } from '../comments/types.js';
-import { DEFAULT_AUTHOR } from '../comments/types.js';
-import type { GitHubDetails, Tour } from '../../lib/api.js';
-import type { CommentActions } from '../../hooks/use-comment-actions.js';
-import { useFlow } from '../../hooks/use-flow.js';
-import type { DiffTarget, FlowScreen } from '../../hooks/use-flow.js';
-import { useFlowSectionOrder } from '../../hooks/use-flow-section-order.js';
-import { useFlowKeyboard } from '../../hooks/use-keyboard.js';
-import type { FlowReview } from '../../hooks/use-flow-review.js';
-import { buildFindings, countBySeverity } from '../../lib/findings.js';
-import type { Finding } from '../../lib/findings.js';
-import { isUnreviewed } from '../../lib/review-status.js';
-import { asidesAt, asideSteps, buildFlowItems, findingDecidedKey, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr } from '../../lib/flow-items.js';
-import type { FlowItem, FlowSession } from '../../lib/flow-items.js';
-import { buildChanges } from '../../lib/flow-changes.js';
-import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress.js';
-import { resolveFileGroups, summariseGroups } from '../../lib/file-groups.js';
-import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js';
-import { pickActiveTour } from '../../lib/tour-order.js';
-import { useReadOnly } from '../../lib/read-only.js';
-import { Brief } from './brief.js';
-import { ChangesScreen } from './changes-screen.js';
-import { FindingCard } from './finding-card.js';
-import { FlowRail } from './flow-rail.js';
-import { OnPrScreen } from './on-pr-screen.js';
-import { PostScreen } from './post-screen.js';
-import { StepCard } from './step-card.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import type { DiffResponse, RepoInfoResponse } from '../../../shared/api/index.js'
+import type { CommentActions } from '../../hooks/use-comment-actions.js'
+import type { FlowReview } from '../../hooks/use-flow-review.js'
+import { useFlowSectionOrder } from '../../hooks/use-flow-section-order.js'
+import { useFlow } from '../../hooks/use-flow.js'
+import type { DiffTarget, FlowScreen } from '../../hooks/use-flow.js'
+import { useFlowKeyboard } from '../../hooks/use-keyboard.js'
+import type { GitHubDetails, Tour } from '../../lib/api.js'
+import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js'
+import { resolveFileGroups, summariseGroups } from '../../lib/file-groups.js'
+import { buildFindings, countBySeverity } from '../../lib/findings.js'
+import type { Finding } from '../../lib/findings.js'
+import { buildChanges } from '../../lib/flow-changes.js'
+import {
+  asidesAt,
+  asideSteps,
+  buildFlowItems,
+  findingDecidedKey,
+  findingKey,
+  isPrAuthors,
+  isToDecide,
+  positionOf,
+  threadsOnPr,
+} from '../../lib/flow-items.js'
+import type { FlowItem, FlowSession } from '../../lib/flow-items.js'
+import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress.js'
+import { useReadOnly } from '../../lib/read-only.js'
+import { isUnreviewed } from '../../lib/review-status.js'
+import { holdUnsavedWork } from '../../lib/sign-in.js'
+import { pickActiveTour } from '../../lib/tour-order.js'
+import type { CommentThread } from '../comments/types.js'
+import { DEFAULT_AUTHOR } from '../comments/types.js'
+import { Brief } from './brief.js'
+import { ChangesScreen } from './changes-screen.js'
+import { FindingCard } from './finding-card.js'
+import { FlowRail } from './flow-rail.js'
+import { OnPrScreen } from './on-pr-screen.js'
+import { PostScreen } from './post-screen.js'
+import { StepCard } from './step-card.js'
 
 interface FlowPageProps {
-  diff: DiffResponse;
-  info: RepoInfoResponse;
-  sessionId: string;
-  threads: CommentThread[];
-  tours: Tour[] | undefined;
-  githubDetails: GitHubDetails | null;
+  diff: DiffResponse
+  info: RepoInfoResponse
+  sessionId: string
+  threads: CommentThread[]
+  tours: Tour[] | undefined
+  githubDetails: GitHubDetails | null
   /** The details are still being fetched; null details after that mean the request failed. */
-  githubDetailsLoading: boolean;
-  theme: 'light' | 'dark';
-  commentActions: CommentActions;
-  reviewInProgress: boolean;
+  githubDetailsLoading: boolean
+  theme: 'light' | 'dark'
+  commentActions: CommentActions
+  reviewInProgress: boolean
   /** The page is moving to the pull request's current head. */
-  leaving: boolean;
+  leaving: boolean
   /** What bringing in the pull request's GitHub threads did on this page load, in words. */
-  pullNote: string | null;
-  onOpenInDiff: (target: DiffTarget) => void;
-  onOpenDiff: () => void;
+  pullNote: string | null
+  onOpenInDiff: (target: DiffTarget) => void
+  onOpenDiff: () => void
   /** Asks an agent for a review; absent where the reader may not. */
-  onRequestReview?: () => void;
+  onRequestReview?: () => void
   /** The review the post screen puts together, held by the page. */
-  flowReview: FlowReview;
+  flowReview: FlowReview
   /** Told whether the brief is the screen shown, after any fallback from an address that names no item. */
-  onBriefShown?: (shown: boolean) => void;
+  onBriefShown?: (shown: boolean) => void
 }
 
 const KIND_LABELS: Record<FlowItem['kind'], string> = {
   finding: 'Finding',
   decision: 'Decision',
   interface: 'Interface change',
-};
+}
 
 const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
   changes: 'What changed',
@@ -68,234 +78,355 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
   item: 'Brief',
   onPr: 'Already on the PR',
   post: 'Post',
-};
+}
 
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
 // oxlint-disable-next-line complexity -- the page component holds the state its parts share
 export function FlowPage(props: FlowPageProps) {
   const {
-    diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff,
-    onOpenDiff, onRequestReview, flowReview, onBriefShown,
-  } = props;
-  const severities = info.severities;
-  const readOnly = useReadOnly();
-  const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff]);
-  const filesByPath = useMemo(() => new Map(diff.files.map(file => [getFilePath(file), file])), [diff]);
-  const prAuthor = (info.github && githubDetails?.prAuthor) || null;
+    diff,
+    info,
+    sessionId,
+    threads,
+    tours,
+    githubDetails,
+    githubDetailsLoading,
+    theme,
+    commentActions,
+    reviewInProgress,
+    leaving,
+    pullNote,
+    onOpenInDiff,
+    onOpenDiff,
+    onRequestReview,
+    flowReview,
+    onBriefShown,
+  } = props
+  const severities = info.severities
+  const readOnly = useReadOnly()
+  const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff])
+  const filesByPath = useMemo(
+    () => new Map(diff.files.map(file => [getFilePath(file), file])),
+    [diff],
+  )
+  const prAuthor = (info.github && githubDetails?.prAuthor) || null
   // While the pull request's author is being fetched, a thread from GitHub could be one of theirs.
-  const authorPending = !!info.github && !githubDetails && githubDetailsLoading;
+  const authorPending = !!info.github && !githubDetails && githubDetailsLoading
   const findings = useMemo(
-    () => buildFindings(threads, severities, diffPaths)
-      .filter(finding => !(authorPending && finding.origin === 'github') && !isPrAuthors(finding, prAuthor)),
+    () =>
+      buildFindings(threads, severities, diffPaths).filter(
+        finding =>
+          !(authorPending && finding.origin === 'github') && !isPrAuthors(finding, prAuthor),
+      ),
     [threads, severities, diffPaths, authorPending, prAuthor],
-  );
-  const toDecide = useMemo(() => findings.filter(isToDecide), [findings]);
-  const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor]);
-  const onPrThreads = useMemo(() => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }), [onPr]);
-  const dismissed = useMemo(() => buildFindings(threads, severities, diffPaths, 'dismissed'), [threads, severities, diffPaths]);
-  const { sectionOrder, setSectionOrder } = useFlowSectionOrder();
-  const activeTour = useMemo(() => pickActiveTour(tours), [tours]);
+  )
+  const toDecide = useMemo(() => findings.filter(isToDecide), [findings])
+  const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor])
+  const onPrThreads = useMemo(
+    () => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }),
+    [onPr],
+  )
+  const dismissed = useMemo(
+    () => buildFindings(threads, severities, diffPaths, 'dismissed'),
+    [threads, severities, diffPaths],
+  )
+  const { sectionOrder, setSectionOrder } = useFlowSectionOrder()
+  const activeTour = useMemo(() => pickActiveTour(tours), [tours])
   // The agent's update of a carried review counts once it is done; until then the carried findings are as they were.
-  const update = info.review?.state === 'done' ? info.update ?? null : null;
-  const session = useMemo<FlowSession>(() => ({ updated: update !== null }), [update]);
-  const items = useMemo(() => buildFlowItems(findings, activeTour, sectionOrder, session), [findings, activeTour, sectionOrder, session]);
+  const update = info.review?.state === 'done' ? (info.update ?? null) : null
+  const session = useMemo<FlowSession>(() => ({ updated: update !== null }), [update])
+  const items = useMemo(
+    () => buildFlowItems(findings, activeTour, sectionOrder, session),
+    [findings, activeTour, sectionOrder, session],
+  )
   const changes = useMemo(
-    () => (update ? buildChanges(findings, buildFindings(threads, severities, diffPaths, 'resolved'), activeTour, session, update.stepsRemoved) : null),
+    () =>
+      update
+        ? buildChanges(
+            findings,
+            buildFindings(threads, severities, diffPaths, 'resolved'),
+            activeTour,
+            session,
+            update.stepsRemoved,
+          )
+        : null,
     [update, findings, threads, severities, diffPaths, activeTour, session],
-  );
+  )
   const changesScreen = useMemo(
     () => (update && info.headSha ? { seenKey: changesSeenKey(info.headSha) } : null),
     [update, info.headSha],
-  );
-  const carriedFrom = info.review?.state === 'none' ? info.update?.previousHead ?? null : null;
-  const unreviewed = isUnreviewed(info, tours, threads);
+  )
+  const carriedFrom = info.review?.state === 'none' ? (info.update?.previousHead ?? null) : null
+  const unreviewed = isUnreviewed(info, tours, threads)
   const groups = useMemo(
-    () => summariseGroups(resolveFileGroups(diffPaths, info.fileGroups), diff.files, toDecide, getFilePath, onPr),
+    () =>
+      summariseGroups(
+        resolveFileGroups(diffPaths, info.fileGroups),
+        diff.files,
+        toDecide,
+        getFilePath,
+        onPr,
+      ),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
-  );
-  const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions);
-  const briefShown = flow.screen.kind === 'brief';
+  )
+  const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions)
+  const briefShown = flow.screen.kind === 'brief'
   useEffect(() => {
-    onBriefShown?.(briefShown);
-  }, [briefShown, onBriefShown]);
-  useEffect(() => () => onBriefShown?.(false), [onBriefShown]);
-  const { current, decided, undecide } = flow;
-  const { review, showDraft, onDraftShown } = flowReview;
-  const { resetChoice } = review;
+    onBriefShown?.(briefShown)
+  }, [briefShown, onBriefShown])
+  useEffect(() => () => onBriefShown?.(false), [onBriefShown])
+  const { current, decided, undecide } = flow
+  const { review, showDraft, onDraftShown } = flowReview
+  const { resetChoice } = review
   // An agent's finding the reader has neither kept nor dismissed goes with the review only when they check it on the
   // post screen. A comment the reader wrote, such as a question to the author, goes without a decision.
   const undecided = useMemo(
-    () => new Set(readOnly ? [] : toDecide
-      .filter(finding => finding.thread.comments.find(comment => comment.kind === 'review')?.author.type === 'agent' && !decided.has(findingDecidedKey(finding)))
-      .map(finding => finding.thread.id)),
+    () =>
+      new Set(
+        readOnly
+          ? []
+          : toDecide
+              .filter(
+                finding =>
+                  finding.thread.comments.find(comment => comment.kind === 'review')?.author
+                    .type === 'agent' && !decided.has(findingDecidedKey(finding)),
+              )
+              .map(finding => finding.thread.id),
+      ),
     [readOnly, toDecide, decided],
-  );
-  const { setUndecided } = review;
+  )
+  const { setUndecided } = review
   useEffect(() => {
-    setUndecided(undecided);
-  }, [setUndecided, undecided]);
+    setUndecided(undecided)
+  }, [setUndecided, undecided])
   // A draft brought along from an older session's post screen is picked up where it was left.
   useEffect(() => {
     if (showDraft) {
-      onDraftShown();
-      flow.setScreen({ kind: 'post' });
+      onDraftShown()
+      flow.setScreen({ kind: 'post' })
     }
-  }, [showDraft, onDraftShown, flow]);
+  }, [showDraft, onDraftShown, flow])
   /** The form open on an item: the question to the author, or, on a finding or a step, asking the agent. */
-  const [formFor, setFormFor] = useState<{ key: string; form: 'question' | 'ask' } | null>(null);
+  const [formFor, setFormFor] = useState<{ key: string; form: 'question' | 'ask' } | null>(null)
   /** The reader's unsaved wording of the shown finding's comment. */
-  const [draft, setDraft] = useState<{ key: string; body: string } | null>(null);
-  const formOpen = !!current && formFor?.key === current.key;
-  const openForm = formOpen ? formFor?.form ?? null : null;
+  const [draft, setDraft] = useState<{ key: string; body: string } | null>(null)
+  const formOpen = !!current && formFor?.key === current.key
+  const openForm = formOpen ? (formFor?.form ?? null) : null
   const stepsForAsides = useMemo(
-    () => asideSteps(items.flatMap(item => (item.step ? [item.step] : [])), tours),
+    () =>
+      asideSteps(
+        items.flatMap(item => (item.step ? [item.step] : [])),
+        tours,
+      ),
     [items, tours],
-  );
+  )
   const conversation = useMemo(
     () => (current?.step ? asidesAt(threads, current.step, stepsForAsides) : []),
     [threads, current, stepsForAsides],
-  );
+  )
   // An edit is kept while the reader is on another screen, where no field shows it, so it is held as unsaved work.
-  const drafting = draft !== null;
-  useEffect(() => (drafting ? holdUnsavedWork() : undefined), [drafting]);
-  const draftBody = current && draft?.key === current.key ? draft.body : null;
+  const drafting = draft !== null
+  useEffect(() => (drafting ? holdUnsavedWork() : undefined), [drafting])
+  const draftBody = current && draft?.key === current.key ? draft.body : null
 
-  const openInDiff = useCallback((item: FlowItem) => {
-    onOpenInDiff({ filePath: item.filePath, line: item.startLine, threadId: item.finding?.thread.id });
-  }, [onOpenInDiff]);
+  const openInDiff = useCallback(
+    (item: FlowItem) => {
+      onOpenInDiff({
+        filePath: item.filePath,
+        line: item.startLine,
+        threadId: item.finding?.thread.id,
+      })
+    },
+    [onOpenInDiff],
+  )
 
-  const saving = useRef(false);
+  const saving = useRef(false)
   const edit = useMemo(() => {
-    const comment = current?.finding?.thread.comments.find(candidate => candidate.kind === 'review');
-    const body = draftBody?.trim();
-    return current && comment && body && body !== comment.body.trim() ? { key: current.key, commentId: comment.id, body } : null;
-  }, [current, draftBody]);
+    const comment = current?.finding?.thread.comments.find(candidate => candidate.kind === 'review')
+    const body = draftBody?.trim()
+    return current && comment && body && body !== comment.body.trim()
+      ? { key: current.key, commentId: comment.id, body }
+      : null
+  }, [current, draftBody])
 
   /** Settles false when the save failed, and the draft is kept for another try. */
   const saveDraft = useCallback(async (): Promise<boolean> => {
     if (!edit) {
-      setDraft(null);
-      return true;
+      setDraft(null)
+      return true
     }
     if (saving.current) {
-      return false;
+      return false
     }
-    saving.current = true;
+    saving.current = true
     try {
-      await commentActions.editComment(edit.commentId, edit.body);
-      setDraft(prev => (prev?.key === edit.key && prev.body.trim() === edit.body ? null : prev));
-      return true;
+      await commentActions.editComment(edit.commentId, edit.body)
+      setDraft(prev => (prev?.key === edit.key && prev.body.trim() === edit.body ? null : prev))
+      return true
     } catch (err) {
-      toast.error('Could not save the comment', { description: err instanceof Error ? err.message : 'Unknown error' });
-      return false;
+      toast.error('Could not save the comment', {
+        description: err instanceof Error ? err.message : 'Unknown error',
+      })
+      return false
     } finally {
-      saving.current = false;
+      saving.current = false
     }
-  }, [edit, commentActions]);
+  }, [edit, commentActions])
 
   /** Keeping a finding keeps it as the reader last worded it. Agreeing to a step is only marked in the browser. */
   const keep = useCallback(() => {
     if (!current || formOpen || (readOnly && current.kind === 'finding')) {
-      return;
+      return
     }
     if (!edit) {
-      setDraft(null);
-      flow.decide();
-      return;
+      setDraft(null)
+      flow.decide()
+      return
     }
     void saveDraft().then(saved => {
       if (saved) {
-        flow.decide();
+        flow.decide()
       }
-    });
-  }, [current, formOpen, readOnly, edit, saveDraft, flow]);
+    })
+  }, [current, formOpen, readOnly, edit, saveDraft, flow])
 
   const notAProblem = useCallback(async () => {
     if (current?.finding?.origin !== 'local' || formOpen || saving.current || readOnly) {
-      return;
+      return
     }
     // Taken before the threads are refetched, while the queue still holds the finding to count the next item from.
-    const { decideLeft } = flow;
-    saving.current = true;
+    const { decideLeft } = flow
+    saving.current = true
     try {
-      await commentActions.dismissThread(current.finding.thread.id);
+      await commentActions.dismissThread(current.finding.thread.id)
     } catch (err) {
-      toast.error('Could not dismiss the finding', { description: err instanceof Error ? err.message : 'Unknown error' });
-      return;
+      toast.error('Could not dismiss the finding', {
+        description: err instanceof Error ? err.message : 'Unknown error',
+      })
+      return
     } finally {
-      saving.current = false;
+      saving.current = false
     }
-    setDraft(null);
-    decideLeft();
-  }, [current, formOpen, readOnly, commentActions, flow]);
+    setDraft(null)
+    decideLeft()
+  }, [current, formOpen, readOnly, commentActions, flow])
 
   /** Opens a dismissed finding again, and it is back among the ones to decide. */
-  const restore = useCallback(async (finding: Finding) => {
-    try {
-      await commentActions.unresolveThread(finding.thread.id);
-    } catch (err) {
-      toast.error('Could not restore the finding', { description: err instanceof Error ? err.message : 'Unknown error' });
-      return;
-    }
-    // A check made on the post screen before the dismissal would still send the finding, though it is to decide again.
-    resetChoice(finding.thread.id);
-    undecide(findingDecidedKey(finding));
-  }, [commentActions, undecide, resetChoice]);
+  const restore = useCallback(
+    async (finding: Finding) => {
+      try {
+        await commentActions.unresolveThread(finding.thread.id)
+      } catch (err) {
+        toast.error('Could not restore the finding', {
+          description: err instanceof Error ? err.message : 'Unknown error',
+        })
+        return
+      }
+      // A check made on the post screen before the dismissal would still send the finding, though it is to decide again.
+      resetChoice(finding.thread.id)
+      undecide(findingDecidedKey(finding))
+    },
+    [commentActions, undecide, resetChoice],
+  )
 
   /** The new-side lines an item covers, kept with a thread made on them. */
-  const anchorOf = useCallback((item: FlowItem): string | undefined => {
-    const file = filesByPath.get(item.filePath);
-    return (file ? extractLinesFromDiff(file.hunks, 'new', item.startLine, item.endLine) : '') || undefined;
-  }, [filesByPath]);
+  const anchorOf = useCallback(
+    (item: FlowItem): string | undefined => {
+      const file = filesByPath.get(item.filePath)
+      return (
+        (file ? extractLinesFromDiff(file.hunks, 'new', item.startLine, item.endLine) : '') ||
+        undefined
+      )
+    },
+    [filesByPath],
+  )
 
-  const question = useCallback(async (body: string) => {
-    if (!current) {
-      return;
-    }
-    try {
-      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current));
-      setFormFor(null);
-      flow.decide();
-    } catch (err) {
-      toast.error('Could not save the question', { description: err instanceof Error ? err.message : 'Unknown error' });
-      throw err;
-    }
-  }, [current, commentActions, flow, anchorOf]);
+  const question = useCallback(
+    async (body: string) => {
+      if (!current) {
+        return
+      }
+      try {
+        await commentActions.addThread(
+          current.filePath,
+          'new',
+          current.startLine,
+          current.endLine,
+          body,
+          DEFAULT_AUTHOR,
+          anchorOf(current),
+        )
+        setFormFor(null)
+        flow.decide()
+      } catch (err) {
+        toast.error('Could not save the question', {
+          description: err instanceof Error ? err.message : 'Unknown error',
+        })
+        throw err
+      }
+    },
+    [current, commentActions, flow, anchorOf],
+  )
 
   /** Hands a question about the shown step to the agent; the reader stays on the step for the answer. */
-  const askAgent = useCallback(async (body: string) => {
-    if (!current) {
-      return;
-    }
-    try {
-      await commentActions.addThread(current.filePath, 'new', current.startLine, current.endLine, body, DEFAULT_AUTHOR, anchorOf(current), true, current.step?.id);
-      setFormFor(null);
-    } catch (err) {
-      toast.error('Could not ask the agent', { description: err instanceof Error ? err.message : 'Unknown error' });
-      throw err;
-    }
-  }, [current, commentActions, anchorOf]);
+  const askAgent = useCallback(
+    async (body: string) => {
+      if (!current) {
+        return
+      }
+      try {
+        await commentActions.addThread(
+          current.filePath,
+          'new',
+          current.startLine,
+          current.endLine,
+          body,
+          DEFAULT_AUTHOR,
+          anchorOf(current),
+          true,
+          current.step?.id,
+        )
+        setFormFor(null)
+      } catch (err) {
+        toast.error('Could not ask the agent', {
+          description: err instanceof Error ? err.message : 'Unknown error',
+        })
+        throw err
+      }
+    },
+    [current, commentActions, anchorOf],
+  )
 
   useFlowKeyboard({
     onKeep: keep,
     onNotAProblem: notAProblem,
     onQuestion: () => {
       if (current && !readOnly) {
-        setFormFor({ key: current.key, form: current.kind === 'finding' ? 'ask' : 'question' });
+        setFormFor({ key: current.key, form: current.kind === 'finding' ? 'ask' : 'question' })
       }
     },
     onNext: flow.next,
     onPrevious: flow.previous,
-  });
+  })
 
-  const decidedCounts = useMemo(() => ({
-    findings: [...findings, ...dismissed].filter(finding => decided.has(findingDecidedKey(finding))).length,
-    decisions: items.filter(item => item.kind === 'decision' && decided.has(item.decidedKey)).length,
-    interfaces: items.filter(item => item.kind === 'interface' && decided.has(item.decidedKey)).length,
-  }), [findings, items, dismissed, decided]);
+  const decidedCounts = useMemo(
+    () => ({
+      findings: [...findings, ...dismissed].filter(finding =>
+        decided.has(findingDecidedKey(finding)),
+      ).length,
+      decisions: items.filter(item => item.kind === 'decision' && decided.has(item.decidedKey))
+        .length,
+      interfaces: items.filter(item => item.kind === 'interface' && decided.has(item.decidedKey))
+        .length,
+    }),
+    [findings, items, dismissed, decided],
+  )
 
-  const position = current ? positionOf(items, current.key) : null;
-  const where = current && position ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}` : SCREEN_LABELS[flow.screen.kind];
+  const position = current ? positionOf(items, current.key) : null
+  const where =
+    current && position
+      ? `${KIND_LABELS[current.kind]} ${position.index} of ${position.total}`
+      : SCREEN_LABELS[flow.screen.kind]
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" data-testid="review-flow">
@@ -375,7 +506,9 @@ export function FlowPage(props: FlowPageProps) {
               onDraftChange={body => setDraft(body === null ? null : { key: current.key, body })}
               onSaveDraft={saveDraft}
               asking={formOpen}
-              onAskingChange={asking => setFormFor(asking ? { key: current.key, form: 'ask' } : null)}
+              onAskingChange={asking =>
+                setFormFor(asking ? { key: current.key, form: 'ask' } : null)
+              }
               onKeep={keep}
               onNotAProblem={notAProblem}
               onLater={flow.next}
@@ -389,9 +522,13 @@ export function FlowPage(props: FlowPageProps) {
               file={filesByPath.get(current.filePath)}
               theme={theme}
               questioning={openForm === 'question'}
-              onQuestioningChange={questioning => setFormFor(questioning ? { key: current.key, form: 'question' } : null)}
+              onQuestioningChange={questioning =>
+                setFormFor(questioning ? { key: current.key, form: 'question' } : null)
+              }
               asking={openForm === 'ask'}
-              onAskingChange={asking => setFormFor(asking ? { key: current.key, form: 'ask' } : null)}
+              onAskingChange={asking =>
+                setFormFor(asking ? { key: current.key, form: 'ask' } : null)
+              }
               onAsk={askAgent}
               conversation={conversation}
               onQuestion={question}
@@ -420,10 +557,10 @@ export function FlowPage(props: FlowPageProps) {
         </main>
       </div>
     </div>
-  );
+  )
 }
 
 /** The description up to its first blank line, as one line of text. */
 function firstParagraph(body: string): string {
-  return (body.trim().split(/\r?\n\s*\r?\n/)[0] ?? '').replaceAll(/\s+/g, ' ').trim();
+  return (body.trim().split(/\r?\n\s*\r?\n/)[0] ?? '').replaceAll(/\s+/g, ' ').trim()
 }

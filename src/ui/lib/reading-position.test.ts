@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { readReadingPosition, writeReadingPosition } from './reading-position.js';
+import { describe, it, expect } from 'vitest'
+import { readReadingPosition, writeReadingPosition } from './reading-position.js'
 
 function fakeStorage(): Storage {
-  const map = new Map<string, string>();
+  const map = new Map<string, string>()
   return {
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => void map.set(k, v),
@@ -10,29 +10,28 @@ function fakeStorage(): Storage {
     clear: () => map.clear(),
     key: () => null,
     length: 0,
-  };
+  }
 }
 
 describe('remembering where someone was reading', () => {
   it('has nothing to say before anyone has read anything', () => {
-    expect(readReadingPosition(fakeStorage(), '/repo', 'main')).toBeNull();
-  });
+    expect(readReadingPosition(fakeStorage(), '/repo', 'main')).toBeNull()
+  })
 
   it('comes back with the file that was on screen', () => {
-    const store = fakeStorage();
-    writeReadingPosition(store, '/repo', 'main', 'src/a.ts');
+    const store = fakeStorage()
+    writeReadingPosition(store, '/repo', 'main', 'src/a.ts')
 
-    expect(readReadingPosition(store, '/repo', 'main')).toBe('src/a.ts');
-  });
+    expect(readReadingPosition(store, '/repo', 'main')).toBe('src/a.ts')
+  })
 
   // A position belongs to one diff. Restoring the place from another ref would scroll you into a
   // file you were not reading, which is worse than starting at the top.
   it('keeps one diff out of another', () => {
-    const store = fakeStorage();
-    writeReadingPosition(store, '/repo', 'main', 'src/a.ts');
+    const store = fakeStorage()
+    writeReadingPosition(store, '/repo', 'main', 'src/a.ts')
 
-    expect(readReadingPosition(store, '/repo', 'other-ref')).toBeNull();
-    expect(readReadingPosition(store, '/other-repo', 'main')).toBeNull();
-  });
-
-});
+    expect(readReadingPosition(store, '/repo', 'other-ref')).toBeNull()
+    expect(readReadingPosition(store, '/other-repo', 'main')).toBeNull()
+  })
+})

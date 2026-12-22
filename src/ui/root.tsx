@@ -1,18 +1,26 @@
-import { useEffect, useRef } from "react";
-import { Links, Meta, Outlet, Scripts, ScrollRestoration, useNavigation, useRouteError } from "react-router";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { Toaster } from "sonner";
-import NProgress from "nprogress";
-import { queryClient } from "./lib/query-client.js";
-import { ErrorPage } from "./components/error-page.js";
-import { SignedOutBanner } from "./components/layout/signed-out-banner.js";
-import { NewVersionBar } from "./components/layout/new-version-bar.js";
-import { pagePath } from "./lib/base.js";
-import "nprogress/nprogress.css";
-import "./styles/app.css";
+import 'nprogress/nprogress.css'
+import './styles/app.css'
+import { QueryClientProvider } from '@tanstack/react-query'
+import NProgress from 'nprogress'
+import { useEffect, useRef } from 'react'
+import {
+  Links,
+  Meta,
+  Outlet,
+  Scripts,
+  ScrollRestoration,
+  useNavigation,
+  useRouteError,
+} from 'react-router'
+import { Toaster } from 'sonner'
+import { ErrorPage } from './components/error-page.js'
+import { NewVersionBar } from './components/layout/new-version-bar.js'
+import { SignedOutBanner } from './components/layout/signed-out-banner.js'
+import { pagePath } from './lib/base.js'
+import { queryClient } from './lib/query-client.js'
 
 export function Layout(props: { children: React.ReactNode }) {
-  const { children } = props;
+  const { children } = props
 
   return (
     <html lang="en">
@@ -30,28 +38,28 @@ export function Layout(props: { children: React.ReactNode }) {
         <Scripts />
       </body>
     </html>
-  );
+  )
 }
 
 function NavigationProgress() {
-  const navigation = useNavigation();
-  const active = useRef(false);
+  const navigation = useNavigation()
+  const active = useRef(false)
 
   useEffect(() => {
-    NProgress.configure({ showSpinner: false, minimum: 0.2, trickleSpeed: 100 });
-  }, []);
+    NProgress.configure({ showSpinner: false, minimum: 0.2, trickleSpeed: 100 })
+  }, [])
 
   useEffect(() => {
-    if (navigation.state === "loading" && !active.current) {
-      active.current = true;
-      NProgress.start();
-    } else if (navigation.state === "idle" && active.current) {
-      active.current = false;
-      NProgress.done();
+    if (navigation.state === 'loading' && !active.current) {
+      active.current = true
+      NProgress.start()
+    } else if (navigation.state === 'idle' && active.current) {
+      active.current = false
+      NProgress.done()
     }
-  }, [navigation.state]);
+  }, [navigation.state])
 
-  return null;
+  return null
 }
 
 export default function App() {
@@ -65,29 +73,34 @@ export default function App() {
         position="bottom-right"
         toastOptions={{
           style: {
-            background: "var(--color-bg-secondary)",
-            color: "var(--color-text)",
-            border: "1px solid var(--color-border)",
-            fontSize: "13px",
+            background: 'var(--color-bg-secondary)',
+            color: 'var(--color-text)',
+            border: '1px solid var(--color-border)',
+            fontSize: '13px',
           },
         }}
       />
     </QueryClientProvider>
-  );
+  )
 }
 
 export function ErrorBoundary() {
-  const error = useRouteError();
+  const error = useRouteError()
 
   return (
     <ErrorPage
       error={error}
       actions={[
-        { label: "Reload page", primary: true, onClick: () => globalThis.location.reload() },
-        { label: "Go to diff view", onClick: () => { globalThis.location.href = pagePath("/diff"); } },
+        { label: 'Reload page', primary: true, onClick: () => globalThis.location.reload() },
+        {
+          label: 'Go to diff view',
+          onClick: () => {
+            globalThis.location.href = pagePath('/diff')
+          },
+        },
       ]}
     />
-  );
+  )
 }
 
 export function HydrateFallback() {
@@ -95,5 +108,5 @@ export function HydrateFallback() {
     <div className="flex items-center justify-center h-screen bg-bg">
       <div className="w-6 h-6 border-2 border-accent/30 border-t-accent rounded-full animate-spin" />
     </div>
-  );
+  )
 }

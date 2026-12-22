@@ -1,56 +1,76 @@
-import { useEffect, useRef } from 'react';
-import { toast } from 'sonner';
-import type { DiffFile } from '../../../shared/parser/index.js';
-import type { CommentActions } from '../../hooks/use-comment-actions.js';
-import type { FlowItem } from '../../lib/flow-items.js';
-import { DEFAULT_AUTHOR } from '../comments/types.js';
-import { CommentBubble } from '../comments/comment-bubble.js';
-import { CommentForm } from '../comments/comment-form.js';
-import { MarkdownContent } from '../layout/markdown-content.js';
-import { ChangeBadge } from './change-badge.js';
-import { EarlierWording } from './changes-screen.js';
-import { CodeExcerpt } from './code-excerpt.js';
-import { FlowButton } from './flow-button.js';
-import { SeverityChip } from './severity-chip.js';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
-import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size.js';
+import { useEffect, useRef } from 'react'
+import { toast } from 'sonner'
+import type { DiffFile } from '../../../shared/parser/index.js'
+import type { CommentActions } from '../../hooks/use-comment-actions.js'
+import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size.js'
+import type { FlowItem } from '../../lib/flow-items.js'
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
+import { CommentBubble } from '../comments/comment-bubble.js'
+import { CommentForm } from '../comments/comment-form.js'
+import { DEFAULT_AUTHOR } from '../comments/types.js'
+import { MarkdownContent } from '../layout/markdown-content.js'
+import { ChangeBadge } from './change-badge.js'
+import { EarlierWording } from './changes-screen.js'
+import { CodeExcerpt } from './code-excerpt.js'
+import { FlowButton } from './flow-button.js'
+import { SeverityChip } from './severity-chip.js'
 
 interface FindingCardProps {
-  item: FlowItem;
-  file: DiffFile | undefined;
-  theme: 'light' | 'dark';
-  commentActions: CommentActions;
+  item: FlowItem
+  file: DiffFile | undefined
+  theme: 'light' | 'dark'
+  commentActions: CommentActions
   /** The reader's unsaved wording of the comment, or null while it reads as saved. */
-  draft: string | null;
-  onDraftChange: (body: string | null) => void;
-  onSaveDraft: () => void;
-  asking: boolean;
-  onAskingChange: (asking: boolean) => void;
-  onKeep: () => void;
-  onNotAProblem: () => void;
-  onLater: () => void;
-  onOpenInDiff: () => void;
+  draft: string | null
+  onDraftChange: (body: string | null) => void
+  onSaveDraft: () => void
+  asking: boolean
+  onAskingChange: (asking: boolean) => void
+  onKeep: () => void
+  onNotAProblem: () => void
+  onLater: () => void
+  onOpenInDiff: () => void
 }
 
 export function FindingCard(props: FindingCardProps) {
   const {
-    item, file, theme, commentActions, draft, onDraftChange, onSaveDraft, asking, onAskingChange, onKeep, onNotAProblem, onLater, onOpenInDiff,
-  } = props;
-  const readOnly = useReadOnly();
-  const finding = item.finding;
+    item,
+    file,
+    theme,
+    commentActions,
+    draft,
+    onDraftChange,
+    onSaveDraft,
+    asking,
+    onAskingChange,
+    onKeep,
+    onNotAProblem,
+    onLater,
+    onOpenInDiff,
+  } = props
+  const readOnly = useReadOnly()
+  const finding = item.finding
   if (!finding) {
-    return null;
+    return null
   }
-  const { thread } = finding;
-  const first = thread.comments.find(comment => comment.kind === 'review');
-  const rest = thread.comments.filter(comment => comment !== first);
-  const lines = thread.startLine === thread.endLine ? `line ${thread.endLine}` : `lines ${thread.startLine}–${thread.endLine}`;
-  
- async function replied(saved: Promise<void>) {
-    return saved.then(() => onAskingChange(false), (err: unknown) => {
-    toast.error('Could not save the reply', { description: err instanceof Error ? err.message : 'Unknown error' });
-    throw err;
-  });
+  const { thread } = finding
+  const first = thread.comments.find(comment => comment.kind === 'review')
+  const rest = thread.comments.filter(comment => comment !== first)
+  const lines =
+    thread.startLine === thread.endLine
+      ? `line ${thread.endLine}`
+      : `lines ${thread.startLine}–${thread.endLine}`
+
+  async function replied(saved: Promise<void>) {
+    return saved.then(
+      () => onAskingChange(false),
+      (err: unknown) => {
+        toast.error('Could not save the reply', {
+          description: err instanceof Error ? err.message : 'Unknown error',
+        })
+        throw err
+      },
+    )
   }
 
   return (
@@ -61,13 +81,17 @@ export function FindingCard(props: FindingCardProps) {
           {item.change && <ChangeBadge change={item.change} />}
           <span className="font-mono text-xs text-text-secondary break-all">{thread.filePath}</span>
         </div>
-        <h1 className="text-2xl font-bold leading-tight text-text">{finding.title || thread.filePath}</h1>
+        <h1 className="text-2xl font-bold leading-tight text-text">
+          {finding.title || thread.filePath}
+        </h1>
         {finding.detail && (
           <div className="text-text-secondary max-w-[66ch]">
             <MarkdownContent content={finding.detail} />
           </div>
         )}
-        {item.change === 'changed' && <EarlierWording body={thread.recheck?.previousBody ?? null} />}
+        {item.change === 'changed' && (
+          <EarlierWording body={thread.recheck?.previousBody ?? null} />
+        )}
       </header>
 
       <CodeExcerpt
@@ -92,7 +116,11 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       {rest.length > 0 && (
-        <section className="flex flex-col gap-1 max-w-4xl rounded-lg bg-bg-secondary" aria-label="Replies" data-thread-id={thread.id}>
+        <section
+          className="flex flex-col gap-1 max-w-4xl rounded-lg bg-bg-secondary"
+          aria-label="Replies"
+          data-thread-id={thread.id}
+        >
           {rest.map(comment => (
             <CommentBubble
               key={comment.id}
@@ -118,10 +146,21 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
-        <FlowButton variant="primary" shortcut="K" onClick={onKeep} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
+        <FlowButton
+          variant="primary"
+          shortcut="K"
+          onClick={onKeep}
+          disabled={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+        >
           Keep for the PR
         </FlowButton>
-        <FlowButton shortcut="X" onClick={onNotAProblem} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined}>
+        <FlowButton
+          shortcut="X"
+          onClick={onNotAProblem}
+          disabled={readOnly}
+          title={readOnly ? READ_ONLY_TITLE : undefined}
+        >
           Not a problem
         </FlowButton>
         <FlowButton
@@ -133,56 +172,58 @@ export function FindingCard(props: FindingCardProps) {
           Ask the agent
         </FlowButton>
         <span className="grow" />
-        <FlowButton variant="quiet" shortcut="J" onClick={onLater}>Decide later</FlowButton>
+        <FlowButton variant="quiet" shortcut="J" onClick={onLater}>
+          Decide later
+        </FlowButton>
       </div>
     </article>
-  );
+  )
 }
 
 interface CommentEditorProps {
-  label: string;
-  body: string;
-  draft: string | null;
-  onDraftChange: (body: string | null) => void;
-  onSave: () => void;
+  label: string
+  body: string
+  draft: string | null
+  onDraftChange: (body: string | null) => void
+  onSave: () => void
 }
 
 function CommentEditor(props: CommentEditorProps) {
-  const { label, body, draft, onDraftChange, onSave } = props;
-  const readOnly = useReadOnly();
-  const shown = draft ?? body;
-  const changed = shown.trim() !== body.trim() && shown.trim() !== '';
-  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const { label, body, draft, onDraftChange, onSave } = props
+  const readOnly = useReadOnly()
+  const shown = draft ?? body
+  const changed = shown.trim() !== body.trim() && shown.trim() !== ''
+  const boxRef = useRef<HTMLTextAreaElement>(null)
 
   // The box grows to the whole comment, so no part of what will be posted hides below a scroll.
   // Wrapping depends on the width, so the height is measured again when the width changes.
   useEffect(() => {
-    const box = boxRef.current;
+    const box = boxRef.current
     if (!box) {
-      return;
+      return
     }
-    let width = box.clientWidth;
+    let width = box.clientWidth
     // oxlint-disable-next-line func-style -- an arrow keeps the narrowing of `box` above
     const fit = () => {
-      box.style.height = 'auto';
+      box.style.height = 'auto'
       // The height is set on the border box, and `scrollHeight` leaves the borders out.
-      const borders = box.offsetHeight - box.clientHeight;
-      box.style.height = `${Math.max(MIN_EDIT_HEIGHT, box.scrollHeight + borders)}px`;
-    };
-    fit();
+      const borders = box.offsetHeight - box.clientHeight
+      box.style.height = `${Math.max(MIN_EDIT_HEIGHT, box.scrollHeight + borders)}px`
+    }
+    fit()
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', fit);
-      return () => window.removeEventListener('resize', fit);
+      window.addEventListener('resize', fit)
+      return () => window.removeEventListener('resize', fit)
     }
     const observer = new ResizeObserver(() => {
       if (box.clientWidth !== width) {
-        width = box.clientWidth;
-        fit();
+        width = box.clientWidth
+        fit()
       }
-    });
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [shown]);
+    })
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [shown])
 
   return (
     <section className="flex flex-col gap-2 max-w-4xl">
@@ -217,5 +258,5 @@ function CommentEditor(props: CommentEditorProps) {
         </div>
       )}
     </section>
-  );
+  )
 }

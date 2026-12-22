@@ -1,27 +1,27 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import { isSignedOut, reloadIfSafe, subscribeSignedOut } from '../../lib/sign-in.js';
+import { useEffect, useSyncExternalStore } from 'react'
+import { isSignedOut, reloadIfSafe, subscribeSignedOut } from '../../lib/sign-in.js'
 
 export function SignedOutBanner() {
-  const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut, () => false);
+  const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut, () => false)
 
   useEffect(() => {
     if (!signedOut) {
-      return;
+      return
     }
-    reloadIfSafe();
-    
-function onVisibility() {
+    reloadIfSafe()
+
+    function onVisibility() {
       if (document.visibilityState === 'visible') {
-        reloadIfSafe();
+        reloadIfSafe()
       }
     }
-    
-document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [signedOut]);
+
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [signedOut])
 
   if (!signedOut) {
-    return null;
+    return null
   }
 
   return (
@@ -39,5 +39,5 @@ document.addEventListener('visibilitychange', onVisibility);
         Reload
       </button>
     </div>
-  );
+  )
 }

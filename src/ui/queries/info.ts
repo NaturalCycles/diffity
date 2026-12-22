@@ -1,6 +1,6 @@
-import { queryOptions } from '@tanstack/react-query';
-import { fetchRepoInfo } from '../lib/api.js';
-import { isReviewPending } from '../hooks/use-review-arrival.js';
+import { queryOptions } from '@tanstack/react-query'
+import { isReviewPending } from '../hooks/use-review-arrival.js'
+import { fetchRepoInfo } from '../lib/api.js'
 
 export function repoInfoOptions() {
   return queryOptions({
@@ -10,5 +10,5 @@ export function repoInfoOptions() {
     refetchInterval: query => (isReviewPending(query.state.data?.review?.state) ? 3000 : 30_000),
     // A hidden page still hears that the pull request moved on, so it can follow before the reader is back.
     refetchIntervalInBackground: true,
-  });
+  })
 }

@@ -1,26 +1,26 @@
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-import type { CommentThread, RepoInfoResponse } from '../../shared/api/index.js';
-import type { ReviewRun, ReviewState, Tour } from './api.js';
-import { isOwnAgentFinding } from './findings.js';
-import { isReviewPending } from '../hooks/use-review-arrival.js';
+import dayjs from 'dayjs'
+import relativeTime from 'dayjs/plugin/relativeTime'
+import type { CommentThread, RepoInfoResponse } from '../../shared/api/index.js'
+import { isReviewPending } from '../hooks/use-review-arrival.js'
+import type { ReviewRun, ReviewState, Tour } from './api.js'
+import { isOwnAgentFinding } from './findings.js'
 
-dayjs.extend(relativeTime);
+dayjs.extend(relativeTime)
 
 export interface ReviewStatus {
-  label: string;
+  label: string
   /** Said after the label in quieter text; empty when there is nothing to add. */
-  detail: string;
+  detail: string
 }
 
 /** A review was asked for and has not finished: an agent is on it, or nobody picked it up. */
 export function isReviewOutstanding(state: ReviewState | undefined): boolean {
-  return isReviewPending(state) || state === 'stale';
+  return isReviewPending(state) || state === 'stale'
 }
 
 /** Whether asking for a review now gets it picked up. */
 export function canAskForReview(agentListening: boolean, agentReachable: boolean): boolean {
-  return agentListening || agentReachable;
+  return agentListening || agentReachable
 }
 
 /**
@@ -32,12 +32,19 @@ export function isUnreviewed(
   tours: Tour[] | undefined,
   threads: CommentThread[],
 ): boolean {
-  return info.review?.state === 'none' && !info.update && !tours?.length && !threads.some(isOwnAgentFinding);
+  return (
+    info.review?.state === 'none' &&
+    !info.update &&
+    !tours?.length &&
+    !threads.some(isOwnAgentFinding)
+  )
 }
 
 /** The session holds a review at its head, which the reader can ask an agent to do again. */
 export function canReviewAgain(review: ReviewRun, unreviewed: boolean): boolean {
-  return (review.state === 'done' || review.state === 'none') && !offersReviewRequest(review, unreviewed);
+  return (
+    (review.state === 'done' || review.state === 'none') && !offersReviewRequest(review, unreviewed)
+  )
 }
 
 /**
@@ -45,12 +52,12 @@ export function canReviewAgain(review: ReviewRun, unreviewed: boolean): boolean 
  * carried from an older head, so a finished review does not look outdated.
  */
 export function offersReviewRequest(review: ReviewRun, unreviewed: boolean): boolean {
-  return review.state === 'none' && (!!review.update || unreviewed);
+  return review.state === 'none' && (!!review.update || unreviewed)
 }
 
-const UPDATING = 'Updating the review for the new commits';
-const AGENT_CALLED = 'Agent called, starting…';
-const ROUTINE_FAILED = 'Diffity could not call your routine';
+const UPDATING = 'Updating the review for the new commits'
+const AGENT_CALLED = 'Agent called, starting…'
+const ROUTINE_FAILED = 'Diffity could not call your routine'
 
 /**
  * How far the agent's review has come, in words; null when there is nothing to say. A review being
@@ -63,38 +70,44 @@ export function reviewStatus(
   now: Date = new Date(),
 ): ReviewStatus | null {
   function ago(at: string) {
-    return dayjs(at).from(now);
+    return dayjs(at).from(now)
   }
-  
-if ((review.state === 'queued' || review.state === 'stale') && context.callFailed) {
-    return { label: ROUTINE_FAILED, detail: '' };
+
+  if ((review.state === 'queued' || review.state === 'stale') && context.callFailed) {
+    return { label: ROUTINE_FAILED, detail: '' }
   }
   switch (review.state) {
     case 'queued': {
-      const since = review.queuedAt ? `since ${ago(review.queuedAt)}` : '';
+      const since = review.queuedAt ? `since ${ago(review.queuedAt)}` : ''
       if (review.update) {
-        return { label: UPDATING, detail: since };
+        return { label: UPDATING, detail: since }
       }
-      return { label: context.agentCalled ? AGENT_CALLED : 'Queued for your agent', detail: since };
+      return { label: context.agentCalled ? AGENT_CALLED : 'Queued for your agent', detail: since }
     }
     case 'claimed': {
-      return { label: review.update ? UPDATING : 'Your agent picked this up…', detail: review.queuedAt ? `queued ${ago(review.queuedAt)}` : '' };
+      return {
+        label: review.update ? UPDATING : 'Your agent picked this up…',
+        detail: review.queuedAt ? `queued ${ago(review.queuedAt)}` : '',
+      }
     }
     case 'reviewing': {
-      const { findings } = context;
-      const found = findings === 0 ? 'no findings yet' : `${findings} finding${findings === 1 ? '' : 's'} so far`;
-      const started = review.startedAt ? ` · started ${ago(review.startedAt)}` : '';
-      const note = review.note ? ` · ${review.note}` : '';
-      return { label: review.update ? UPDATING : 'Reviewing…', detail: `${found}${started}${note}` };
+      const { findings } = context
+      const found =
+        findings === 0
+          ? 'no findings yet'
+          : `${findings} finding${findings === 1 ? '' : 's'} so far`
+      const started = review.startedAt ? ` · started ${ago(review.startedAt)}` : ''
+      const note = review.note ? ` · ${review.note}` : ''
+      return { label: review.update ? UPDATING : 'Reviewing…', detail: `${found}${started}${note}` }
     }
     case 'stale': {
-      return { label: context.agentCalled ? AGENT_CALLED : 'No agent picked this up', detail: '' };
+      return { label: context.agentCalled ? AGENT_CALLED : 'No agent picked this up', detail: '' }
     }
     case 'done': {
-      return context.ready ? { label: 'Review ready', detail: '' } : null;
+      return context.ready ? { label: 'Review ready', detail: '' } : null
     }
     default: {
-      return null;
+      return null
     }
   }
 }

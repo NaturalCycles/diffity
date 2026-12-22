@@ -3,5 +3,5 @@ export function memberOf<T extends readonly string[]>(
   values: T,
 ): (value: unknown) => value is T[number] {
   return (value): value is T[number] =>
-    typeof value === 'string' && (values as readonly string[]).includes(value);
+    typeof value === 'string' && (values as readonly string[]).includes(value)
 }

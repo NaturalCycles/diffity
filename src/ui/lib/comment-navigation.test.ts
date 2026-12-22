@@ -1,11 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types.js';
-import type { CommentThread } from '../components/comments/types.js';
-import { makeComment, makeThread as wireThread } from '../test/wire.js';
-import {
-  buildFirstOpenThreadByFile,
-  buildThreadCountsByFile,
-} from './comment-navigation.js';
+import { describe, expect, it } from 'vitest'
+import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types.js'
+import type { CommentThread } from '../components/comments/types.js'
+import { makeComment, makeThread as wireThread } from '../test/wire.js'
+import { buildFirstOpenThreadByFile, buildThreadCountsByFile } from './comment-navigation.js'
 
 function makeThread(overrides: Partial<CommentThread> = {}): CommentThread {
   return wireThread({
@@ -20,7 +17,7 @@ function makeThread(overrides: Partial<CommentThread> = {}): CommentThread {
       }),
     ],
     ...overrides,
-  });
+  })
 }
 
 describe('buildFirstOpenThreadByFile', () => {
@@ -34,14 +31,14 @@ describe('buildFirstOpenThreadByFile', () => {
         makeThread({ id: 'a-5', filePath: 'src/a.ts', startLine: 5 }),
       ],
       ['src/b.ts', 'src/a.ts'],
-    );
+    )
 
     expect(Array.from(firstThreads.entries())).toEqual([
       ['src/b.ts', 'b-20'],
       ['src/a.ts', 'a-5'],
-    ]);
-  });
-});
+    ])
+  })
+})
 
 describe('buildThreadCountsByFile', () => {
   it('counts unresolved file threads only', () => {
@@ -50,8 +47,8 @@ describe('buildThreadCountsByFile', () => {
       makeThread({ id: 'two', filePath: 'src/a.ts' }),
       makeThread({ id: 'resolved', filePath: 'src/b.ts', status: 'resolved' }),
       makeThread({ id: 'general', filePath: GENERAL_THREAD_FILE_PATH }),
-    ]);
+    ])
 
-    expect(Array.from(counts.entries())).toEqual([['src/a.ts', 2]]);
-  });
-});
+    expect(Array.from(counts.entries())).toEqual([['src/a.ts', 2]])
+  })
+})

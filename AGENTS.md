@@ -1,18 +1,18 @@
 # Structure
 
-diffity is one hosted server: `src/server` serves the review UI (`src/ui`) and the MCP endpoint.
-See the README for what it does, its environment and the deploy.
+diffity is one hosted server: `src/server` serves the review UI (`src/ui`) and the MCP endpoint. See
+the README for what it does, its environment and the deploy.
 
-One package at the repository root. Tests are `*.test.ts` / `*.test.tsx` files next to the code
-they test.
+One package at the repository root. Tests are `*.test.ts` / `*.test.tsx` files next to the code they
+test.
 
-| Directory | |
-|---|---|
-| `src/shared/parser` | Unified diff parsing, shared by the server and the UI |
-| `src/shared/api` | The wire types and request parsers of the UI's `/s/:sid/api/*` routes |
-| `src/ui` | The review page (React Router in SPA mode, Vite, Tailwind); builds into `build/ui`, which the server build copies to `dist/ui` |
-| `src/server` | Express: IAP or dev login, OAuth for MCP clients, the MCP tools and the `review` prompt (`src/server/review-prompt.md`), the UI's API, GitHub App connect and posting, Postgres (PGlite without `DATABASE_URL`) |
-| `scripts/build.ts` | The esbuild bundle of the server into `dist/index.js` |
+| Directory           |                                                                                                                                                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/shared/parser` | Unified diff parsing, shared by the server and the UI                                                                                                                                                           |
+| `src/shared/api`    | The wire types and request parsers of the UI's `/s/:sid/api/*` routes                                                                                                                                           |
+| `src/ui`            | The review page (React Router in SPA mode, Vite, Tailwind); builds into `build/ui`, which the server build copies to `dist/ui`                                                                                  |
+| `src/server`        | Express: IAP or dev login, OAuth for MCP clients, the MCP tools and the `review` prompt (`src/server/review-prompt.md`), the UI's API, GitHub App connect and posting, Postgres (PGlite without `DATABASE_URL`) |
+| `scripts/build.ts`  | The esbuild bundle of the server into `dist/index.js`                                                                                                                                                           |
 
 The server and the UI import `src/shared` by relative paths. `tsconfig.json` checks the server,
 `src/shared` and `scripts`; `src/ui/tsconfig.json` checks the UI and `src/shared`.
@@ -60,8 +60,8 @@ constraint, or a deliberate choice that looks like a mistake. No change history 
 **Mutating arguments:** If a function mutates any of its arguments, its JSDoc must say so and name
 the mutated argument.
 
-**Arrays:** `arr.slice()` to copy, `arr.toSorted()` / `arr.toReversed()` to sort or reverse
-without mutating.
+**Arrays:** `arr.slice()` to copy, `arr.toSorted()` / `arr.toReversed()` to sort or reverse without
+mutating.
 
 **Tests:** A test title starts with "should" and says what the code does. Existing titles predate
 this rule and keep their wording; new tests follow it. Keep suites flat, with one purpose per test.

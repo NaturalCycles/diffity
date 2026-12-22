@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { readPanelOpen, writePanelOpen } from './panel-state.js';
+import { describe, it, expect } from 'vitest'
+import { readPanelOpen, writePanelOpen } from './panel-state.js'
 
 function fakeStorage(): Storage {
-  const map = new Map<string, string>();
+  const map = new Map<string, string>()
   return {
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => void map.set(k, v),
@@ -10,7 +10,7 @@ function fakeStorage(): Storage {
     clear: () => map.clear(),
     key: () => null,
     length: 0,
-  };
+  }
 }
 
 describe('remembering whether a panel is open', () => {
@@ -18,28 +18,28 @@ describe('remembering whether a panel is open', () => {
   // whenever the page's queries are rebuilt. Without this it springs open each time, undoing a
   // reader who had collapsed it.
   it('is open until someone closes it', () => {
-    expect(readPanelOpen(fakeStorage(), 'pr', '/repo')).toBe(true);
-  });
+    expect(readPanelOpen(fakeStorage(), 'pr', '/repo')).toBe(true)
+  })
 
   it('stays closed once closed', () => {
-    const store = fakeStorage();
-    writePanelOpen(store, 'pr', '/repo', false);
+    const store = fakeStorage()
+    writePanelOpen(store, 'pr', '/repo', false)
 
-    expect(readPanelOpen(store, 'pr', '/repo')).toBe(false);
-  });
+    expect(readPanelOpen(store, 'pr', '/repo')).toBe(false)
+  })
 
   it('opens again when reopened', () => {
-    const store = fakeStorage();
-    writePanelOpen(store, 'pr', '/repo', false);
-    writePanelOpen(store, 'pr', '/repo', true);
+    const store = fakeStorage()
+    writePanelOpen(store, 'pr', '/repo', false)
+    writePanelOpen(store, 'pr', '/repo', true)
 
-    expect(readPanelOpen(store, 'pr', '/repo')).toBe(true);
-  });
+    expect(readPanelOpen(store, 'pr', '/repo')).toBe(true)
+  })
 
   it('keeps one repository out of another', () => {
-    const store = fakeStorage();
-    writePanelOpen(store, 'pr', '/repo-a', false);
+    const store = fakeStorage()
+    writePanelOpen(store, 'pr', '/repo-a', false)
 
-    expect(readPanelOpen(store, 'pr', '/repo-b')).toBe(true);
-  });
-});
+    expect(readPanelOpen(store, 'pr', '/repo-b')).toBe(true)
+  })
+})

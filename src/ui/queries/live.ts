@@ -1,5 +1,5 @@
-import { queryOptions } from '@tanstack/react-query';
-import { fetchLiveStatus } from '../lib/api.js';
+import { queryOptions } from '@tanstack/react-query'
+import { fetchLiveStatus } from '../lib/api.js'
 
 export function liveStatusOptions(sessionId: string | null) {
   return queryOptions({
@@ -9,5 +9,5 @@ export function liveStatusOptions(sessionId: string | null) {
     refetchInterval: 5000,
     // The tab title shows whether the agent is working, and it is read while the tab is hidden.
     refetchIntervalInBackground: true,
-  });
+  })
 }

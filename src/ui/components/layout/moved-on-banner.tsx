@@ -1,15 +1,15 @@
-import { Spinner } from '../icons/spinner.js';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
+import { Spinner } from '../icons/spinner.js'
 
 interface MovedOnBannerProps {
-  headSha: string;
-  updating: boolean;
-  onUpdate: () => void;
+  headSha: string
+  updating: boolean
+  onUpdate: () => void
 }
 
 export function MovedOnBanner({ headSha, updating, onUpdate }: MovedOnBannerProps) {
-  const readOnly = useReadOnly();
-  const short = headSha.slice(0, 7);
+  const readOnly = useReadOnly()
+  const short = headSha.slice(0, 7)
   return (
     <div
       role="status"
@@ -32,5 +32,5 @@ export function MovedOnBanner({ headSha, updating, onUpdate }: MovedOnBannerProp
         </button>
       )}
     </div>
-  );
+  )
 }

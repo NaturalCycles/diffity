@@ -1,23 +1,24 @@
-import { ArrowUpIcon } from '../icons/arrow-up-icon.js';
-import { ArrowDownIcon } from '../icons/arrow-down-icon.js';
-import { Spinner } from '../icons/spinner.js';
+import { ArrowDownIcon } from '../icons/arrow-down-icon.js'
+import { ArrowUpIcon } from '../icons/arrow-up-icon.js'
+import { Spinner } from '../icons/spinner.js'
 
 interface ExpandRowProps {
-  position: 'top' | 'bottom';
-  remainingLines: number;
-  loading: boolean;
-  onExpand: (dir: 'up' | 'down' | 'all') => void;
+  position: 'top' | 'bottom'
+  remainingLines: number
+  loading: boolean
+  onExpand: (dir: 'up' | 'down' | 'all') => void
 }
 
-const gutterCell = 'w-[25px] min-w-[25px] bg-diff-hunk-bg border-r border-border-muted p-0';
-const expandBtn = 'flex items-center justify-center w-full h-[18px] cursor-pointer text-diff-hunk-text/70 hover:text-diff-hunk-text transition-colors';
-const expandRowClass = 'bg-diff-hunk-bg';
+const gutterCell = 'w-[25px] min-w-[25px] bg-diff-hunk-bg border-r border-border-muted p-0'
+const expandBtn =
+  'flex items-center justify-center w-full h-[18px] cursor-pointer text-diff-hunk-text/70 hover:text-diff-hunk-text transition-colors'
+const expandRowClass = 'bg-diff-hunk-bg'
 
 export function ExpandRow(props: ExpandRowProps) {
-  const { position, remainingLines, loading, onExpand } = props;
+  const { position, remainingLines, loading, onExpand } = props
 
   if (remainingLines <= 0) {
-    return null;
+    return null
   }
 
   return (
@@ -41,5 +42,5 @@ export function ExpandRow(props: ExpandRowProps) {
       )}
       <td colSpan={3} />
     </tr>
-  );
+  )
 }

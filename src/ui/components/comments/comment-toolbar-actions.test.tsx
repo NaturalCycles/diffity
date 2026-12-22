@@ -1,8 +1,8 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
-import { act } from 'react';
-import { CommentToolbarActions } from './comment-toolbar-actions.js';
-import type { CommentThread } from './types.js';
+import { render, cleanup, screen } from '@testing-library/react'
+import { act } from 'react'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { CommentToolbarActions } from './comment-toolbar-actions.js'
+import type { CommentThread } from './types.js'
 
 function thread(id: string, filePath: string): CommentThread {
   return {
@@ -16,50 +16,50 @@ function thread(id: string, filePath: string): CommentThread {
     createdAt: '2026-08-24T10:00:00.000Z',
     updatedAt: '2026-08-24T10:00:00.000Z',
     comments: [],
-  } as unknown as CommentThread;
+  } as unknown as CommentThread
 }
 
 function renderToolbar() {
-  const onScrollToThread = vi.fn<(threadId: string, filePath: string) => void>();
+  const onScrollToThread = vi.fn<(threadId: string, filePath: string) => void>()
   render(
     <CommentToolbarActions
       threads={[thread('a', 'a.ts'), thread('b', 'b.ts'), thread('c', 'c.ts')]}
       onScrollToThread={onScrollToThread}
       formatForCopy={() => ''}
     />,
-  );
-  return onScrollToThread;
+  )
+  return onScrollToThread
 }
 
-afterEach(cleanup);
+afterEach(cleanup)
 
 describe('CommentToolbarActions', () => {
   it('counts the comments before you have visited one', () => {
-    renderToolbar();
+    renderToolbar()
 
-    expect(screen.getByText('3 comments')).toBeTruthy();
-  });
+    expect(screen.getByText('3 comments')).toBeTruthy()
+  })
 
   it('offers no jump-to-first until you have moved past the first', () => {
-    renderToolbar();
+    renderToolbar()
 
-    expect(screen.queryByTitle('Back to the first comment')).toBeNull();
+    expect(screen.queryByTitle('Back to the first comment')).toBeNull()
 
-    act(() => screen.getByTitle('Next comment').click());
-    expect(screen.queryByTitle('Back to the first comment')).toBeNull();
+    act(() => screen.getByTitle('Next comment').click())
+    expect(screen.queryByTitle('Back to the first comment')).toBeNull()
 
-    act(() => screen.getByTitle('Next comment').click());
-    expect(screen.getByTitle('Back to the first comment')).toBeTruthy();
-  });
+    act(() => screen.getByTitle('Next comment').click())
+    expect(screen.getByTitle('Back to the first comment')).toBeTruthy()
+  })
 
   it('jumps back to the first comment', () => {
-    const onScrollToThread = renderToolbar();
+    const onScrollToThread = renderToolbar()
 
-    act(() => screen.getByTitle('Next comment').click());
-    act(() => screen.getByTitle('Next comment').click());
-    act(() => screen.getByTitle('Back to the first comment').click());
+    act(() => screen.getByTitle('Next comment').click())
+    act(() => screen.getByTitle('Next comment').click())
+    act(() => screen.getByTitle('Back to the first comment').click())
 
-    expect(screen.getByText('1 of 3 comments')).toBeTruthy();
-    expect(onScrollToThread).toHaveBeenLastCalledWith('a', 'a.ts');
-  });
-});
+    expect(screen.getByText('1 of 3 comments')).toBeTruthy()
+    expect(onScrollToThread).toHaveBeenLastCalledWith('a', 'a.ts')
+  })
+})

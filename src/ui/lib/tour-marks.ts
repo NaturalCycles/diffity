@@ -1,27 +1,27 @@
-import type { DiffHunk } from '../../shared/parser/index.js';
-import type { Tour } from './api.js';
+import type { DiffHunk } from '../../shared/parser/index.js'
+import type { Tour } from './api.js'
 
 export interface TourMark {
   /** Zero-based index into the sorted steps — what the stepper navigates by. */
-  stepIndex: number;
+  stepIndex: number
   /** 1-based position shown to the reader. */
-  position: number;
-  filePath: string;
-  startLine: number;
-  endLine: number;
-  annotation: string;
-  body: string;
+  position: number
+  filePath: string
+  startLine: number
+  endLine: number
+  annotation: string
+  body: string
 }
 
 export interface TourFocusRange {
-  startLine: number;
-  endLine: number;
-  stepIndex: number;
+  startLine: number
+  endLine: number
+  stepIndex: number
 }
 
 export function tourMarks(tour: Tour | null | undefined): TourMark[] {
   if (!tour) {
-    return [];
+    return []
   }
 
   return [...tour.steps]
@@ -34,20 +34,20 @@ export function tourMarks(tour: Tour | null | undefined): TourMark[] {
       endLine: step.endLine,
       annotation: step.annotation,
       body: step.body,
-    }));
+    }))
 }
 
 export function marksByPath(marks: TourMark[]): Map<string, TourMark[]> {
-  const byPath = new Map<string, TourMark[]>();
+  const byPath = new Map<string, TourMark[]>()
   for (const mark of marks) {
-    const existing = byPath.get(mark.filePath);
+    const existing = byPath.get(mark.filePath)
     if (existing) {
-      existing.push(mark);
+      existing.push(mark)
     } else {
-      byPath.set(mark.filePath, [mark]);
+      byPath.set(mark.filePath, [mark])
     }
   }
-  return byPath;
+  return byPath
 }
 
 /**
@@ -55,7 +55,7 @@ export function marksByPath(marks: TourMark[]): Map<string, TourMark[]> {
  * per line of its range. The range itself is already visible as a highlight.
  */
 export function marksStartingAt(marks: TourMark[], line: number): TourMark[] {
-  return marks.filter(mark => mark.startLine === line);
+  return marks.filter(mark => mark.startLine === line)
 }
 
 export function focusRangesFromMarks(marks: TourMark[]): TourFocusRange[] {
@@ -63,12 +63,12 @@ export function focusRangesFromMarks(marks: TourMark[]): TourFocusRange[] {
     startLine: mark.startLine,
     endLine: mark.endLine,
     stepIndex: mark.stepIndex,
-  }));
+  }))
 }
 
 export interface TourStopRef {
-  stepIndex: number;
-  annotation?: string;
+  stepIndex: number
+  annotation?: string
 }
 
 /**
@@ -77,20 +77,20 @@ export interface TourStopRef {
  */
 export function stopTitle(stops: TourStopRef[], activeStepIndex: number): string | undefined {
   if (stops.length === 0) {
-    return undefined;
+    return undefined
   }
 
   if (stops.length > 1) {
-    const positions = stops.map(stop => stop.stepIndex + 1).join(', ');
-    const current = stops.find(stop => stop.stepIndex === activeStepIndex);
-    const here = current ? ` — you are on ${current.stepIndex + 1}` : '';
-    return `Walkthrough stops ${positions}${here}`;
+    const positions = stops.map(stop => stop.stepIndex + 1).join(', ')
+    const current = stops.find(stop => stop.stepIndex === activeStepIndex)
+    const here = current ? ` — you are on ${current.stepIndex + 1}` : ''
+    return `Walkthrough stops ${positions}${here}`
   }
 
-  const [stop] = stops;
-  const annotation = stop.annotation ? ` — ${stop.annotation}` : '';
-  const here = stop.stepIndex === activeStepIndex ? ' (you are here)' : '';
-  return `Walkthrough stop ${stop.stepIndex + 1}${annotation}${here}`;
+  const [stop] = stops
+  const annotation = stop.annotation ? ` — ${stop.annotation}` : ''
+  const here = stop.stepIndex === activeStepIndex ? ' (you are here)' : ''
+  return `Walkthrough stop ${stop.stepIndex + 1}${annotation}${here}`
 }
 
 /**
@@ -103,15 +103,15 @@ export function anchorLineInHunks(
   startLine: number,
   endLine: number,
 ): number | null {
-  let best: number | null = null;
+  let best: number | null = null
 
   for (const hunk of hunks) {
-    const from = Math.max(hunk.newStart, startLine);
-    const to = Math.min(hunk.newStart + hunk.newCount - 1, endLine);
+    const from = Math.max(hunk.newStart, startLine)
+    const to = Math.min(hunk.newStart + hunk.newCount - 1, endLine)
     if (from <= to && (best === null || from < best)) {
-      best = from;
+      best = from
     }
   }
 
-  return best;
+  return best
 }

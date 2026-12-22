@@ -1,22 +1,22 @@
-import type { TreeNode } from '../../lib/file-tree.js';
-import { cn } from '../../lib/cn.js';
-import { StatusBadge } from '../ui/status-badge.js';
-import { ChevronIcon } from '../icons/chevron-icon.js';
-import { FolderIcon } from '../icons/folder-icon.js';
-import { FileIcon } from '../icons/file-icon.js';
-import { CommentIcon } from '../icons/comment-icon.js';
+import { cn } from '../../lib/cn.js'
+import type { TreeNode } from '../../lib/file-tree.js'
+import { ChevronIcon } from '../icons/chevron-icon.js'
+import { CommentIcon } from '../icons/comment-icon.js'
+import { FileIcon } from '../icons/file-icon.js'
+import { FolderIcon } from '../icons/folder-icon.js'
+import { StatusBadge } from '../ui/status-badge.js'
 
 interface FileTreeItemProps {
-  node: TreeNode;
-  depth: number;
-  activeFile: string | null;
-  reviewedFiles: Set<string>;
-  commentCountsByFile: Map<string, number>;
-  expandedDirs: Set<string>;
-  onToggleDir: (path: string) => void;
-  onCollapseDir?: (path: string) => void;
-  onExpandOnly?: (path: string) => void;
-  onFileClick: (path: string) => void;
+  node: TreeNode
+  depth: number
+  activeFile: string | null
+  reviewedFiles: Set<string>
+  commentCountsByFile: Map<string, number>
+  expandedDirs: Set<string>
+  onToggleDir: (path: string) => void
+  onCollapseDir?: (path: string) => void
+  onExpandOnly?: (path: string) => void
+  onFileClick: (path: string) => void
 }
 
 export function FileTreeItem(props: FileTreeItemProps) {
@@ -31,31 +31,31 @@ export function FileTreeItem(props: FileTreeItemProps) {
     onCollapseDir,
     onExpandOnly,
     onFileClick,
-  } = props;
-  const paddingLeft = depth * 12 + 8;
+  } = props
+  const paddingLeft = depth * 12 + 8
 
   if (node.type === 'dir') {
-    const isExpanded = expandedDirs.has(node.path);
+    const isExpanded = expandedDirs.has(node.path)
 
     function handleRowClick() {
-      onToggleDir(node.path);
+      onToggleDir(node.path)
     }
 
     function handleContextMenu(e: React.MouseEvent) {
       if (!onExpandOnly) {
-        return;
+        return
       }
-      e.preventDefault();
-      onExpandOnly(node.path);
-      onToggleDir(node.path);
+      e.preventDefault()
+      onExpandOnly(node.path)
+      onToggleDir(node.path)
     }
 
     function handleChevronClick(e: React.MouseEvent) {
-      e.stopPropagation();
+      e.stopPropagation()
       if (onCollapseDir && isExpanded) {
-        onCollapseDir(node.path);
+        onCollapseDir(node.path)
       } else {
-        onToggleDir(node.path);
+        onToggleDir(node.path)
       }
     }
 
@@ -67,62 +67,68 @@ export function FileTreeItem(props: FileTreeItemProps) {
           onClick={handleRowClick}
           onContextMenu={handleContextMenu}
         >
-          <span onClick={handleChevronClick} className="relative flex items-center rounded p-0.5 hover:bg-border/70 transition-colors">
+          <span
+            onClick={handleChevronClick}
+            className="relative flex items-center rounded p-0.5 hover:bg-border/70 transition-colors"
+          >
             <ChevronIcon expanded={isExpanded} />
           </span>
           <FolderIcon open={isExpanded} />
           <span className="truncate text-text">{node.name}</span>
         </button>
-        {isExpanded && node.children.map(child => (
-          <FileTreeItem
-            key={child.path}
-            node={child}
-            depth={depth + 1}
-            activeFile={activeFile}
-            reviewedFiles={reviewedFiles}
-            commentCountsByFile={commentCountsByFile}
-            expandedDirs={expandedDirs}
-            onToggleDir={onToggleDir}
-            onCollapseDir={onCollapseDir}
-            onExpandOnly={onExpandOnly}
-            onFileClick={onFileClick}
-          />
-        ))}
+        {isExpanded &&
+          node.children.map(child => (
+            <FileTreeItem
+              key={child.path}
+              node={child}
+              depth={depth + 1}
+              activeFile={activeFile}
+              reviewedFiles={reviewedFiles}
+              commentCountsByFile={commentCountsByFile}
+              expandedDirs={expandedDirs}
+              onToggleDir={onToggleDir}
+              onCollapseDir={onCollapseDir}
+              onExpandOnly={onExpandOnly}
+              onFileClick={onFileClick}
+            />
+          ))}
       </>
-    );
+    )
   }
 
-  const isActive = activeFile === node.path;
-  const isReviewed = reviewedFiles.has(node.path);
-  const threadCount = commentCountsByFile.get(node.path) ?? 0;
-  const hasComments = threadCount > 0;
+  const isActive = activeFile === node.path
+  const isReviewed = reviewedFiles.has(node.path)
+  const threadCount = commentCountsByFile.get(node.path) ?? 0
+  const hasComments = threadCount > 0
 
   return (
     <button
       className={cn(
         'flex items-center gap-1.5 w-full py-1 pr-2 text-left text-[13px] cursor-pointer border-l-2',
-        isActive
-          ? 'bg-active border-l-accent'
-          : 'border-l-transparent hover:bg-hover',
-        isReviewed && 'opacity-50'
+        isActive ? 'bg-active border-l-accent' : 'border-l-transparent hover:bg-hover',
+        isReviewed && 'opacity-50',
       )}
       style={{ paddingLeft: `${paddingLeft + 15}px` }}
       onClick={() => onFileClick(node.path)}
-      onContextMenu={(e) => {
+      onContextMenu={e => {
         if (!onExpandOnly) {
-          return;
+          return
         }
-        e.preventDefault();
-        const parts = node.path.split('/');
+        e.preventDefault()
+        const parts = node.path.split('/')
         if (parts.length > 1) {
-          onExpandOnly(parts.slice(0, -1).join('/'));
+          onExpandOnly(parts.slice(0, -1).join('/'))
         } else {
-          onExpandOnly('');
+          onExpandOnly('')
         }
-        onFileClick(node.path);
+        onFileClick(node.path)
       }}
     >
-      {node.file ? <StatusBadge status={node.file.status} compact /> : <FileIcon className="w-4 h-4 shrink-0 text-text-muted" />}
+      {node.file ? (
+        <StatusBadge status={node.file.status} compact />
+      ) : (
+        <FileIcon className="w-4 h-4 shrink-0 text-text-muted" />
+      )}
       <span className={cn('flex-1 min-w-0 truncate text-text', isReviewed && 'line-through')}>
         {node.name}
       </span>
@@ -136,8 +142,10 @@ export function FileTreeItem(props: FileTreeItemProps) {
         </span>
       )}
       {isReviewed && (
-        <span className="text-added text-[10px] shrink-0" title="Viewed">&#10003;</span>
+        <span className="text-added text-[10px] shrink-0" title="Viewed">
+          &#10003;
+        </span>
       )}
     </button>
-  );
+  )
 }

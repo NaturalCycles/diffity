@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
-import { fetchThreads } from '../lib/api.js';
-import type { CommentThread } from '../components/comments/types.js';
+import { useQuery } from '@tanstack/react-query'
+import type { CommentThread } from '../components/comments/types.js'
+import { fetchThreads } from '../lib/api.js'
 
 export function useReviewThreads(sessionId: string | null | undefined) {
   return useQuery<CommentThread[]>({
@@ -10,5 +10,5 @@ export function useReviewThreads(sessionId: string | null | undefined) {
     refetchInterval: 2000,
     // The tab title counts the open findings, and it is read while the tab is hidden.
     refetchIntervalInBackground: true,
-  });
+  })
 }

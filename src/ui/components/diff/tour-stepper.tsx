@@ -1,35 +1,35 @@
-import { useMemo } from 'react';
-import type { Tour } from '../../lib/api.js';
-import { CompassIcon } from '../icons/compass-icon.js';
-import { ChevronUpIcon } from '../icons/chevron-up-icon.js';
-import { ChevronDownIcon } from '../icons/chevron-down-icon.js';
-import { SkipToStartIcon } from '../icons/skip-to-start-icon.js';
-import { Spinner } from '../icons/spinner.js';
-import { MarkdownContent } from '../layout/markdown-content.js';
+import { useMemo } from 'react'
+import type { Tour } from '../../lib/api.js'
 import {
   canRestartTour,
   nextTourStep,
   prevTourStep,
   tourPositionLabel,
-} from '../../lib/tour-navigation.js';
+} from '../../lib/tour-navigation.js'
+import { ChevronDownIcon } from '../icons/chevron-down-icon.js'
+import { ChevronUpIcon } from '../icons/chevron-up-icon.js'
+import { CompassIcon } from '../icons/compass-icon.js'
+import { SkipToStartIcon } from '../icons/skip-to-start-icon.js'
+import { Spinner } from '../icons/spinner.js'
+import { MarkdownContent } from '../layout/markdown-content.js'
 
 interface TourStepperProps {
-  tour: Tour;
-  stepIndex: number;
-  onStepChange: (index: number) => void;
+  tour: Tour
+  stepIndex: number
+  onStepChange: (index: number) => void
 }
 
 const buttonClass =
-  'p-1 rounded-md text-text-muted hover:text-text hover:bg-hover cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent';
+  'p-1 rounded-md text-text-muted hover:text-text hover:bg-hover cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent'
 
 export function TourStepper(props: TourStepperProps) {
-  const { tour, stepIndex, onStepChange } = props;
+  const { tour, stepIndex, onStepChange } = props
 
   const steps = useMemo(
     () => [...tour.steps].sort((a, b) => a.sortOrder - b.sortOrder),
     [tour.steps],
-  );
-  const isBuilding = tour.status === 'building';
+  )
+  const isBuilding = tour.status === 'building'
 
   if (steps.length === 0) {
     return (
@@ -37,13 +37,13 @@ export function TourStepper(props: TourStepperProps) {
         {isBuilding ? <Spinner className="w-3.5 h-3.5" /> : <CompassIcon className="w-3.5 h-3.5" />}
         {isBuilding ? 'Working out a reading order…' : tour.topic}
       </div>
-    );
+    )
   }
 
-  const index = stepIndex;
-  const step = index >= 0 ? steps[index] ?? null : null;
-  const next = nextTourStep(index, steps.length);
-  const previous = prevTourStep(index, steps.length);
+  const index = stepIndex
+  const step = index >= 0 ? (steps[index] ?? null) : null
+  const next = nextTourStep(index, steps.length)
+  const previous = prevTourStep(index, steps.length)
 
   return (
     <div className="flex items-start gap-3 px-4 py-2 border-b border-border bg-bg-secondary">
@@ -58,7 +58,9 @@ export function TourStepper(props: TourStepperProps) {
             <div className="text-xs font-medium text-text truncate">
               {step.filePath}
               <span className="ml-1.5 text-text-muted font-normal tabular-nums">
-                {step.startLine === step.endLine ? step.startLine : `${step.startLine}-${step.endLine}`}
+                {step.startLine === step.endLine
+                  ? step.startLine
+                  : `${step.startLine}-${step.endLine}`}
               </span>
             </div>
             {step.annotation && (
@@ -109,5 +111,5 @@ export function TourStepper(props: TourStepperProps) {
         </button>
       </div>
     </div>
-  );
+  )
 }

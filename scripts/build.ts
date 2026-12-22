@@ -1,23 +1,25 @@
-import { build } from 'esbuild';
-import { copyFileSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { build } from 'esbuild'
 
-const root = join(import.meta.dirname, '..');
-const distDir = join(root, 'dist');
-const uiSource = join(root, 'build/ui/client');
-const { version: packageVersion } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
+const root = join(import.meta.dirname, '..')
+const distDir = join(root, 'dist')
+const uiSource = join(root, 'build/ui/client')
+const { version: packageVersion } = JSON.parse(
+  readFileSync(join(root, 'package.json'), 'utf8'),
+) as { version: string }
 // The deploy passes the commit, so every deploy has its own version and open pages notice it.
-const commit = process.env['DIFFITY_COMMIT']?.trim() ?? '';
+const commit = process.env['DIFFITY_COMMIT']?.trim() ?? ''
 if (commit && !/^[0-9a-f]{7,40}$/.test(commit)) {
-  throw new Error(`DIFFITY_COMMIT must be a git commit sha, not ${JSON.stringify(commit)}`);
+  throw new Error(`DIFFITY_COMMIT must be a git commit sha, not ${JSON.stringify(commit)}`)
 }
-const version = commit ? `${packageVersion}+${commit.slice(0, 12)}` : packageVersion;
+const version = commit ? `${packageVersion}+${commit.slice(0, 12)}` : packageVersion
 
 if (!existsSync(join(uiSource, 'index.html'))) {
-  throw new Error(`${uiSource} is missing: build the UI first (pnpm build)`);
+  throw new Error(`${uiSource} is missing: build the UI first (pnpm build)`)
 }
 
-rmSync(distDir, { recursive: true, force: true });
+rmSync(distDir, { recursive: true, force: true })
 
 await build({
   entryPoints: [join(root, 'src/server/index.ts')],
@@ -32,9 +34,15 @@ await build({
   define: { __DIFFITY_VERSION__: JSON.stringify(version) },
   minifySyntax: true,
   treeShaking: true,
-});
+})
 
-for (const prompt of ['review-steps.md', 'review-update-steps.md', 'review-prompt.md', 'attendant-method.md', 'routine-prompt.md']) {
-  copyFileSync(join(root, 'src/server', prompt), join(distDir, prompt));
+for (const prompt of [
+  'review-steps.md',
+  'review-update-steps.md',
+  'review-prompt.md',
+  'attendant-method.md',
+  'routine-prompt.md',
+]) {
+  copyFileSync(join(root, 'src/server', prompt), join(distDir, prompt))
 }
-cpSync(uiSource, join(distDir, 'ui'), { recursive: true });
+cpSync(uiSource, join(distDir, 'ui'), { recursive: true })

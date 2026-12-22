@@ -3,11 +3,11 @@
  * `title` is a few words; `text` is one or two plain sentences in the user's terms.
  */
 export interface ChangelogEntry {
-  id: number;
+  id: number
   /** YYYY-MM-DD */
-  date: string;
-  title: string;
-  text: string;
+  date: string
+  title: string
+  text: string
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
@@ -275,13 +275,13 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'Sessions follow the pull request',
     text: 'A session moves to the pull request’s current head and keeps its open findings. Posting to an outdated head asks whether to update first.',
   },
-];
+]
 
-const FIRST_VISIT_NEW_DAYS = 14;
+const FIRST_VISIT_NEW_DAYS = 14
 
 /** How many entries are newer than the last one the user saw. */
 export function unreadCount(changelog: ChangelogEntry[], seenId: number): number {
-  return changelog.filter(entry => entry.id > seenId).length;
+  return changelog.filter(entry => entry.id > seenId).length
 }
 
 /**
@@ -289,11 +289,11 @@ export function unreadCount(changelog: ChangelogEntry[], seenId: number): number
  * FIRST_VISIT_NEW_DAYS days, so a new user is not shown the whole backlog as new.
  */
 export function firstVisitSeenId(changelog: ChangelogEntry[], now: number): number {
-  const cutoff = now - FIRST_VISIT_NEW_DAYS * 24 * 60 * 60 * 1000;
-  const older = changelog.filter(entry => Date.parse(`${entry.date}T00:00:00Z`) < cutoff);
-  return older.length > 0 ? Math.max(...older.map(entry => entry.id)) : 0;
+  const cutoff = now - FIRST_VISIT_NEW_DAYS * 24 * 60 * 60 * 1000
+  const older = changelog.filter(entry => Date.parse(`${entry.date}T00:00:00Z`) < cutoff)
+  return older.length > 0 ? Math.max(...older.map(entry => entry.id)) : 0
 }
 
 export function newestId(changelog: ChangelogEntry[]): number {
-  return changelog.length > 0 ? Math.max(...changelog.map(entry => entry.id)) : 0;
+  return changelog.length > 0 ? Math.max(...changelog.map(entry => entry.id)) : 0
 }

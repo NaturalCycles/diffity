@@ -1,50 +1,63 @@
-import type { ReviewUpdate, TourStep } from '../../../shared/api/index.js';
-import type { Finding } from '../../lib/findings.js';
-import { isUnchanged } from '../../lib/flow-changes.js';
-import type { FlowChanges } from '../../lib/flow-changes.js';
-import { findingKey } from '../../lib/flow-items.js';
-import { ChangeBadge } from './change-badge.js';
-import { FlowButton } from './flow-button.js';
-import { SeverityChip } from './severity-chip.js';
+import type { ReviewUpdate, TourStep } from '../../../shared/api/index.js'
+import type { Finding } from '../../lib/findings.js'
+import { isUnchanged } from '../../lib/flow-changes.js'
+import type { FlowChanges } from '../../lib/flow-changes.js'
+import { findingKey } from '../../lib/flow-items.js'
+import { ChangeBadge } from './change-badge.js'
+import { FlowButton } from './flow-button.js'
+import { SeverityChip } from './severity-chip.js'
 
 interface ChangesScreenProps {
-  update: ReviewUpdate;
-  headSha: string;
-  changes: FlowChanges;
+  update: ReviewUpdate
+  headSha: string
+  changes: FlowChanges
   /** Goes to a finding or a step of the flow by its item key. */
-  onOpenItem: (key: string) => void;
+  onOpenItem: (key: string) => void
   /** Opens a reading stop, which is not a flow item, in the diff. */
-  onOpenStop: (step: TourStep) => void;
-  onContinue: () => void;
+  onOpenStop: (step: TourStep) => void
+  onContinue: () => void
 }
 
-const linkClass = 'text-left text-accent hover:text-accent-hover cursor-pointer break-words';
-const headingClass = 'text-sm font-semibold text-text-secondary';
+const linkClass = 'text-left text-accent hover:text-accent-hover cursor-pointer break-words'
+const headingClass = 'text-sm font-semibold text-text-secondary'
 
 /** What the agent's update of the review did since the head the reader saw it at. Read first. */
 export function ChangesScreen(props: ChangesScreenProps) {
-  const { update, headSha, changes, onOpenItem, onOpenStop, onContinue } = props;
-  const { fixed, changed, added, steps, stepsRemoved, kept, notRechecked } = changes;
+  const { update, headSha, changes, onOpenItem, onOpenStop, onContinue } = props
+  const { fixed, changed, added, steps, stepsRemoved, kept, notRechecked } = changes
 
   return (
     <div className="flex flex-col gap-8" data-testid="changes-screen">
       <section className="flex flex-col gap-3">
-        <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary">What changed</div>
-        <h1 className="text-3xl font-bold leading-tight text-text">Review updated for <code className="font-mono">{headSha.slice(0, 7)}</code></h1>
-        <p className="text-text-secondary">from <code className="font-mono">{update.previousHead.slice(0, 7)}</code></p>
+        <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+          What changed
+        </div>
+        <h1 className="text-3xl font-bold leading-tight text-text">
+          Review updated for <code className="font-mono">{headSha.slice(0, 7)}</code>
+        </h1>
+        <p className="text-text-secondary">
+          from <code className="font-mono">{update.previousHead.slice(0, 7)}</code>
+        </p>
         {update.rewritten && (
-          <p className="text-sm text-text-secondary">History was rewritten: the earlier head is not an ancestor of the new one. The commits below include the rewritten ones and any that a rebase brought in from the base branch.</p>
+          <p className="text-sm text-text-secondary">
+            History was rewritten: the earlier head is not an ancestor of the new one. The commits
+            below include the rewritten ones and any that a rebase brought in from the base branch.
+          </p>
         )}
         {update.commits.length > 0 && (
           <ul className="flex flex-col gap-1 text-sm" aria-label="New commits">
             {update.commits.map(commit => (
               <li key={commit.sha} className="flex gap-3 min-w-0">
-                <code className="font-mono text-text-secondary shrink-0">{commit.sha.slice(0, 7)}</code>
+                <code className="font-mono text-text-secondary shrink-0">
+                  {commit.sha.slice(0, 7)}
+                </code>
                 <span className="text-text break-words min-w-0">{commit.subject}</span>
               </li>
             ))}
             {update.moreCommits > 0 && (
-              <li className="text-text-secondary">and {plural(update.moreCommits, 'more commit')}</li>
+              <li className="text-text-secondary">
+                and {plural(update.moreCommits, 'more commit')}
+              </li>
             )}
           </ul>
         )}
@@ -62,12 +75,20 @@ export function ChangesScreen(props: ChangesScreenProps) {
               <li key={finding.thread.id} className="flex flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-2">
                   <SeverityChip severity={finding.severity} rank={finding.rank} />
-                  <s className="text-text-secondary break-words">{finding.title || finding.thread.filePath}</s>
+                  <s className="text-text-secondary break-words">
+                    {finding.title || finding.thread.filePath}
+                  </s>
                 </span>
-                <span className="font-mono text-xs text-text-secondary break-all">{placeOf(finding)}</span>
-                {finding.thread.recheck?.note && <span className="text-sm text-text">{finding.thread.recheck.note}</span>}
+                <span className="font-mono text-xs text-text-secondary break-all">
+                  {placeOf(finding)}
+                </span>
+                {finding.thread.recheck?.note && (
+                  <span className="text-sm text-text">{finding.thread.recheck.note}</span>
+                )}
                 {finding.origin !== 'local' && (
-                  <span className="text-xs text-text-secondary">This finding is on GitHub; resolve it there too.</span>
+                  <span className="text-xs text-text-secondary">
+                    This finding is on GitHub; resolve it there too.
+                  </span>
                 )}
               </li>
             ))}
@@ -83,11 +104,17 @@ export function ChangesScreen(props: ChangesScreenProps) {
               <li key={finding.thread.id} className="flex flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-2">
                   <SeverityChip severity={finding.severity} rank={finding.rank} />
-                  <button type="button" className={linkClass} onClick={() => onOpenItem(findingKey(finding))}>
+                  <button
+                    type="button"
+                    className={linkClass}
+                    onClick={() => onOpenItem(findingKey(finding))}
+                  >
                     {finding.title || finding.thread.filePath}
                   </button>
                 </span>
-                <span className="font-mono text-xs text-text-secondary break-all">{placeOf(finding)}</span>
+                <span className="font-mono text-xs text-text-secondary break-all">
+                  {placeOf(finding)}
+                </span>
                 <EarlierWording body={finding.thread.recheck?.previousBody ?? null} />
               </li>
             ))}
@@ -102,7 +129,11 @@ export function ChangesScreen(props: ChangesScreenProps) {
             {added.map(finding => (
               <li key={finding.thread.id} className="flex flex-wrap items-center gap-2">
                 <SeverityChip severity={finding.severity} rank={finding.rank} />
-                <button type="button" className={linkClass} onClick={() => onOpenItem(findingKey(finding))}>
+                <button
+                  type="button"
+                  className={linkClass}
+                  onClick={() => onOpenItem(findingKey(finding))}
+                >
                   {finding.title || finding.thread.filePath}
                 </button>
               </li>
@@ -114,7 +145,9 @@ export function ChangesScreen(props: ChangesScreenProps) {
                 <button
                   type="button"
                   className={linkClass}
-                  onClick={() => (step.kind === 'stop' ? onOpenStop(step) : onOpenItem(`step:${step.id}`))}
+                  onClick={() =>
+                    step.kind === 'stop' ? onOpenStop(step) : onOpenItem(`step:${step.id}`)
+                  }
                 >
                   {step.annotation || step.filePath}
                 </button>
@@ -133,37 +166,44 @@ export function ChangesScreen(props: ChangesScreenProps) {
       )}
 
       <div>
-        <FlowButton variant="primary" onClick={onContinue}>Go to the brief</FlowButton>
+        <FlowButton variant="primary" onClick={onContinue}>
+          Go to the brief
+        </FlowButton>
       </div>
     </div>
-  );
+  )
 }
 
 /** A changed finding's wording before the update, closed until the reader opens it. */
 export function EarlierWording(props: { body: string | null }) {
   if (!props.body) {
-    return null;
+    return null
   }
   return (
     <details className="text-sm">
-      <summary className="cursor-pointer text-text-secondary hover:text-text">Earlier wording</summary>
+      <summary className="cursor-pointer text-text-secondary hover:text-text">
+        Earlier wording
+      </summary>
       <p className="mt-1 whitespace-pre-wrap break-words text-text-secondary">{props.body}</p>
     </details>
-  );
+  )
 }
 
 const STEP_KINDS: Record<TourStep['kind'], string> = {
   stop: 'Reading stop',
   decision: 'Decision',
   interface: 'Interface change',
-};
+}
 
 function placeOf(finding: Finding): string {
-  const { thread } = finding;
-  const lines = thread.startLine === thread.endLine ? `${thread.startLine}` : `${thread.startLine}-${thread.endLine}`;
-  return `${thread.filePath}:${lines}`;
+  const { thread } = finding
+  const lines =
+    thread.startLine === thread.endLine
+      ? `${thread.startLine}`
+      : `${thread.startLine}-${thread.endLine}`
+  return `${thread.filePath}:${lines}`
 }
 
 function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+  return `${count} ${noun}${count === 1 ? '' : 's'}`
 }

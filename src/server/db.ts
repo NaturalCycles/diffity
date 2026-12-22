@@ -1,24 +1,24 @@
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import pg from 'pg';
-import type { PoolConfig } from 'pg';
-import { PGlite, types as pgliteTypes } from '@electric-sql/pglite';
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { PGlite, types as pgliteTypes } from '@electric-sql/pglite'
+import pg from 'pg'
+import type { PoolConfig } from 'pg'
 
 export interface Queryable {
-  query: <T>(sql: string, params?: unknown[]) => Promise<T[]>;
-  one: <T>(sql: string, params?: unknown[]) => Promise<T | undefined>;
+  query: <T>(sql: string, params?: unknown[]) => Promise<T[]>
+  one: <T>(sql: string, params?: unknown[]) => Promise<T | undefined>
   /** Several statements, no parameters: migrations. */
-  exec: (sql: string) => Promise<void>;
+  exec: (sql: string) => Promise<void>
 }
 
 export interface Db extends Queryable {
-  transaction: <T>(work: (tx: Queryable) => Promise<T>) => Promise<T>;
-  close: () => Promise<void>;
+  transaction: <T>(work: (tx: Queryable) => Promise<T>) => Promise<T>
+  close: () => Promise<void>
 }
 
 export interface Migration {
-  version: number;
-  sql: string;
+  version: number
+  sql: string
 }
 
 /** Applied in order, each once. A shipped migration is never edited; a change is a new one. */
@@ -336,50 +336,64 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_oauth_tokens_grant ON oauth_tokens(grant_id);
     `,
   },
-];
+]
 
 /** Any constant; two instances starting together take turns migrating. */
-const MIGRATION_LOCK = 5390;
+const MIGRATION_LOCK = 5390
 
 /** Every expiry is epoch milliseconds, past what int4 holds, and exact in a JS number. */
-const INT8 = 20;
+const INT8 = 20
 
 export async function migrate(db: Db, migrations: Migration[] = MIGRATIONS): Promise<void> {
   await db.transaction(async tx => {
-    await tx.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
-    await tx.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)');
-    const applied = new Set((await tx.query<{ version: number }>('SELECT version FROM schema_version')).map(row => row.version));
+    await tx.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK])
+    await tx.exec(
+      'CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)',
+    )
+    const applied = new Set(
+      (await tx.query<{ version: number }>('SELECT version FROM schema_version')).map(
+        row => row.version,
+      ),
+    )
     for (const migration of [...migrations].sort((a, b) => a.version - b.version)) {
       if (applied.has(migration.version)) {
-        continue;
+        continue
       }
       try {
-        await tx.exec(migration.sql);
+        await tx.exec(migration.sql)
       } catch (err) {
-        throw new Error(`Migration ${migration.version} failed: ${err instanceof Error ? err.message : err}`, { cause: err });
+        throw new Error(
+          `Migration ${migration.version} failed: ${err instanceof Error ? err.message : err}`,
+          { cause: err },
+        )
       }
       await tx.query('INSERT INTO schema_version (version, applied_at) VALUES ($1, $2)', [
         migration.version,
         new Date().toISOString(),
-      ]);
+      ])
     }
-  });
+  })
 }
 
 export async function schemaVersion(db: Queryable): Promise<number> {
-  return (await db.one<{ version: number | null }>('SELECT MAX(version) AS version FROM schema_version'))?.version ?? 0;
+  return (
+    (await db.one<{ version: number | null }>('SELECT MAX(version) AS version FROM schema_version'))
+      ?.version ?? 0
+  )
 }
 
-type PgClient = pg.Pool | pg.PoolClient;
+type PgClient = pg.Pool | pg.PoolClient
 
 function pgQueryable(client: PgClient): Queryable {
   return {
-    query: async <T>(sql: string, params: unknown[] = []) => (await client.query(sql, params)).rows as T[],
-    one: async <T>(sql: string, params: unknown[] = []) => (await client.query(sql, params)).rows[0] as T | undefined,
+    query: async <T>(sql: string, params: unknown[] = []) =>
+      (await client.query(sql, params)).rows as T[],
+    one: async <T>(sql: string, params: unknown[] = []) =>
+      (await client.query(sql, params)).rows[0] as T | undefined,
     exec: async (sql: string) => {
-      await client.query(sql);
+      await client.query(sql)
     },
-  };
+  }
 }
 
 /**
@@ -389,74 +403,87 @@ function pgQueryable(client: PgClient): Queryable {
  */
 export function pgPoolConfig(databaseUrl: string, ca: string | null): PoolConfig {
   if (!ca) {
-    return { connectionString: databaseUrl };
+    return { connectionString: databaseUrl }
   }
-  const url = new URL(databaseUrl);
-  url.searchParams.delete('sslmode');
-  url.searchParams.delete('sslrootcert');
-  return { connectionString: url.href, ssl: { ca, rejectUnauthorized: true, checkServerIdentity: () => undefined } };
+  const url = new URL(databaseUrl)
+  url.searchParams.delete('sslmode')
+  url.searchParams.delete('sslrootcert')
+  return {
+    connectionString: url.href,
+    ssl: { ca, rejectUnauthorized: true, checkServerIdentity: () => undefined },
+  }
 }
 
 export function openPostgres(config: PoolConfig): Db {
   const pool = new pg.Pool({
     ...config,
-    types: { getTypeParser: ((oid: number, format?: 'text' | 'binary') =>
-      oid === INT8 ? Number : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser },
-  });
+    types: {
+      getTypeParser: ((oid: number, format?: 'text' | 'binary') =>
+        oid === INT8
+          ? Number
+          : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+    },
+  })
   return {
     ...pgQueryable(pool),
     transaction: async work => {
-      const client = await pool.connect();
+      const client = await pool.connect()
       try {
-        await client.query('BEGIN');
-        const result = await work(pgQueryable(client));
-        await client.query('COMMIT');
-        return result;
+        await client.query('BEGIN')
+        const result = await work(pgQueryable(client))
+        await client.query('COMMIT')
+        return result
       } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw err;
+        await client.query('ROLLBACK').catch(() => {})
+        throw err
       } finally {
-        client.release();
+        client.release()
       }
     },
     close: () => pool.end(),
-  };
+  }
 }
 
-type PgliteLike = Pick<PGlite, 'query' | 'exec'>;
+type PgliteLike = Pick<PGlite, 'query' | 'exec'>
 
 function pgliteQueryable(client: PgliteLike): Queryable {
   return {
-    query: async <T>(sql: string, params: unknown[] = []) => (await client.query<T>(sql, params)).rows,
-    one: async <T>(sql: string, params: unknown[] = []) => (await client.query<T>(sql, params)).rows[0],
+    query: async <T>(sql: string, params: unknown[] = []) =>
+      (await client.query<T>(sql, params)).rows,
+    one: async <T>(sql: string, params: unknown[] = []) =>
+      (await client.query<T>(sql, params)).rows[0],
     exec: async (sql: string) => {
-      await client.exec(sql);
+      await client.exec(sql)
     },
-  };
+  }
 }
 
 /** In memory without a directory. */
 export async function openPglite(dataDir?: string): Promise<Db> {
   if (dataDir) {
-    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   }
-  const db = await PGlite.create(dataDir, { parsers: { [pgliteTypes.INT8]: Number } });
+  const db = await PGlite.create(dataDir, { parsers: { [pgliteTypes.INT8]: Number } })
   return {
     ...pgliteQueryable(db),
     transaction: work => db.transaction(tx => work(pgliteQueryable(tx))),
     close: () => db.close(),
-  };
+  }
 }
 
-export async function openDb(options: { databaseUrl: string | null; pgCa: string | null; dataDir: string }): Promise<Db> {
+export async function openDb(options: {
+  databaseUrl: string | null
+  pgCa: string | null
+  dataDir: string
+}): Promise<Db> {
   const db = options.databaseUrl
     ? openPostgres(pgPoolConfig(options.databaseUrl, options.pgCa))
-    : await openPglite(join(options.dataDir, 'pg'));
+    : await openPglite(join(options.dataDir, 'pg'))
   try {
-    await migrate(db);
+    await migrate(db)
   } catch (err) {
-    await db.close();
-    throw err;
+    await db.close()
+    throw err
   }
-  return db;
+  return db
 }

@@ -1,4 +1,4 @@
-import type { ChangelogEntry } from './changelog.js';
+import type { ChangelogEntry } from './changelog.js'
 
 export function escapeHtml(value: string): string {
   return value
@@ -6,7 +6,7 @@ export function escapeHtml(value: string): string {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+    .replaceAll("'", '&#39;')
 }
 
 const STYLE = `
@@ -132,7 +132,7 @@ const STYLE = `
   }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .reload[aria-busy=true] svg { animation: none; } }
-`;
+`
 
 /**
  * Keeps each collapsible section of a page open or closed as the user last left it. `applySections`
@@ -152,7 +152,7 @@ document.addEventListener('toggle', event => {
   if (!(details instanceof HTMLDetailsElement) || !details.dataset.section) return;
   try { localStorage.setItem('diffity.section:' + details.dataset.section, details.open ? 'open' : 'closed'); } catch {}
 }, true);
-`;
+`
 
 /**
  * A `button[data-copy]` copies the text of the element whose id it names. The flag that shows the saved
@@ -177,7 +177,7 @@ document.addEventListener('click', async event => {
   }
   setTimeout(() => { button.textContent = label; }, 2000);
 });
-`;
+`
 
 /**
  * Reloads a server-rendered page once the server runs another version than the one that rendered it. Asks
@@ -235,50 +235,52 @@ export const VERSION_SCRIPT = `(() => {
   setInterval(check, TICK_MS);
   document.addEventListener('visibilitychange', check);
 })();
-`;
+`
 
 /** Also runs in the browser, inside SESSIONS_SCRIPT, so it stays free of anything outside itself. */
 export function formatAge(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 10) return 'just now';
-  if (seconds < 60) return `${seconds} s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  return `${Math.floor(seconds / 3600)} h ago`;
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  if (seconds < 10) return 'just now'
+  if (seconds < 60) return `${seconds} s ago`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`
+  return `${Math.floor(seconds / 3600)} h ago`
 }
 
 /** How long ago, for a time in a list; also runs in the browser, inside SESSIONS_SCRIPT. */
 export function formatRelative(ms: number): string {
-  const minutes = Math.floor(Math.max(0, ms) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 45) return `${days} d ago`;
-  if (days < 365) return `${Math.floor(days / 30)} mo ago`;
-  return `${Math.floor(days / 365)} y ago`;
+  const minutes = Math.floor(Math.max(0, ms) / 60000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 45) return `${days} d ago`
+  if (days < 365) return `${Math.floor(days / 30)} mo ago`
+  return `${Math.floor(days / 365)} y ago`
 }
 
 /** A `<time>` that says how long ago `iso` was, with the time itself as its tooltip; SESSIONS_SCRIPT keeps it current. */
 export function relativeTime(iso: string, now: number): string {
-  const at = Date.parse(iso);
+  const at = Date.parse(iso)
   if (Number.isNaN(at)) {
-    return escapeHtml(iso);
+    return escapeHtml(iso)
   }
-  const absolute = new Date(at).toISOString().slice(0, 16).replace('T', ' ');
-  return `<time datetime="${escapeHtml(new Date(at).toISOString())}" title="${absolute} UTC" data-relative>${formatRelative(now - at)}</time>`;
+  const absolute = new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+  return `<time datetime="${escapeHtml(new Date(at).toISOString())}" title="${absolute} UTC" data-relative>${formatRelative(now - at)}</time>`
 }
 
-export const TRASH_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"/></svg>`;
+export const TRASH_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"/></svg>`
 
-const RELOAD_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 2.5a5.5 5.5 0 0 0-5.3 4H1.2A7 7 0 0 1 13 3.1V1.5a.75.75 0 0 1 1.5 0v4a.75.75 0 0 1-.75.75h-4a.75.75 0 0 1 0-1.5h2.1A5.5 5.5 0 0 0 8 2.5Zm-6.5 8.25a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5H4.2A5.5 5.5 0 0 0 13.3 9.5h1.5A7 7 0 0 1 3 12.9v1.6a.75.75 0 0 1-1.5 0Z"/></svg>`;
+const RELOAD_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 2.5a5.5 5.5 0 0 0-5.3 4H1.2A7 7 0 0 1 13 3.1V1.5a.75.75 0 0 1 1.5 0v4a.75.75 0 0 1-.75.75h-4a.75.75 0 0 1 0-1.5h2.1A5.5 5.5 0 0 0 8 2.5Zm-6.5 8.25a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5H4.2A5.5 5.5 0 0 0 13.3 9.5h1.5A7 7 0 0 1 3 12.9v1.6a.75.75 0 0 1-1.5 0Z"/></svg>`
 
 /** The line above the sessions page's sections: how old its GitHub data is, and a button to ask again. */
 export function sessionsStatus(fetchedAt: number, now: number): string {
-  return `<p class="status"><span class="muted" id="sessions-age">Updated ${formatAge(now - fetchedAt)}</span>`
-    + '<span class="error" id="sessions-error" hidden>Update failed · retrying</span>'
-    + '<span class="error" id="sessions-signed-out" hidden>Signed out · reload to sign in again</span>'
-    + `<button type="button" class="reload" id="sessions-reload" title="Reload" aria-label="Reload">${RELOAD_ICON}</button></p>`;
+  return (
+    `<p class="status"><span class="muted" id="sessions-age">Updated ${formatAge(now - fetchedAt)}</span>` +
+    '<span class="error" id="sessions-error" hidden>Update failed · retrying</span>' +
+    '<span class="error" id="sessions-signed-out" hidden>Signed out · reload to sign in again</span>' +
+    `<button type="button" class="reload" id="sessions-reload" title="Reload" aria-label="Reload">${RELOAD_ICON}</button></p>`
+  )
 }
 
 /**
@@ -418,23 +420,23 @@ export const SESSIONS_SCRIPT = `(() => {
     else if (due()) refresh(false);
   });
 })();
-`;
+`
 
 export function page(input: {
-  title: string;
-  body: string;
-  user?: { email: string } | null;
+  title: string
+  body: string
+  user?: { email: string } | null
   /** The server's version, which the version script compares with the one it is serving now. */
-  version: string;
+  version: string
   /** Changelog entries the user has not seen. */
-  changelogUnread?: number;
+  changelogUnread?: number
 }): string {
   const nav = input.user
     ? `<nav aria-label="Pages"><a href="/">Sessions</a><a href="/settings">Settings</a><a href="/changelog" id="changelog-link">Changelog${changelogPill(input.changelogUnread ?? 0)}</a></nav>
        <span class="spacer"></span>
        <span class="muted">${escapeHtml(input.user.email)}</span>
        <form class="inline" method="post" action="/logout"><button type="submit">Sign out</button></form>`
-    : '<span class="spacer"></span>';
+    : '<span class="spacer"></span>'
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -449,37 +451,52 @@ export function page(input: {
 <header><strong>diffity</strong>${nav}</header>
 <main>${input.body}</main>
 </body>
-</html>`;
+</html>`
 }
 
 /** The unread count after the header's Changelog link; nothing when there is none. SESSIONS_SCRIPT builds the same. */
 function changelogPill(count: number): string {
-  return count > 0 ? `<span class="pill" aria-label="${count} new" title="${count} new">${count}</span>` : '';
+  return count > 0
+    ? `<span class="pill" aria-label="${count} new" title="${count} new">${count}</span>`
+    : ''
 }
 
 /** The changelog page's entries by date, those newer than `seenId` marked new. */
 export function changelogBody(entries: ChangelogEntry[], seenId: number): string {
-  const unread = entries.filter(entry => entry.id > seenId).length;
-  const days = new Map<string, ChangelogEntry[]>();
+  const unread = entries.filter(entry => entry.id > seenId).length
+  const days = new Map<string, ChangelogEntry[]>()
   for (const entry of entries) {
-    days.set(entry.date, [...days.get(entry.date) ?? [], entry]);
+    days.set(entry.date, [...(days.get(entry.date) ?? []), entry])
   }
-  const sections = [...days].map(([date, dayEntries]) => `
+  const sections = [...days]
+    .map(
+      ([date, dayEntries]) => `
     <li><h2><time datetime="${escapeHtml(date)}">${escapeHtml(formatDay(date))}</time></h2>
-      <ul class="entries">${dayEntries.map(entry => {
-        const isNew = entry.id > seenId;
-        return `
+      <ul class="entries">${dayEntries
+        .map(entry => {
+          const isNew = entry.id > seenId
+          return `
         <li${isNew ? ' class="new"' : ''}><div class="entry-title">${escapeHtml(entry.title)}${isNew ? '<span class="badge badge-new">New</span>' : ''}</div>
-          <p class="entry-text">${escapeHtml(entry.text)}</p></li>`;
-      }).join('')}
-      </ul></li>`).join('');
+          <p class="entry-text">${escapeHtml(entry.text)}</p></li>`
+        })
+        .join('')}
+      </ul></li>`,
+    )
+    .join('')
   return `<h1>Changelog</h1>
     <p class="muted changelog-intro">What changed in diffity, newest first.${unread > 0 ? ` ${unread} new since you last looked.` : ''}</p>
     <ol class="changelog">${sections}
-    </ol>`;
+    </ol>`
 }
 
 function formatDay(date: string): string {
-  const at = Date.parse(`${date}T00:00:00Z`);
-  return Number.isNaN(at) ? date : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const at = Date.parse(`${date}T00:00:00Z`)
+  return Number.isNaN(at)
+    ? date
+    : new Date(at).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
 }
