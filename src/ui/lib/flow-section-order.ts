@@ -1,10 +1,10 @@
-import type { FlowItemKind } from './flow-items';
+import type { FlowItemKind } from './flow-items.js'
 
 /**
  * The order of the flow's sections until the reader chooses another: what the change does, and the
  * choices in it, come before what is wrong with it.
  */
-export const DEFAULT_SECTION_ORDER: readonly FlowItemKind[] = ['decision', 'interface', 'finding'];
+export const DEFAULT_SECTION_ORDER: readonly FlowItemKind[] = ['decision', 'interface', 'finding']
 
 /**
  * Moves `kind` to index `to` among the `shown` sections. A section that is not shown keeps its
@@ -17,10 +17,12 @@ export function moveSection(
   to: number,
 ): FlowItemKind[] {
   if (!shown.includes(kind)) {
-    return [...order];
+    return [...order]
   }
-  const visible = order.filter(candidate => shown.includes(candidate) && candidate !== kind);
-  visible.splice(Math.max(0, Math.min(to, visible.length)), 0, kind);
-  let next = 0;
-  return order.map(candidate => (shown.includes(candidate) ? visible[next++] ?? candidate : candidate));
+  const visible = order.filter(candidate => shown.includes(candidate) && candidate !== kind)
+  visible.splice(Math.max(0, Math.min(to, visible.length)), 0, kind)
+  let next = 0
+  return order.map(candidate =>
+    shown.includes(candidate) ? (visible[next++] ?? candidate) : candidate,
+  )
 }

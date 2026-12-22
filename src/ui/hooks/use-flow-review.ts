@@ -1,28 +1,29 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CommentThread } from '../components/comments/types';
-import type { ReviewResult } from '../../shared/api';
-import type { GitHubDetails, PostedReviewEvent } from '../lib/api';
-import type { ReviewMode } from '../lib/review-mode';
-import { wasSubmitted } from '../lib/review-submission';
-import { holdUnsavedWork } from '../lib/sign-in';
-import { useReviewSubmission, type ReviewSubmission } from './use-review-submission';
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ReviewResult } from '../../shared/api/index.js'
+import type { CommentThread } from '../components/comments/types.js'
+import type { GitHubDetails, PostedReviewEvent } from '../lib/api.js'
+import type { ReviewMode } from '../lib/review-mode.js'
+import { wasSubmitted } from '../lib/review-submission.js'
+import { holdUnsavedWork } from '../lib/sign-in.js'
+import { useReviewSubmission } from './use-review-submission.js'
+import type { ReviewSubmission } from './use-review-submission.js'
 
 interface FlowReviewInput {
-  details: GitHubDetails | null;
-  threads: CommentThread[];
-  sessionId: string | null;
-  reviewInProgress: boolean;
+  details: GitHubDetails | null
+  threads: CommentThread[]
+  sessionId: string | null
+  reviewInProgress: boolean
   /** Null until the page knows its mode. */
-  mode: ReviewMode | null;
+  mode: ReviewMode | null
   /** Called after the forge took the review, with the type the review was posted as. */
-  onPosted: (result: ReviewResult, event: PostedReviewEvent) => void;
+  onPosted: (result: ReviewResult, event: PostedReviewEvent) => void
 }
 
 export interface FlowReview {
-  review: ReviewSubmission;
+  review: ReviewSubmission
   /** A saved draft was taken up and the flow has not shown it on its post screen yet. */
-  showDraft: boolean;
-  onDraftShown: () => void;
+  showDraft: boolean
+  onDraftShown: () => void
 }
 
 /**
@@ -33,8 +34,8 @@ export interface FlowReview {
  * for leaving the page.
  */
 export function useFlowReview(input: FlowReviewInput): FlowReview {
-  const { details, threads, sessionId, reviewInProgress, mode, onPosted } = input;
-  const unposted = useMemo(() => threads.filter(thread => !wasSubmitted(thread)), [threads]);
+  const { details, threads, sessionId, reviewInProgress, mode, onPosted } = input
+  const unposted = useMemo(() => threads.filter(thread => !wasSubmitted(thread)), [threads])
   const review = useReviewSubmission({
     details,
     threads: unposted,
@@ -42,10 +43,10 @@ export function useFlowReview(input: FlowReviewInput): FlowReview {
     reviewInProgress,
     restore: mode === null ? null : mode === 'flow',
     onSubmitted: onPosted,
-  });
-  const holding = review.dirty || review.submitting;
-  useEffect(() => (holding ? holdUnsavedWork() : undefined), [holding]);
-  const [draftShown, setDraftShown] = useState(false);
-  const onDraftShown = useCallback(() => setDraftShown(true), []);
-  return { review, showDraft: review.restored && !draftShown, onDraftShown };
+  })
+  const holding = review.dirty || review.submitting
+  useEffect(() => (holding ? holdUnsavedWork() : undefined), [holding])
+  const [draftShown, setDraftShown] = useState(false)
+  const onDraftShown = useCallback(() => setDraftShown(true), [])
+  return { review, showDraft: review.restored && !draftShown, onDraftShown }
 }

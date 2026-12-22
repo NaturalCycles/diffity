@@ -14,5 +14,5 @@ export function WrapTextIcon(props: { className?: string }) {
       <path d="M9.5 11l-1.75 2L9.5 15" />
       <path d="M2 12.5h3" />
     </svg>
-  );
+  )
 }

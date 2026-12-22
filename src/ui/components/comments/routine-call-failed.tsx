@@ -1,14 +1,25 @@
-import { appBase } from '../../lib/base';
+import { appBase } from '../../lib/base.js'
 
 /** That diffity could not call the user's routine, where to fix it, and, given `onRetry`, a way to call it again. */
 export function RoutineCallFailed(props: { onRetry?: () => void }) {
   // Only the hosted server serves a review under a base path, and only it has the Settings page.
-  const hosted = appBase() !== '';
+  const hosted = appBase() !== ''
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-deleted" data-testid="routine-call-failed">
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 text-xs text-deleted"
+      data-testid="routine-call-failed"
+    >
       <span>
         Diffity could not call your routine. Check the fire URL and key on{' '}
-        {hosted ? <a href="/settings#call-agent" className="underline">Settings</a> : 'Settings'}.
+        {hosted ? (
+          <a href="/settings#call-agent" className="underline">
+            Settings
+          </a>
+        ) : (
+          'Settings'
+        )}
+        .
       </span>
       {props.onRetry && (
         <button
@@ -20,5 +31,5 @@ export function RoutineCallFailed(props: { onRetry?: () => void }) {
         </button>
       )}
     </div>
-  );
+  )
 }

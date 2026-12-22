@@ -1,16 +1,16 @@
-import { useEffect, useRef } from 'react';
-import { XIcon } from '../icons/x-icon';
-import type { ReviewMode } from '../../lib/review-mode';
+import { useEffect, useRef } from 'react'
+import type { ReviewMode } from '../../lib/review-mode.js'
+import { XIcon } from '../icons/x-icon.js'
 
 interface ShortcutModalProps {
   /** The mode the reader is in, whose keys come first. */
-  mode: ReviewMode;
-  onClose: () => void;
+  mode: ReviewMode
+  onClose: () => void
 }
 
 interface ShortcutGroup {
-  title: string;
-  items: { key: string; description: string }[];
+  title: string
+  items: { key: string; description: string }[]
 }
 
 /** The flow and the diff give some letters different meanings, so each group names its mode. */
@@ -25,7 +25,7 @@ const FLOW_GROUPS: ShortcutGroup[] = [
       { key: 'Shift+j / p', description: 'Previous item' },
     ],
   },
-];
+]
 
 const DIFF_GROUPS: ShortcutGroup[] = [
   {
@@ -48,7 +48,7 @@ const DIFF_GROUPS: ShortcutGroup[] = [
       { key: 'r', description: 'Toggle file as viewed' },
     ],
   },
-];
+]
 
 const BOTH_MODES: ShortcutGroup = {
   title: 'Both modes',
@@ -56,31 +56,34 @@ const BOTH_MODES: ShortcutGroup = {
     { key: '?', description: 'Show shortcuts' },
     { key: 'Esc', description: 'Close modal / clear' },
   ],
-};
+}
 
 export function ShortcutModal(props: ShortcutModalProps) {
-  const { mode, onClose } = props;
-  const groups = mode === 'flow' ? [...FLOW_GROUPS, ...DIFF_GROUPS, BOTH_MODES] : [...DIFF_GROUPS, ...FLOW_GROUPS, BOTH_MODES];
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const { mode, onClose } = props
+  const groups =
+    mode === 'flow'
+      ? [...FLOW_GROUPS, ...DIFF_GROUPS, BOTH_MODES]
+      : [...DIFF_GROUPS, ...FLOW_GROUPS, BOTH_MODES]
+  const dialogRef = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
-    const dialog = dialogRef.current;
+    const dialog = dialogRef.current
     if (!dialog) {
-      return;
+      return
     }
 
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
 
   return (
     <dialog
       ref={dialogRef}
       className="bg-bg text-text border border-border rounded-xl shadow-md w-[420px] max-w-[90vw] max-h-[80vh] overflow-y-auto backdrop:bg-black/60 backdrop:backdrop-blur-sm p-0 m-auto fixed inset-0 h-fit"
       onClose={onClose}
-      onClick={(e) => {
+      onClick={e => {
         if (e.target === dialogRef.current) {
-          onClose();
+          onClose()
         }
       }}
     >
@@ -115,5 +118,5 @@ export function ShortcutModal(props: ShortcutModalProps) {
         ))}
       </div>
     </dialog>
-  );
+  )
 }

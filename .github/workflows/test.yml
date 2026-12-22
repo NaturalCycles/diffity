@@ -21,5 +21,5 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm test
+      # Build, typecheck, oxlint, oxfmt --check and the tests; CI=true keeps the linters from fixing
+      - run: pnpm check

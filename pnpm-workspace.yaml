@@ -1,2 +1,7 @@
 allowBuilds:
   esbuild: true
+# dev-lib runs these from the project root, and oxlint finds tsrs for its type-aware rules there
+publicHoistPattern:
+  - oxlint
+  - oxfmt
+  - tsrs

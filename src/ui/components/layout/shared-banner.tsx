@@ -1,15 +1,15 @@
-import { useState } from 'react';
-import { toast } from 'sonner';
-import { copySession } from '../../lib/api';
-import { navigation } from '../../lib/session-head';
-import { Spinner } from '../icons/spinner';
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { copySession } from '../../lib/api.js'
+import { navigation } from '../../lib/session-head.js'
+import { Spinner } from '../icons/spinner.js'
 
 /** How long the "already have a session" note shows before the page leaves for that session. */
-export const ALREADY_COPIED_DELAY_MS = 1500;
+export const ALREADY_COPIED_DELAY_MS = 1500
 
 interface SharedBannerProps {
   /** The display name of the user the session belongs to. */
-  sharedBy: string;
+  sharedBy: string
 }
 
 /**
@@ -17,28 +17,30 @@ interface SharedBannerProps {
  * session of the same change, with this review in it, and the page then opens that session.
  */
 export function SharedBanner(props: SharedBannerProps) {
-  const { sharedBy } = props;
-  const [copying, setCopying] = useState(false);
+  const { sharedBy } = props
+  const [copying, setCopying] = useState(false)
 
-  const copy = async () => {
+  async function copy() {
     if (copying) {
-      return;
+      return
     }
-    setCopying(true);
+    setCopying(true)
     try {
-      const result = await copySession();
+      const result = await copySession()
       // A new path means a new base for the page, so the browser loads it in full.
       if (result.copied) {
-        navigation.assign(result.url);
-        return;
+        navigation.assign(result.url)
+        return
       }
-      toast.info('You already have a session of this change; opening it.');
-      setTimeout(() => navigation.assign(result.url), ALREADY_COPIED_DELAY_MS);
+      toast.info('You already have a session of this change; opening it.')
+      setTimeout(() => navigation.assign(result.url), ALREADY_COPIED_DELAY_MS)
     } catch (err) {
-      setCopying(false);
-      toast.error('Could not copy the session', { description: err instanceof Error ? err.message : 'Unknown error' });
+      setCopying(false)
+      toast.error('Could not copy the session', {
+        description: err instanceof Error ? err.message : 'Unknown error',
+      })
     }
-  };
+  }
 
   return (
     <div
@@ -47,7 +49,9 @@ export function SharedBanner(props: SharedBannerProps) {
       className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 border-b border-accent/40 bg-accent/10 text-xs text-text"
     >
       <span className="font-medium">Shared by {sharedBy} · read-only</span>
-      <span className="text-text-secondary">Copy it to decide on the findings, ask your own agent and post a review.</span>
+      <span className="text-text-secondary">
+        Copy it to decide on the findings, ask your own agent and post a review.
+      </span>
       <button
         type="button"
         onClick={() => void copy()}
@@ -58,5 +62,5 @@ export function SharedBanner(props: SharedBannerProps) {
         Copy session
       </button>
     </div>
-  );
+  )
 }

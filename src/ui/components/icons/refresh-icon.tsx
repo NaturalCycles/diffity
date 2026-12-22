@@ -12,5 +12,5 @@ export function RefreshIcon(props: { className?: string }) {
       <path d="M13.5 8a5.5 5.5 0 11-1.6-3.9" />
       <path d="M13.5 2v3h-3" />
     </svg>
-  );
+  )
 }

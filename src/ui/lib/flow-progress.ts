@@ -1,21 +1,22 @@
-import type { Finding } from './findings';
+import type { Finding } from './findings.js'
+import { hashString } from './viewed-storage.js'
 
-const STORAGE_KEY = 'diffity-flow';
-const STORAGE_VERSION = 1;
-const MAX_ENTRIES = 20;
+const STORAGE_KEY = 'diffity-flow'
+const STORAGE_VERSION = 1
+const MAX_ENTRIES = 20
 
 interface FlowEntry {
-  updatedAt: number;
+  updatedAt: number
   /** Monotonic write counter that orders entries for eviction; several writes can share a millisecond. */
-  seq: number;
+  seq: number
   /** The keys of the flow items the reader has decided on. */
-  decided: string[];
+  decided: string[]
 }
 
 interface FlowStore {
-  version: number;
-  seq: number;
-  entries: Record<string, FlowEntry>;
+  version: number
+  seq: number
+  entries: Record<string, FlowEntry>
 }
 
 /**
@@ -24,18 +25,10 @@ interface FlowStore {
  * thread or a new reply there makes the screen unread again.
  */
 export function onPrReadKey(findings: Finding[]): string {
-  const identities = findings.map(finding => `${finding.thread.id}:${finding.thread.comments.length}`).sort();
-  return `on-pr:${hashString(identities.join('\n'))}`;
-}
-
-/** A short deterministic FNV-1a hash of `text`, in base 36. */
-function hashString(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
+  const identities = findings
+    .map(finding => `${finding.thread.id}:${finding.thread.comments.length}`)
+    .sort()
+  return `on-pr:${hashString(identities.join('\n'))}`
 }
 
 /**
@@ -44,7 +37,7 @@ function hashString(text: string): string {
  * does not count for this one.
  */
 export function changesSeenKey(headSha: string): string {
-  return `changes:${headSha.slice(0, 7)}`;
+  return `changes:${headSha.slice(0, 7)}`
 }
 
 /**
@@ -53,28 +46,31 @@ export function changesSeenKey(headSha: string): string {
  * of the pull request carry to the newer one however the reader got there. They are then kept for
  * this session too.
  */
-export function loadDecidedOrEarlier(sessionId: string, earlierSessionIds: readonly string[]): Set<string> {
-  const { entries } = readStore();
+export function loadDecidedOrEarlier(
+  sessionId: string,
+  earlierSessionIds: readonly string[],
+): Set<string> {
+  const { entries } = readStore()
   if (entries[sessionId]) {
-    return loadDecided(sessionId);
+    return loadDecided(sessionId)
   }
-  const earlier = earlierSessionIds.find(id => entries[id]);
+  const earlier = earlierSessionIds.find(id => entries[id])
   if (earlier === undefined) {
-    return new Set();
+    return new Set()
   }
-  const decided = loadDecided(earlier);
-  writeDecided(sessionId, decided, true);
-  return decided;
+  const decided = loadDecided(earlier)
+  writeDecided(sessionId, decided, true)
+  return decided
 }
 
 /** Which items of a session's review flow the reader has decided on, kept in this browser only. */
 export function loadDecided(sessionId: string): Set<string> {
-  const decided = readStore().entries[sessionId]?.decided;
-  return new Set(Array.isArray(decided) ? decided.filter(key => typeof key === 'string') : []);
+  const decided = readStore().entries[sessionId]?.decided
+  return new Set(Array.isArray(decided) ? decided.filter(key => typeof key === 'string') : [])
 }
 
 export function saveDecided(sessionId: string, decided: Iterable<string>): void {
-  writeDecided(sessionId, decided, false);
+  writeDecided(sessionId, decided, false)
 }
 
 /**
@@ -83,15 +79,15 @@ export function saveDecided(sessionId: string, decided: Iterable<string>): void 
  */
 function writeDecided(sessionId: string, decided: Iterable<string>, always: boolean): void {
   try {
-    const store = readStore();
-    const keys = [...decided];
+    const store = readStore()
+    const keys = [...decided]
     if (keys.length === 0 && !always && !store.entries[sessionId]) {
-      return;
+      return
     }
-    store.seq += 1;
-    store.entries[sessionId] = { updatedAt: Date.now(), seq: store.seq, decided: keys };
-    store.entries = evictOldest(store.entries);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    store.seq += 1
+    store.entries[sessionId] = { updatedAt: Date.now(), seq: store.seq, decided: keys }
+    store.entries = evictOldest(store.entries)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
   } catch {
     // Storage full, disabled, or unavailable: the progress lasts until the page reloads.
   }
@@ -99,33 +95,40 @@ function writeDecided(sessionId: string, decided: Iterable<string>, always: bool
 
 function readStore(): FlowStore {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) {
-      return emptyStore();
+      return emptyStore()
     }
-    const parsed = JSON.parse(raw) as FlowStore;
-    if (parsed?.version !== STORAGE_VERSION || typeof parsed.entries !== 'object' || parsed.entries === null) {
-      return emptyStore();
+    const parsed = JSON.parse(raw) as FlowStore
+    if (
+      parsed?.version !== STORAGE_VERSION ||
+      typeof parsed.entries !== 'object' ||
+      parsed.entries === null
+    ) {
+      return emptyStore()
     }
-    return { ...parsed, seq: parsed.seq ?? 0 };
+    return { ...parsed, seq: parsed.seq ?? 0 }
   } catch {
-    return emptyStore();
+    return emptyStore()
   }
 }
 
 function emptyStore(): FlowStore {
-  return { version: STORAGE_VERSION, seq: 0, entries: {} };
+  return { version: STORAGE_VERSION, seq: 0, entries: {} }
 }
 
 /** Drops the least recently written sessions so the store cannot grow without bound. */
-export function evictOldest(entries: Record<string, FlowEntry>, max = MAX_ENTRIES): Record<string, FlowEntry> {
-  const keys = Object.keys(entries);
+export function evictOldest(
+  entries: Record<string, FlowEntry>,
+  max = MAX_ENTRIES,
+): Record<string, FlowEntry> {
+  const keys = Object.keys(entries)
   if (keys.length <= max) {
-    return entries;
+    return entries
   }
-  const next: Record<string, FlowEntry> = {};
+  const next: Record<string, FlowEntry> = {}
   for (const key of keys.sort((a, b) => entries[b].seq - entries[a].seq).slice(0, max)) {
-    next[key] = entries[key];
+    next[key] = entries[key]
   }
-  return next;
+  return next
 }

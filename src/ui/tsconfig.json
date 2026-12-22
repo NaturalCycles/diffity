@@ -1,0 +1,15 @@
+{
+  "extends": "@naturalcycles/dev-lib/cfg/tsconfig.frontend.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "noEmit": true,
+    // 538 errors, almost all on indices that a loop bound or length check already guards
+    "noUncheckedIndexedAccess": false,
+    "rootDirs": ["../..", "../../.react-router/types"],
+    "jsx": "react-jsx",
+    "types": [],
+    "tsBuildInfoFile": "${configDir}/../../node_modules/.cache/ui.tsbuildinfo"
+  },
+  "include": [".", "../shared", "../../.react-router/types"],
+  "exclude": ["../shared/**/*.test.ts"]
+}

@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryRouter, RouterProvider } from 'react-router';
-import { parseDiff } from '../../../shared/parser';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import type {
   CommentThread,
   DiffResponse,
@@ -10,18 +10,17 @@ import type {
   RepoInfoResponse,
   ReviewRun,
   Tour,
-} from '../../../shared/api';
-import userEvent from '@testing-library/user-event';
-import { makeThread, makeComment } from '../../test/wire';
+} from '../../../shared/api/index.js'
+import { parseDiff } from '../../../shared/parser/index.js'
+import { saveDecided } from '../../lib/flow-progress.js'
+import { makeThread, makeComment, requestUrl } from '../../test/wire.js'
+import { DiffPage } from './diff-page.js'
 
 // Shiki loads a wasm highlighter in an effect; the page renders plain tokens while it is null,
 // which is the state this smoke test pins anyway.
-vi.mock('../../hooks/use-highlighter', () => ({
+vi.mock('../../hooks/use-highlighter.js', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
-}));
-
-import { DiffPage } from './diff-page';
-import { saveDecided } from '../../lib/flow-progress';
+}))
 
 const RAW_DIFF = `diff --git a/src/greeter.ts b/src/greeter.ts
 index 1111111..2222222 100644
@@ -32,7 +31,7 @@ index 1111111..2222222 100644
 -  return 'hello';
 +  return 'hello, reviewer';
  }
-`;
+`
 
 const info: RepoInfoResponse = {
   name: 'repo',
@@ -43,44 +42,42 @@ const info: RepoInfoResponse = {
   review: null,
   github: null,
   severities: ['P1', 'P2', 'P3'],
-};
+}
 
-const diff: DiffResponse = { ...parseDiff(RAW_DIFF), suppressed: null };
+const diff: DiffResponse = { ...parseDiff(RAW_DIFF), suppressed: null }
 
-const threads: CommentThread[] = [makeThread({
-  sessionId: 's1',
-  filePath: 'src/greeter.ts',
-  startLine: 2,
-  endLine: 2,
-  comments: [makeComment({ body: 'P2: greet the reviewer by name' })],
-})];
+const threads: CommentThread[] = [
+  makeThread({
+    sessionId: 's1',
+    filePath: 'src/greeter.ts',
+    startLine: 2,
+    endLine: 2,
+    comments: [makeComment({ body: 'P2: greet the reviewer by name' })],
+  }),
+]
 
-const tours: Tour[] = [];
+const tours: Tour[] = []
 
 /** One answer per route, so a page whose wiring breaks names the surface that stopped asking. */
-function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  const { pathname } = new URL(url, 'http://localhost');
+async function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
+  const url = requestUrl(input)
+  const { pathname } = new URL(url, 'http://localhost')
 
   const answers: Record<string, unknown> = {
     '/api/info': info,
     '/api/diff': diff,
     '/api/threads': threads,
     '/api/tours': tours,
-  };
+  }
   // Unknown paths fail loudly with their name: a surface added later must extend the fixture,
   // not pass on an accidental {}.
   if (!(pathname in answers)) {
-    return Promise.resolve(
-      new Response(JSON.stringify({ error: `unstubbed: ${pathname}` }), { status: 404 }),
-    );
+    return Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 })
   }
-  return Promise.resolve(
-    new Response(JSON.stringify(answers[pathname]), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  );
+  return Response.json(answers[pathname], {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
 }
 
 // jsdom lays nothing out: every element is 0×0, so the virtualized file list would see a
@@ -92,94 +89,108 @@ class InertResizeObserver {
   disconnect() {}
 }
 
-let queryClient: QueryClient;
+let queryClient: QueryClient
 
-beforeAll(() => {
-  vi.stubGlobal('fetch', stubbedFetch);
-  vi.stubGlobal('ResizeObserver', InertResizeObserver);
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1200);
+beforeEach(() => {
+  vi.stubGlobal('fetch', stubbedFetch)
+  vi.stubGlobal('ResizeObserver', InertResizeObserver)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1200)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
-    width: 1200, height: 800, top: 0, left: 0, bottom: 800, right: 1200, x: 0, y: 0,
+    width: 1200,
+    height: 800,
+    top: 0,
+    left: 0,
+    bottom: 800,
+    right: 1200,
+    x: 0,
+    y: 0,
     toJSON: () => ({}),
-  } as DOMRect);
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+  })
+})
 
 afterEach(() => {
-  cleanup();
-  queryClient?.clear();
-});
+  cleanup()
+  queryClient?.clear()
+})
+
+afterAll(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 function mountDiffPage(url = '/diff?mode=diff', view: 'unified' | 'split' = 'unified') {
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(
-    [{
-      path: '/diff',
-      loader: () => ({ ref: 'work', theme: 'light', view }),
-      Component: DiffPage,
-    }],
+    [
+      {
+        path: '/diff',
+        loader: () => ({ ref: 'work', theme: 'light', view }),
+        Component: DiffPage,
+      },
+    ],
     { initialEntries: [url] },
-  );
+  )
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
-  );
+  )
 }
 
 // The page orchestrates threads, live status, tours, presence and the diff itself; a wiring
 // mistake in any of them is exactly what a stubbed-fetch mount catches.
 describe('the diff page, mounted whole', () => {
   it('renders every main surface from one stubbed fetch', async () => {
-    mountDiffPage();
+    mountDiffPage()
 
     // Asserted on the page's text as one retried block: the queries land in no fixed order, the
     // sidebar renders paths as directory + name, and word-diff splits a changed line into token
     // spans no single-node matcher can see.
-    await waitFor(() => {
-      const text = document.body.textContent ?? '';
-      expect(text).toContain('greeter.ts');
-      expect(text).toContain('hello, reviewer');
-      expect(text).toContain('General comments');
-      expect(text).toContain('P2: greet the reviewer by name');
-    }, { timeout: 4000 });
+    await waitFor(
+      () => {
+        const text = document.body.textContent ?? ''
+        expect(text).toContain('greeter.ts')
+        expect(text).toContain('hello, reviewer')
+        expect(text).toContain('General comments')
+        expect(text).toContain('P2: greet the reviewer by name')
+      },
+      { timeout: 4000 },
+    )
 
     // The toolbar's view switch, and the thread really anchored — an unanchorable one would
     // render its body in the orphan fallback instead.
-    expect(screen.getByRole('button', { name: 'Unified' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Split' })).toBeTruthy();
-    expect(screen.queryByTestId('threads-without-file')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Unstaged changes/);
-    expect(screen.getByRole('navigation', { name: 'Changed files' }).textContent).toContain('greeter.ts');
-  });
+    expect(screen.getByRole('button', { name: 'Unified' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Split' })).toBeTruthy()
+    expect(screen.queryByTestId('threads-without-file')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Unstaged changes/)
+    expect(screen.getByRole('navigation', { name: 'Changed files' }).textContent).toContain(
+      'greeter.ts',
+    )
+  })
 
   it('says when the diff has nothing to show, under the toolbar', async () => {
-    const empty: DiffResponse = { ...parseDiff(''), suppressed: null };
+    const empty: DiffResponse = { ...parseDiff(''), suppressed: null }
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input)
       if (new URL(url, 'http://localhost').pathname === '/api/diff') {
-        return Promise.resolve(new Response(JSON.stringify(empty), { status: 200 }));
+        return Promise.resolve(Response.json(empty, { status: 200 }))
       }
-      return stubbedFetch(input);
-    });
+      return stubbedFetch(input)
+    })
     try {
-      mountDiffPage();
+      mountDiffPage()
 
-      await screen.findByText(/no changes|nothing to/i, undefined, { timeout: 4000 });
-      expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Unstaged changes/);
-      expect(screen.getByTitle('More options')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Flow' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Split' })).toBeNull();
+      await screen.findByText(/no changes|nothing to/i, undefined, { timeout: 4000 })
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Unstaged changes/)
+      expect(screen.getByTitle('More options')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Flow' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Split' })).toBeNull()
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
-});
+  })
+})
 
 describe('the diff on a phone', () => {
   it('starts with the file list closed and shows the diff unified, keeping the split the reader chose', async () => {
@@ -188,440 +199,580 @@ describe('the diff on a phone', () => {
       media: query,
       addEventListener: () => {},
       removeEventListener: () => {},
-    }));
+    }))
     try {
-      mountDiffPage('/diff?mode=diff', 'split');
+      mountDiffPage('/diff?mode=diff', 'split')
 
-      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
-      expect(screen.queryByRole('navigation', { name: 'Changed files' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('true');
-      expect(document.querySelector('table.code-table col.w-5')).not.toBeNull();
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+        timeout: 4000,
+      })
+      expect(screen.queryByRole('navigation', { name: 'Changed files' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      )
+      expect(document.querySelector('table.code-table col.w-5')).not.toBeNull()
 
-      fireEvent.click(screen.getByTitle('Show sidebar'));
-      expect(screen.getByRole('navigation', { name: 'Changed files' }).textContent).toContain('greeter.ts');
+      fireEvent.click(screen.getByTitle('Show sidebar'))
+      expect(screen.getByRole('navigation', { name: 'Changed files' }).textContent).toContain(
+        'greeter.ts',
+      )
     } finally {
-      vi.stubGlobal('matchMedia', undefined);
+      vi.stubGlobal('matchMedia', undefined)
     }
-  });
-});
+  })
+})
 
 describe('a session no agent has reviewed', () => {
   it('opens in the flow on its brief, which says so, with the diff one click away', async () => {
-    const none: ReviewRun = { state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '' };
+    const none: ReviewRun = {
+      state: 'none',
+      queuedAt: null,
+      startedAt: null,
+      doneAt: null,
+      note: '',
+    }
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const { pathname } = new URL(url, 'http://localhost');
+      const url = requestUrl(input)
+      const { pathname } = new URL(url, 'http://localhost')
       if (pathname === '/api/info') {
-        return Promise.resolve(Response.json({ ...info, review: none }));
+        return Promise.resolve(Response.json({ ...info, review: none }))
       }
       if (pathname === '/api/threads') {
-        return Promise.resolve(Response.json([]));
+        return Promise.resolve(Response.json([]))
       }
-      return stubbedFetch(input);
-    });
+      return stubbedFetch(input)
+    })
     try {
-      mountDiffPage('/diff');
+      mountDiffPage('/diff')
 
-      await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
-      expect(screen.getByTestId('not-reviewed').textContent).toBe('No agent has reviewed this change yet.');
+      await screen.findByTestId('review-flow', undefined, { timeout: 4000 })
+      expect(screen.getByTestId('not-reviewed').textContent).toBe(
+        'No agent has reviewed this change yet.',
+      )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Diff' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Diff' }))
 
-      await waitFor(() => {
-        expect(screen.queryByTestId('review-flow')).toBeNull();
-        expect(document.body.textContent).toContain('hello, reviewer');
-      }, { timeout: 4000 });
+      await waitFor(
+        () => {
+          expect(screen.queryByTestId('review-flow')).toBeNull()
+          expect(document.body.textContent).toContain('hello, reviewer')
+        },
+        { timeout: 4000 },
+      )
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
-});
+  })
+})
 
 describe('the browser tab title', () => {
   it('names the session and follows the review from running to done to posted', async () => {
-    const review: ReviewRun = { state: 'reviewing', queuedAt: null, startedAt: null, doneAt: null, note: '' };
-    let current: RepoInfoResponse = { ...info, review };
-    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (new URL(url, 'http://localhost').pathname === '/api/info') {
-        return Promise.resolve(new Response(JSON.stringify(current), { status: 200 }));
-      }
-      return stubbedFetch(input);
-    });
-    try {
-      document.title = 'diffity';
-      mountDiffPage();
-
-      await waitFor(() => expect(document.title).toBe('◌ Unstaged changes · repo'), { timeout: 4000 });
-
-      current = { ...info, review: { ...review, state: 'done' } };
-      await queryClient.invalidateQueries({ queryKey: ['repo-info'] });
-
-      await waitFor(() => expect(document.title).toBe('● Unstaged changes · repo'), { timeout: 4000 });
-
-      current = { ...current, postedReview: { url: null, event: 'COMMENT', at: '2026-12-10T10:00:00.000Z' } };
-      await queryClient.invalidateQueries({ queryKey: ['repo-info'] });
-
-      await waitFor(() => expect(document.title).toBe('✓ Unstaged changes · repo'), { timeout: 4000 });
-
-      cleanup();
-      expect(document.title).toBe('diffity');
-    } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+    const review: ReviewRun = {
+      state: 'reviewing',
+      queuedAt: null,
+      startedAt: null,
+      doneAt: null,
+      note: '',
     }
-  });
-});
+    let current: RepoInfoResponse = { ...info, review }
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const url = requestUrl(input)
+      if (new URL(url, 'http://localhost').pathname === '/api/info') {
+        return Promise.resolve(Response.json(current, { status: 200 }))
+      }
+      return stubbedFetch(input)
+    })
+    try {
+      document.title = 'diffity'
+      mountDiffPage()
+
+      await waitFor(() => expect(document.title).toBe('◌ Unstaged changes · repo'), {
+        timeout: 4000,
+      })
+
+      current = { ...info, review: { ...review, state: 'done' } }
+      await queryClient.invalidateQueries({ queryKey: ['repo-info'] })
+
+      await waitFor(() => expect(document.title).toBe('● Unstaged changes · repo'), {
+        timeout: 4000,
+      })
+
+      current = {
+        ...current,
+        postedReview: { url: null, event: 'COMMENT', at: '2026-12-10T10:00:00.000Z' },
+      }
+      await queryClient.invalidateQueries({ queryKey: ['repo-info'] })
+
+      await waitFor(() => expect(document.title).toBe('✓ Unstaged changes · repo'), {
+        timeout: 4000,
+      })
+
+      cleanup()
+      expect(document.title).toBe('diffity')
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch)
+    }
+  })
+})
 
 describe('coming back from GitHub', () => {
   it('asks GitHub again while a review sent from the session is pending there', async () => {
     const pending: RepoInfoResponse = {
-      ...info, github: { owner: 'acme', repo: 'widgets' },
-      postedReview: { url: 'https://github.com/acme/widgets/pull/1/files', event: 'PENDING', at: '2026-12-10T10:00:00.000Z' },
-    };
-    let detailsAsked = 0;
+      ...info,
+      github: { owner: 'acme', repo: 'widgets' },
+      postedReview: {
+        url: 'https://github.com/acme/widgets/pull/1/files',
+        event: 'PENDING',
+        at: '2026-12-10T10:00:00.000Z',
+      },
+    }
+    let detailsAsked = 0
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const { pathname } = new URL(url, 'http://localhost');
+      const url = requestUrl(input)
+      const { pathname } = new URL(url, 'http://localhost')
       if (pathname === '/api/info') {
-        return Promise.resolve(new Response(JSON.stringify(pending), { status: 200 }));
+        return Promise.resolve(Response.json(pending, { status: 200 }))
       }
       if (pathname === '/api/github/details') {
-        detailsAsked++;
-        return Promise.resolve(new Response('null', { status: 200 }));
+        detailsAsked++
+        return Promise.resolve(new Response('null', { status: 200 }))
       }
-      return stubbedFetch(input);
-    });
+      return stubbedFetch(input)
+    })
     try {
-      mountDiffPage();
-      await waitFor(() => expect(detailsAsked).toBe(1), { timeout: 4000 });
+      mountDiffPage()
+      await waitFor(() => expect(detailsAsked).toBe(1), { timeout: 4000 })
 
-      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'))
 
-      await waitFor(() => expect(detailsAsked).toBe(2), { timeout: 4000 });
+      await waitFor(() => expect(detailsAsked).toBe(2), { timeout: 4000 })
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
-});
+  })
+})
 
 describe('posting from the flow', () => {
   it('turns the title to posted and shows the posted review on the post screen at once', async () => {
-    const reviewUrl = 'https://github.com/acme/widgets/pull/7#pullrequestreview-9';
+    const reviewUrl = 'https://github.com/acme/widgets/pull/7#pullrequestreview-9'
     const details: GitHubDetails = {
-      prNumber: 7, prTitle: 'Greet the reviewer', prUrl: 'https://github.com/acme/widgets/pull/7', prCreatedAt: '2026-12-01T00:00:00Z',
-      headSha: 'abc1234567', commentCount: 0, prAuthor: 'octo-author', viewerDidAuthor: false, prBody: '', reviews: [],
-    };
-    const done: ReviewRun = { state: 'done', queuedAt: null, startedAt: null, doneAt: '2026-12-10T10:00:00.000Z', note: '' };
-    let onPr: RepoInfoResponse = { ...info, review: done, github: { owner: 'acme', repo: 'widgets' } };
-    let infoRequests = 0;
+      prNumber: 7,
+      prTitle: 'Greet the reviewer',
+      prUrl: 'https://github.com/acme/widgets/pull/7',
+      prCreatedAt: '2026-12-01T00:00:00Z',
+      headSha: 'abc1234567',
+      commentCount: 0,
+      prAuthor: 'octo-author',
+      viewerDidAuthor: false,
+      prBody: '',
+      reviews: [],
+    }
+    const done: ReviewRun = {
+      state: 'done',
+      queuedAt: null,
+      startedAt: null,
+      doneAt: '2026-12-10T10:00:00.000Z',
+      note: '',
+    }
+    let onPr: RepoInfoResponse = {
+      ...info,
+      review: done,
+      github: { owner: 'acme', repo: 'widgets' },
+    }
+    let infoRequests = 0
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const { pathname } = new URL(url, 'http://localhost');
-      const json = (value: unknown) => Promise.resolve(Response.json(value));
+      const url = requestUrl(input)
+      const { pathname } = new URL(url, 'http://localhost')
+
+      async function json(value: unknown) {
+        return Response.json(value)
+      }
+
       if (pathname === '/api/info') {
-        infoRequests++;
-        return json(onPr);
+        infoRequests++
+        return json(onPr)
       }
       if (pathname === '/api/github/details') {
-        return json(details);
+        return json(details)
       }
       if (pathname === '/api/github/pull-comments') {
-        return json({ pulled: 0, resolved: 0, skipped: 0, resolutionUnavailable: false, unmapped: 0 });
+        return json({
+          pulled: 0,
+          resolved: 0,
+          skipped: 0,
+          resolutionUnavailable: false,
+          unmapped: 0,
+        })
       }
       if (init?.method === 'POST' && pathname === '/api/github/create-review') {
         // As the server does: the session holds the posted review from now on.
-        onPr = { ...onPr, postedReview: { url: reviewUrl, event: 'COMMENT', at: '2026-12-10T10:05:00.000Z' } };
+        onPr = {
+          ...onPr,
+          postedReview: { url: reviewUrl, event: 'COMMENT', at: '2026-12-10T10:05:00.000Z' },
+        }
         return json({
-          submitted: 1, submittedThreadIds: [threads[0].id], commentIds: [], skipped: 0, failed: 0, errors: [], accepted: true, reviewUrl,
+          submitted: 1,
+          submittedThreadIds: [threads[0].id],
+          commentIds: [],
+          skipped: 0,
+          failed: 0,
+          errors: [],
+          accepted: true,
+          reviewUrl,
           commitSha: details.headSha,
-        });
+        })
       }
-      return stubbedFetch(input);
-    });
+      return stubbedFetch(input)
+    })
     try {
-      document.title = 'diffity';
+      document.title = 'diffity'
       // Kept in the flow, so the post screen checks it.
-      saveDecided('s1', ['finding:t1']);
-      mountDiffPage('/diff?mode=flow&at=post');
-      const post = await screen.findByRole('button', { name: 'Post 1 comment' }, { timeout: 4000 });
-      await waitFor(() => expect(document.title).toBe('● Greet the reviewer · acme/widgets#7'), { timeout: 4000 });
-      expect(screen.queryByTestId('posted-review')).toBeNull();
-      const before = infoRequests;
+      saveDecided('s1', ['finding:t1'])
+      mountDiffPage('/diff?mode=flow&at=post')
+      const post = await screen.findByRole('button', { name: 'Post 1 comment' }, { timeout: 4000 })
+      await waitFor(() => expect(document.title).toBe('● Greet the reviewer · acme/widgets#7'), {
+        timeout: 4000,
+      })
+      expect(screen.queryByTestId('posted-review')).toBeNull()
+      const before = infoRequests
 
-      fireEvent.click(post);
+      fireEvent.click(post)
 
-      const note = await screen.findByTestId('posted-review', undefined, { timeout: 4000 });
-      expect(note.textContent).toContain('Comments posted on GitHub');
-      expect(within(note).getByRole('link', { name: 'View the review on GitHub' }).getAttribute('href')).toBe(reviewUrl);
-      expect(document.title).toBe('✓ Greet the reviewer · acme/widgets#7');
-      await waitFor(() => expect(infoRequests).toBeGreaterThan(before));
+      const note = await screen.findByTestId('posted-review', undefined, { timeout: 4000 })
+      expect(note.textContent).toContain('Comments posted on GitHub')
+      expect(
+        within(note).getByRole('link', { name: 'View the review on GitHub' }).getAttribute('href'),
+      ).toBe(reviewUrl)
+      expect(document.title).toBe('✓ Greet the reviewer · acme/widgets#7')
+      await waitFor(() => expect(infoRequests).toBeGreaterThan(before))
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
-      localStorage.clear();
+      vi.stubGlobal('fetch', stubbedFetch)
+      localStorage.clear()
     }
-  });
-});
+  })
+})
 
 describe('the toolbar comment navigation in the flow', () => {
   it('opens the diff at the comment it moves to', async () => {
     // jsdom has no scrolling, and the diff scrolls the thread into view once it is there.
-    const scrollIntoView = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = () => {};
+    const scrollIntoView = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = () => {}
     try {
-      mountDiffPage('/diff?mode=flow');
-      await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
+      mountDiffPage('/diff?mode=flow')
+      await screen.findByTestId('review-flow', undefined, { timeout: 4000 })
 
-      fireEvent.click(screen.getByTitle('Next comment'));
+      fireEvent.click(screen.getByTitle('Next comment'))
 
-      await waitFor(() => {
-        expect(screen.queryByTestId('review-flow')).toBeNull();
-        expect(document.querySelector(`[data-thread-id="${threads[0].id}"]`)?.classList.contains('flash-thread')).toBe(true);
-      }, { timeout: 4000 });
+      await waitFor(
+        () => {
+          expect(screen.queryByTestId('review-flow')).toBeNull()
+          expect(
+            document
+              .querySelector(`[data-thread-id="${threads[0].id}"]`)
+              ?.classList.contains('flash-thread'),
+          ).toBe(true)
+        },
+        { timeout: 4000 },
+      )
     } finally {
-      Element.prototype.scrollIntoView = scrollIntoView;
+      Element.prototype.scrollIntoView = scrollIntoView
     }
-  });
-});
+  })
+})
 
 describe('reading the diff', () => {
   it('should fold a file away from its header and open it again', async () => {
-    mountDiffPage();
-    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+    mountDiffPage()
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+      timeout: 4000,
+    })
 
-    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Collapse'));
-    expect(document.body.textContent).not.toContain('hello, reviewer');
+    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Collapse'))
+    expect(document.body.textContent).not.toContain('hello, reviewer')
 
-    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Expand'));
-    expect(document.body.textContent).toContain('hello, reviewer');
-  });
+    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Expand'))
+    expect(document.body.textContent).toContain('hello, reviewer')
+  })
 
   it('should fold a file the reader marks viewed', async () => {
-    mountDiffPage();
-    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+    mountDiffPage()
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+      timeout: 4000,
+    })
 
-    const viewed = fileHeader('src/greeter.ts').getByRole('checkbox', { name: 'Viewed' }) as HTMLInputElement;
-    fireEvent.click(viewed);
+    const viewed = fileHeader('src/greeter.ts').getByRole<HTMLInputElement>('checkbox', {
+      name: 'Viewed',
+    })
+    fireEvent.click(viewed)
 
-    expect(viewed.checked).toBe(true);
-    expect(document.body.textContent).not.toContain('hello, reviewer');
-    localStorage.clear();
-  });
+    expect(viewed.checked).toBe(true)
+    expect(document.body.textContent).not.toContain('hello, reviewer')
+    localStorage.clear()
+  })
 
   it('should fold and open every file with Shift+X and switch the layout with u and s', async () => {
-    const user = userEvent.setup();
-    mountDiffPage('/diff?mode=diff', 'split');
-    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+    const user = userEvent.setup()
+    mountDiffPage('/diff?mode=diff', 'split')
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+      timeout: 4000,
+    })
 
-    await user.keyboard('u');
-    expect(screen.getByRole('button', { name: 'Unified' }).getAttribute('aria-pressed')).toBe('true');
-    await user.keyboard('s');
-    expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('true');
+    await user.keyboard('u')
+    expect(screen.getByRole('button', { name: 'Unified' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    await user.keyboard('s')
+    expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('true')
 
-    await user.keyboard('{Shift>}X{/Shift}');
-    expect(document.body.textContent).not.toContain('hello, reviewer');
-    await user.keyboard('{Shift>}X{/Shift}');
-    expect(document.body.textContent).toContain('hello, reviewer');
-  });
+    await user.keyboard('{Shift>}X{/Shift}')
+    expect(document.body.textContent).not.toContain('hello, reviewer')
+    await user.keyboard('{Shift>}X{/Shift}')
+    expect(document.body.textContent).toContain('hello, reviewer')
+  })
 
   it('should open the keyboard shortcuts with ? and close them with Escape', async () => {
-    const user = userEvent.setup();
-    const { showModal, close } = HTMLDialogElement.prototype;
+    const user = userEvent.setup()
+    const { showModal, close } = HTMLDialogElement.prototype
     HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
-      this.open = true;
-    };
-    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
-      this.open = false;
-    };
-    try {
-      mountDiffPage();
-      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
-
-      await user.keyboard('?');
-      expect(screen.getByRole('heading', { level: 3, name: 'Diff · Navigation' })).toBeTruthy();
-
-      await user.keyboard('{Escape}');
-      expect(screen.queryByRole('heading', { level: 3, name: 'Diff · Navigation' })).toBeNull();
-    } finally {
-      HTMLDialogElement.prototype.showModal = showModal;
-      HTMLDialogElement.prototype.close = close;
+      this.open = true
     }
-  });
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false
+    }
+    try {
+      mountDiffPage()
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+        timeout: 4000,
+      })
+
+      await user.keyboard('?')
+      expect(screen.getByRole('heading', { level: 3, name: 'Diff · Navigation' })).toBeTruthy()
+
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('heading', { level: 3, name: 'Diff · Navigation' })).toBeNull()
+    } finally {
+      HTMLDialogElement.prototype.showModal = showModal
+      HTMLDialogElement.prototype.close = close
+    }
+  })
 
   it('should move focus to the file filter with /', async () => {
-    const user = userEvent.setup();
-    mountDiffPage();
-    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+    const user = userEvent.setup()
+    mountDiffPage()
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+      timeout: 4000,
+    })
 
-    await user.keyboard('/');
+    await user.keyboard('/')
 
-    expect(document.activeElement).toBe(screen.getByPlaceholderText('Filter files...'));
-  });
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('Filter files...'))
+  })
 
   it('should say how many files and lines the hidden whitespace takes out', async () => {
-    withDiff({ ...diff, suppressed: { files: 1, lines: 3 } });
+    withDiff({ ...diff, suppressed: { files: 1, lines: 3 } })
     try {
-      mountDiffPage();
+      mountDiffPage()
 
-      await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent)
-        .toBe('Unstaged changes · whitespace hidden (1 file, 3 lines suppressed)'), { timeout: 4000 });
+      await waitFor(
+        () =>
+          expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            'Unstaged changes · whitespace hidden (1 file, 3 lines suppressed)',
+          ),
+        { timeout: 4000 },
+      )
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
+  })
 
   it('should hold back a large diff until the reader loads it', async () => {
-    const added = Array.from({ length: 210 }, (_, i) => `+export const line${i} = ${i};`).join('\n');
-    withDiff({ ...parseDiff(`${RAW_DIFF}diff --git a/src/big.ts b/src/big.ts
+    const added = Array.from({ length: 210 }, (_, i) => `+export const line${i} = ${i};`).join('\n')
+    withDiff({
+      ...parseDiff(`${RAW_DIFF}diff --git a/src/big.ts b/src/big.ts
 new file mode 100644
 index 0000000..3333333
 --- /dev/null
 +++ b/src/big.ts
 @@ -0,0 +1,210 @@
 ${added}
-`), suppressed: null });
+`),
+      suppressed: null,
+    })
     try {
-      mountDiffPage();
+      mountDiffPage()
 
-      const notice = await screen.findByText('Large diff not rendered — 210 lines', undefined, { timeout: 4000 });
-      expect(document.body.textContent).not.toContain('export const line209 = 209;');
+      const notice = await screen.findByText('Large diff not rendered — 210 lines', undefined, {
+        timeout: 4000,
+      })
+      expect(document.body.textContent).not.toContain('export const line209 = 209;')
 
-      fireEvent.click(within(notice.parentElement ?? document.body).getByRole('button', { name: 'Load diff' }));
-      await waitFor(() => expect(document.body.textContent).toContain('export const line209 = 209;'));
+      fireEvent.click(
+        within(notice.parentElement ?? document.body).getByRole('button', { name: 'Load diff' }),
+      )
+      await waitFor(() =>
+        expect(document.body.textContent).toContain('export const line209 = 209;'),
+      )
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
+  })
 
   it('should say that a binary file is not shown', async () => {
-    withDiff({ ...parseDiff(`${RAW_DIFF}diff --git a/logo.png b/logo.png
+    withDiff({
+      ...parseDiff(`${RAW_DIFF}diff --git a/logo.png b/logo.png
 index 1111111..2222222 100644
 Binary files a/logo.png and b/logo.png differ
-`), suppressed: null });
+`),
+      suppressed: null,
+    })
     try {
-      mountDiffPage();
+      mountDiffPage()
 
-      await screen.findByText('Binary file not shown', undefined, { timeout: 4000 });
-      expect(fileHeader('logo.png').getByText('Binary')).toBeTruthy();
+      await screen.findByText('Binary file not shown', undefined, { timeout: 4000 })
+      expect(fileHeader('logo.png').getByText('Binary')).toBeTruthy()
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
+  })
 
   it('should copy a file’s path from its header', async () => {
-    const writeText = vi.fn(() => Promise.resolve());
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    mountDiffPage();
-    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+    const writeText = vi.fn<() => Promise<void>>(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    mountDiffPage()
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+      timeout: 4000,
+    })
 
-    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Copy file path'));
+    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Copy file path'))
 
-    expect(writeText).toHaveBeenCalledWith('src/greeter.ts');
-  });
+    expect(writeText).toHaveBeenCalledWith('src/greeter.ts')
+  })
 
   it('should copy the open comments with their place from the toolbar', async () => {
-    const writeText = vi.fn((_text: string) => Promise.resolve());
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    mountDiffPage();
-    await waitFor(() => expect(document.body.textContent).toContain('P2: greet the reviewer by name'), { timeout: 4000 });
+    const writeText = vi.fn<(_text: string) => Promise<void>>((_text: string) => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    mountDiffPage()
+    await waitFor(
+      () => expect(document.body.textContent).toContain('P2: greet the reviewer by name'),
+      { timeout: 4000 },
+    )
 
-    fireEvent.click(screen.getByTitle('Copy unresolved comments to clipboard'));
+    fireEvent.click(screen.getByTitle('Copy unresolved comments to clipboard'))
 
-    expect(writeText).toHaveBeenCalledTimes(1);
-    const copied = writeText.mock.calls[0]?.[0] ?? '';
-    expect(copied).toContain('src/greeter.ts');
-    expect(copied).toContain('P2: greet the reviewer by name');
-  });
-});
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const copied = writeText.mock.calls[0]?.[0] ?? ''
+    expect(copied).toContain('src/greeter.ts')
+    expect(copied).toContain('P2: greet the reviewer by name')
+  })
+})
 
 describe('the file list', () => {
   it('should narrow the files to those whose path matches the filter', async () => {
-    withDiff(twoFileDiff());
+    withDiff(twoFileDiff())
     try {
-      mountDiffPage();
-      const files = await screen.findByRole('navigation', { name: 'Changed files' }, { timeout: 4000 });
-      await waitFor(() => expect(files.textContent).toContain('notes.md'));
+      mountDiffPage()
+      const files = await screen.findByRole(
+        'navigation',
+        { name: 'Changed files' },
+        { timeout: 4000 },
+      )
+      await waitFor(() => expect(files.textContent).toContain('notes.md'))
 
-      fireEvent.change(screen.getByPlaceholderText('Filter files...'), { target: { value: 'greet' } });
+      fireEvent.change(screen.getByPlaceholderText('Filter files...'), {
+        target: { value: 'greet' },
+      })
 
-      expect(files.textContent).toContain('greeter.ts');
-      expect(files.textContent).not.toContain('notes.md');
+      expect(files.textContent).toContain('greeter.ts')
+      expect(files.textContent).not.toContain('notes.md')
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
+  })
 
   it('should list only the files with open comments when asked, and all of them again', async () => {
-    withDiff(twoFileDiff());
+    withDiff(twoFileDiff())
     try {
-      mountDiffPage();
-      const files = await screen.findByRole('navigation', { name: 'Changed files' }, { timeout: 4000 });
-      await waitFor(() => expect(files.textContent).toContain('notes.md'));
+      mountDiffPage()
+      const files = await screen.findByRole(
+        'navigation',
+        { name: 'Changed files' },
+        { timeout: 4000 },
+      )
+      await waitFor(() => expect(files.textContent).toContain('notes.md'))
 
-      fireEvent.click(screen.getByTitle('Show only files with open comments'));
-      expect(files.textContent).toContain('greeter.ts');
-      expect(files.textContent).not.toContain('notes.md');
+      fireEvent.click(screen.getByTitle('Show only files with open comments'))
+      expect(files.textContent).toContain('greeter.ts')
+      expect(files.textContent).not.toContain('notes.md')
 
-      fireEvent.click(screen.getByTitle('Show all files'));
-      expect(files.textContent).toContain('notes.md');
+      fireEvent.click(screen.getByTitle('Show all files'))
+      expect(files.textContent).toContain('notes.md')
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
+  })
 
   it('should close every folder from Collapse all, open them from Expand all, and hide itself from Hide sidebar', async () => {
-    mountDiffPage();
-    const files = await screen.findByRole('navigation', { name: 'Changed files' }, { timeout: 4000 });
-    await waitFor(() => expect(files.textContent).toContain('greeter.ts'));
+    mountDiffPage()
+    const files = await screen.findByRole(
+      'navigation',
+      { name: 'Changed files' },
+      { timeout: 4000 },
+    )
+    await waitFor(() => expect(files.textContent).toContain('greeter.ts'))
 
-    fireEvent.click(screen.getByTitle('Collapse all'));
-    expect(files.textContent).toContain('src');
-    expect(files.textContent).not.toContain('greeter.ts');
-    fireEvent.click(screen.getByTitle('Expand all'));
-    expect(files.textContent).toContain('greeter.ts');
+    fireEvent.click(screen.getByTitle('Collapse all'))
+    expect(files.textContent).toContain('src')
+    expect(files.textContent).not.toContain('greeter.ts')
+    fireEvent.click(screen.getByTitle('Expand all'))
+    expect(files.textContent).toContain('greeter.ts')
 
-    fireEvent.click(screen.getByTitle('Hide sidebar'));
-    expect(screen.queryByRole('navigation', { name: 'Changed files' })).toBeNull();
-    expect(screen.getByTitle('Show sidebar')).toBeTruthy();
-  });
-});
+    fireEvent.click(screen.getByTitle('Hide sidebar'))
+    expect(screen.queryByRole('navigation', { name: 'Changed files' })).toBeNull()
+    expect(screen.getByTitle('Show sidebar')).toBeTruthy()
+  })
+})
 
 describe('the options menu on the page', () => {
   it('should switch to dark mode and back', async () => {
     try {
-      mountDiffPage();
-      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
-      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      mountDiffPage()
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+        timeout: 4000,
+      })
+      expect(document.documentElement.dataset['theme']).toBe('light')
 
-      fireEvent.click(screen.getByTitle('More options'));
-      fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }));
-      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      fireEvent.click(screen.getByTitle('More options'))
+      fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }))
+      expect(document.documentElement.dataset['theme']).toBe('dark')
 
-      fireEvent.click(screen.getByTitle('More options'));
-      fireEvent.click(screen.getByRole('button', { name: 'Light mode' }));
-      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      fireEvent.click(screen.getByTitle('More options'))
+      fireEvent.click(screen.getByRole('button', { name: 'Light mode' }))
+      expect(document.documentElement.dataset['theme']).toBe('light')
     } finally {
-      localStorage.clear();
+      localStorage.clear()
     }
-  });
+  })
 
   it('should turn line wrapping off and on', async () => {
     try {
-      mountDiffPage();
-      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
-      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('true');
+      mountDiffPage()
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), {
+        timeout: 4000,
+      })
+      expect(document.documentElement.dataset['wrapLines']).toBe('true')
 
-      fireEvent.click(screen.getByTitle('More options'));
-      fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }));
-      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('false');
+      fireEvent.click(screen.getByTitle('More options'))
+      fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }))
+      expect(document.documentElement.dataset['wrapLines']).toBe('false')
 
-      fireEvent.click(screen.getByTitle('More options'));
-      fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }));
-      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('true');
+      fireEvent.click(screen.getByTitle('More options'))
+      fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }))
+      expect(document.documentElement.dataset['wrapLines']).toBe('true')
     } finally {
-      localStorage.clear();
+      localStorage.clear()
     }
-  });
-});
+  })
+})
 
 describe('hidden lines around a hunk', () => {
   it('should load the file and show the lines above the hunk when they are expanded', async () => {
@@ -637,114 +788,150 @@ index 1111111..2222222 100644
  const after = 2;
 `),
       suppressed: null,
-    };
-    const fileLines = Array.from({ length: 30 }, (_, index) => `// hidden line ${index + 1}`);
+    }
+    const fileLines = Array.from({ length: 30 }, (_, index) => `// hidden line ${index + 1}`)
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const { pathname } = new URL(url, 'http://localhost');
+      const url = requestUrl(input)
+      const { pathname } = new URL(url, 'http://localhost')
       if (pathname === '/api/diff') {
-        return Promise.resolve(new Response(JSON.stringify(deepDiff), { status: 200 }));
+        return Promise.resolve(Response.json(deepDiff, { status: 200 }))
       }
       if (pathname === '/api/threads') {
-        return Promise.resolve(new Response('[]', { status: 200 }));
+        return Promise.resolve(new Response('[]', { status: 200 }))
       }
       if (pathname === `/api/file/${encodeURIComponent('src/deep.ts')}`) {
-        return Promise.resolve(new Response(JSON.stringify({ content: fileLines }), { status: 200 }));
+        return Promise.resolve(Response.json({ content: fileLines }, { status: 200 }))
       }
-      return stubbedFetch(input);
-    });
+      return stubbedFetch(input)
+    })
     try {
-      mountDiffPage();
-      await waitFor(() => expect(document.body.textContent).toContain("const value = 'new';"), { timeout: 4000 });
-      expect(document.body.textContent).not.toContain('// hidden line 9');
+      mountDiffPage()
+      await waitFor(() => expect(document.body.textContent).toContain("const value = 'new';"), {
+        timeout: 4000,
+      })
+      expect(document.body.textContent).not.toContain('// hidden line 9')
 
-      fireEvent.click(screen.getByTitle(/^Expand \d+ lines$/));
+      fireEvent.click(screen.getByTitle(/^Expand \d+ lines$/))
 
-      await waitFor(() => expect(document.body.textContent).toContain('// hidden line 9'), { timeout: 4000 });
+      await waitFor(() => expect(document.body.textContent).toContain('// hidden line 9'), {
+        timeout: 4000,
+      })
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
-});
+  })
+})
 
 describe('a comment in the diff', () => {
-  it.each(['unified', 'split'] as const)('should save an edit to the comment in the %s view', async view => {
-    const requests = recordRequests();
-    try {
-      mountDiffPage('/diff?mode=diff', view);
-      await waitFor(() => expect(document.body.textContent).toContain('P2: greet the reviewer by name'), { timeout: 4000 });
+  it.each(['unified', 'split'] as const)(
+    'should save an edit to the comment in the %s view',
+    async view => {
+      const requests = recordRequests()
+      try {
+        mountDiffPage('/diff?mode=diff', view)
+        await waitFor(
+          () => expect(document.body.textContent).toContain('P2: greet the reviewer by name'),
+          { timeout: 4000 },
+        )
 
-      fireEvent.click(screen.getByTitle('Edit comment'));
-      fireEvent.change(screen.getByDisplayValue('P2: greet the reviewer by name'), { target: { value: 'P2: greet them by name' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        fireEvent.click(screen.getByTitle('Edit comment'))
+        fireEvent.change(screen.getByDisplayValue('P2: greet the reviewer by name'), {
+          target: { value: 'P2: greet them by name' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-      await waitFor(() => expect(requests).toContainEqual({ method: 'PATCH', path: '/api/comments/c1', body: JSON.stringify({ body: 'P2: greet them by name' }) }));
-    } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
-    }
-  });
+        await waitFor(() =>
+          expect(requests).toContainEqual({
+            method: 'PATCH',
+            path: '/api/comments/c1',
+            body: JSON.stringify({ body: 'P2: greet them by name' }),
+          }),
+        )
+      } finally {
+        vi.stubGlobal('fetch', stubbedFetch)
+      }
+    },
+  )
 
   it('should delete the comment, and the whole thread from its waste basket', async () => {
-    const requests = recordRequests();
+    const requests = recordRequests()
     try {
-      mountDiffPage();
-      await waitFor(() => expect(document.body.textContent).toContain('P2: greet the reviewer by name'), { timeout: 4000 });
+      mountDiffPage()
+      await waitFor(
+        () => expect(document.body.textContent).toContain('P2: greet the reviewer by name'),
+        { timeout: 4000 },
+      )
 
-      fireEvent.click(screen.getByTitle('Delete comment'));
-      await waitFor(() => expect(requests).toContainEqual({ method: 'DELETE', path: '/api/comments/c1', body: '' }));
+      fireEvent.click(screen.getByTitle('Delete comment'))
+      await waitFor(() =>
+        expect(requests).toContainEqual({ method: 'DELETE', path: '/api/comments/c1', body: '' }),
+      )
 
-      fireEvent.click(screen.getByTitle('Delete thread'));
-      await waitFor(() => expect(requests).toContainEqual({ method: 'DELETE', path: `/api/threads/${threads[0].id}`, body: '' }));
+      fireEvent.click(screen.getByTitle('Delete thread'))
+      await waitFor(() =>
+        expect(requests).toContainEqual({
+          method: 'DELETE',
+          path: `/api/threads/${threads[0].id}`,
+          body: '',
+        }),
+      )
     } finally {
-      vi.stubGlobal('fetch', stubbedFetch);
+      vi.stubGlobal('fetch', stubbedFetch)
     }
-  });
-});
+  })
+})
 
 /** The header row of one file's block in the diff. */
 function fileHeader(path: string) {
-  const block = document.getElementById(`file-${encodeURIComponent(path)}`);
-  const header = block?.querySelector<HTMLElement>('[data-file-header]');
+  const block = document.getElementById(`file-${encodeURIComponent(path)}`)
+  const header = block?.querySelector<HTMLElement>('[data-file-header]')
   if (!header) {
-    throw new Error(`no file block for ${path}`);
+    throw new Error(`no file block for ${path}`)
   }
-  return within(header);
+  return within(header)
 }
 
 /** Answers /api/diff with this diff and every other path as the shared stub does. */
 function withDiff(answer: DiffResponse): void {
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = requestUrl(input)
     if (new URL(url, 'http://localhost').pathname === '/api/diff') {
-      return Promise.resolve(Response.json(answer));
+      return Promise.resolve(Response.json(answer))
     }
-    return stubbedFetch(input);
-  });
+    return stubbedFetch(input)
+  })
 }
 
 /** The commented file and one without comments. */
 function twoFileDiff(): DiffResponse {
-  return { ...parseDiff(`${RAW_DIFF}diff --git a/docs/notes.md b/docs/notes.md
+  return {
+    ...parseDiff(`${RAW_DIFF}diff --git a/docs/notes.md b/docs/notes.md
 index 4444444..5555555 100644
 --- a/docs/notes.md
 +++ b/docs/notes.md
 @@ -1 +1 @@
 -old note
 +new note
-`), suppressed: null };
+`),
+    suppressed: null,
+  }
 }
 
 /** Answers every write with 200 and keeps what was written; reads go to the shared stub. */
 function recordRequests(): { method: string; path: string; body: string }[] {
-  const requests: { method: string; path: string; body: string }[] = [];
+  const requests: { method: string; path: string; body: string }[] = []
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-    const method = init?.method ?? 'GET';
+    const method = init?.method ?? 'GET'
     if (method === 'GET') {
-      return stubbedFetch(input);
+      return stubbedFetch(input)
     }
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    requests.push({ method, path: new URL(url, 'http://localhost').pathname, body: typeof init?.body === 'string' ? init.body : '' });
-    return Promise.resolve(Response.json({}));
-  });
-  return requests;
+    const url = requestUrl(input)
+    requests.push({
+      method,
+      path: new URL(url, 'http://localhost').pathname,
+      body: typeof init?.body === 'string' ? init.body : '',
+    })
+    return Promise.resolve(Response.json({}))
+  })
+  return requests
 }

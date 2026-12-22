@@ -1,143 +1,154 @@
-import { useState, useRef, useEffect, useContext } from 'react';
-import type { Comment } from './types';
-import { PencilIcon } from '../icons/pencil-icon';
-import { TrashIcon } from '../icons/trash-icon';
-import { MarkdownContent } from '../layout/markdown-content';
-import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
-import { Spinner } from '../icons/spinner';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
-import { AgentCallFailedContext } from '../../lib/agent-listening';
-import { RoutineCallFailed } from './routine-call-failed';
+import { useState, useRef, useEffect, useContext } from 'react'
+import { AgentCallFailedContext } from '../../lib/agent-listening.js'
+import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size.js'
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
+import { PencilIcon } from '../icons/pencil-icon.js'
+import { Spinner } from '../icons/spinner.js'
+import { TrashIcon } from '../icons/trash-icon.js'
+import { MarkdownContent } from '../layout/markdown-content.js'
+import { RoutineCallFailed } from './routine-call-failed.js'
+import type { Comment } from './types.js'
 
-type AskState = NonNullable<Comment['ask']>;
+type AskState = NonNullable<Comment['ask']>
 
 const ASK_LABELS: Record<AskState, string> = {
   pending: 'asked',
   working: 'agent working…',
   answered: 'answered',
-};
+}
 
 const ASK_TITLES: Record<AskState, string> = {
   pending: 'Sent to the agent; not picked up yet.',
   working: 'The agent has picked this up and is working on an answer.',
   answered: 'The agent has answered in this thread.',
-};
+}
 
 interface CommentBubbleProps {
-  comment: Comment;
+  comment: Comment
   /** Without both, the comment is read only. */
-  onEdit?: (body: string) => void;
-  onDelete?: () => void;
+  onEdit?: (body: string) => void
+  onDelete?: () => void
 }
 
 function formatRelativeTime(dateStr: string): string {
-  const date = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHr = Math.floor(diffMin / 60);
-  const diffDays = Math.floor(diffHr / 24);
+  const date = new Date(dateStr)
+  const now = new Date()
+  const diffMs = now.getTime() - date.getTime()
+  const diffSec = Math.floor(diffMs / 1000)
+  const diffMin = Math.floor(diffSec / 60)
+  const diffHr = Math.floor(diffMin / 60)
+  const diffDays = Math.floor(diffHr / 24)
 
   if (diffSec < 60) {
-    return 'just now';
+    return 'just now'
   }
   if (diffMin < 60) {
-    return `${diffMin}m ago`;
+    return `${diffMin}m ago`
   }
   if (diffHr < 24) {
-    return `${diffHr}h ago`;
+    return `${diffHr}h ago`
   }
   if (diffDays < 30) {
-    return `${diffDays}d ago`;
+    return `${diffDays}d ago`
   }
-  return date.toLocaleDateString();
+  return date.toLocaleDateString()
 }
 
 function AuthorAvatar(props: { name: string; avatarUrl?: string; type: 'user' | 'agent' }) {
-  const { name, avatarUrl, type } = props;
+  const { name, avatarUrl, type } = props
 
   if (avatarUrl) {
-    return (
-      <img src={avatarUrl} alt={name} className="w-5 h-5 rounded-full" />
-    );
+    return <img src={avatarUrl} alt={name} className="w-5 h-5 rounded-full" />
   }
 
-  const bgColor = type === 'agent' ? 'bg-button' : 'bg-neutral-500';
-  const initial = name.charAt(0).toUpperCase();
+  const bgColor = type === 'agent' ? 'bg-button' : 'bg-neutral-500'
+  const initial = name.charAt(0).toUpperCase()
 
   return (
-    <div className={`w-5 h-5 rounded-full ${bgColor} flex items-center justify-center text-white text-[10px] font-medium`}>
+    <div
+      className={`w-5 h-5 rounded-full ${bgColor} flex items-center justify-center text-white text-[10px] font-medium`}
+    >
       {initial}
     </div>
-  );
+  )
 }
 
 export function CommentBubble(props: CommentBubbleProps) {
-  const { comment, onEdit, onDelete } = props;
-  const readOnly = useReadOnly();
-  const callFailed = useContext(AgentCallFailedContext);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editBody, setEditBody] = useState(comment.body);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { comment, onEdit, onDelete } = props
+  const readOnly = useReadOnly()
+  const callFailed = useContext(AgentCallFailedContext)
+  const [isEditing, setIsEditing] = useState(false)
+  const [editBody, setEditBody] = useState(comment.body)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     if (isEditing && textareaRef.current) {
-      textareaRef.current.focus();
-      textareaRef.current.selectionStart = textareaRef.current.value.length;
+      textareaRef.current.focus()
+      textareaRef.current.selectionStart = textareaRef.current.value.length
     }
-  }, [isEditing]);
+  }, [isEditing])
 
   // The element knows its own wrapped height; a character count only guesses at it, and guesses
   // differently in split and unified view. Clamped, because past a point the box would push the
   // diff off screen and scrolling inside it is the lesser evil.
   useEffect(() => {
-    const box = textareaRef.current;
+    const box = textareaRef.current
     if (!isEditing || !box) {
-      return;
+      return
     }
-    box.style.height = 'auto';
-    box.style.height = `${clampEditHeight(box.scrollHeight)}px`;
-  }, [isEditing, editBody]);
+    box.style.height = 'auto'
+    box.style.height = `${clampEditHeight(box.scrollHeight)}px`
+  }, [isEditing, editBody])
 
-  const handleSave = () => {
-    const trimmed = editBody.trim();
+  function handleSave() {
+    const trimmed = editBody.trim()
     if (!trimmed || trimmed === comment.body) {
-      setIsEditing(false);
-      setEditBody(comment.body);
-      return;
+      setIsEditing(false)
+      setEditBody(comment.body)
+      return
     }
-    onEdit?.(trimmed);
-    setIsEditing(false);
-  };
+    onEdit?.(trimmed)
+    setIsEditing(false)
+  }
 
-  const handleCancel = () => {
-    setIsEditing(false);
-    setEditBody(comment.body);
-  };
+  function handleCancel() {
+    setIsEditing(false)
+    setEditBody(comment.body)
+  }
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      handleSave();
-      return;
+      e.preventDefault()
+      handleSave()
+      return
     }
     if (e.key === 'Escape') {
-      e.preventDefault();
-      handleCancel();
+      e.preventDefault()
+      handleCancel()
     }
-  };
+  }
 
   return (
     <div className="px-1.5 py-1 first:pt-1.5 last:pb-1.5 group">
       <div className="bg-bg rounded-lg px-3 py-2.5">
         <div className="flex items-center gap-2 mb-1.5">
-          <AuthorAvatar name={comment.author.name} avatarUrl={comment.author.avatarUrl} type={comment.author.type} />
+          <AuthorAvatar
+            name={comment.author.name}
+            avatarUrl={comment.author.avatarUrl}
+            type={comment.author.type}
+          />
           <span className="text-xs font-semibold text-text">{comment.author.name}</span>
           {comment.author.type === 'agent' && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent/10 text-accent font-medium" title="Written by an agent.">bot</span>
+            <span
+              className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent/10 text-accent font-medium"
+              title="Written by an agent."
+            >
+              bot
+            </span>
           )}
-          <span className="text-[11px] text-text-muted">{formatRelativeTime(comment.createdAt)}</span>
+          <span className="text-[11px] text-text-muted">
+            {formatRelativeTime(comment.createdAt)}
+          </span>
           {comment.kind === 'aside' && (
             <span
               className="text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted font-medium"
@@ -177,43 +188,43 @@ export function CommentBubble(props: CommentBubbleProps) {
           )}
         </div>
         <div className="text-sm text-text pl-7">
-        {isEditing && !readOnly ? (
-          <div>
-            <textarea
-              ref={textareaRef}
-              value={editBody}
-              onChange={(e) => setEditBody(e.target.value)}
-              onKeyDown={handleKeyDown}
-              rows={MIN_EDIT_ROWS}
-              className="w-full px-3 py-2 text-sm bg-bg-tertiary text-text resize-y outline-none rounded-md overflow-y-auto"
-            />
-            <div className="flex items-center gap-2 mt-1.5">
-              <div className="flex-1" />
-              <button
-                onClick={handleCancel}
-                className="px-3 py-1 text-xs font-medium rounded-md text-text-secondary hover:bg-hover transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={!editBody.trim()}
-                className="px-3 py-1 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Save
-              </button>
+          {isEditing && !readOnly ? (
+            <div>
+              <textarea
+                ref={textareaRef}
+                value={editBody}
+                onChange={e => setEditBody(e.target.value)}
+                onKeyDown={handleKeyDown}
+                rows={MIN_EDIT_ROWS}
+                className="w-full px-3 py-2 text-sm bg-bg-tertiary text-text resize-y outline-none rounded-md overflow-y-auto"
+              />
+              <div className="flex items-center gap-2 mt-1.5">
+                <div className="flex-1" />
+                <button
+                  onClick={handleCancel}
+                  className="px-3 py-1 text-xs font-medium rounded-md text-text-secondary hover:bg-hover transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={!editBody.trim()}
+                  className="px-3 py-1 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <MarkdownContent content={comment.body} />
-        )}
-        {comment.ask === 'pending' && callFailed.failed && (
-          <div className="mt-1.5">
-            <RoutineCallFailed onRetry={readOnly ? undefined : callFailed.retry} />
-          </div>
-        )}
+          ) : (
+            <MarkdownContent content={comment.body} />
+          )}
+          {comment.ask === 'pending' && callFailed.failed && (
+            <div className="mt-1.5">
+              <RoutineCallFailed onRetry={readOnly ? undefined : callFailed.retry} />
+            </div>
+          )}
         </div>
       </div>
     </div>
-  );
+  )
 }

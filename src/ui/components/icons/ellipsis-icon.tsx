@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+import type { SVGProps } from 'react'
 
 export function EllipsisIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -7,5 +7,5 @@ export function EllipsisIcon(props: SVGProps<SVGSVGElement>) {
       <circle cx="8" cy="8" r="1.5" />
       <circle cx="8" cy="13" r="1.5" />
     </svg>
-  );
+  )
 }

@@ -1,9 +1,7 @@
 export function getHunkHeaders(): HTMLElement[] {
-  return Array.from(
-    document.querySelectorAll('tbody > tr:first-child')
-  );
+  return Array.from(document.querySelectorAll('tbody > tr:first-child'))
 }
 
 export function scrollToElement(el: HTMLElement) {
-  el.scrollIntoView({ behavior: 'instant', block: 'start' });
+  el.scrollIntoView({ behavior: 'instant', block: 'start' })
 }

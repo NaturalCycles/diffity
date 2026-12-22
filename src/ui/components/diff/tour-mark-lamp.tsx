@@ -1,18 +1,19 @@
-import { useState } from 'react';
-import { marksStartingAt, stopTitle, type TourMark } from '../../lib/tour-marks';
-import { LightbulbIcon } from '../icons/lightbulb-icon';
-import { MarkdownContent } from '../layout/markdown-content';
+import { useState } from 'react'
+import { marksStartingAt, stopTitle } from '../../lib/tour-marks.js'
+import type { TourMark } from '../../lib/tour-marks.js'
+import { LightbulbIcon } from '../icons/lightbulb-icon.js'
+import { MarkdownContent } from '../layout/markdown-content.js'
 
 interface TourMarkLampProps {
-  marks: TourMark[] | undefined;
-  line: number | null;
-  activeStepIndex: number | undefined;
-  onClick: ((stepIndex: number) => void) | undefined;
+  marks: TourMark[] | undefined
+  line: number | null
+  activeStepIndex: number | undefined
+  onClick: ((stepIndex: number) => void) | undefined
   /**
    * Which way the note opens. In split view it opens over the old side, so it never covers the
    * code being reviewed; unified has nothing to its left, so there it opens right.
    */
-  direction?: 'left' | 'right';
+  direction?: 'left' | 'right'
 }
 
 /**
@@ -21,20 +22,20 @@ interface TourMarkLampProps {
  * One lamp per line: stops that share a line are read as one note about that block.
  */
 export function TourMarkLamp(props: TourMarkLampProps) {
-  const { marks, line, activeStepIndex, onClick, direction = 'left' } = props;
-  const [showNote, setShowNote] = useState(false);
+  const { marks, line, activeStepIndex, onClick, direction = 'left' } = props
+  const [showNote, setShowNote] = useState(false)
 
   if (!marks || marks.length === 0 || line === null) {
-    return null;
+    return null
   }
 
-  const here = marksStartingAt(marks, line);
+  const here = marksStartingAt(marks, line)
   if (here.length === 0) {
-    return null;
+    return null
   }
 
-  const isCurrent = here.some(mark => mark.stepIndex === activeStepIndex);
-  const label = stopTitle(here, activeStepIndex ?? -1);
+  const isCurrent = here.some(mark => mark.stepIndex === activeStepIndex)
+  const label = stopTitle(here, activeStepIndex ?? -1)
 
   return (
     <span className="absolute left-0 top-0.5 flex items-center">
@@ -50,9 +51,9 @@ export function TourMarkLamp(props: TourMarkLampProps) {
         onBlur={() => setShowNote(false)}
         onMouseDown={event => event.stopPropagation()}
         onClick={event => {
-          event.stopPropagation();
-          event.preventDefault();
-          onClick?.(here[0].stepIndex);
+          event.stopPropagation()
+          event.preventDefault()
+          onClick?.(here[0].stepIndex)
         }}
       >
         <LightbulbIcon className="w-3 h-3" />
@@ -65,7 +66,10 @@ export function TourMarkLamp(props: TourMarkLampProps) {
           }`}
         >
           {here.map(mark => (
-            <span key={mark.stepIndex} className="block not-first:mt-2 not-first:pt-2 not-first:border-t not-first:border-note-border">
+            <span
+              key={mark.stepIndex}
+              className="block not-first:mt-2 not-first:pt-2 not-first:border-t not-first:border-note-border"
+            >
               <span className="block font-semibold">
                 Stop {mark.stepIndex + 1}
                 {mark.annotation && <span className="font-normal"> · {mark.annotation}</span>}
@@ -76,5 +80,5 @@ export function TourMarkLamp(props: TourMarkLampProps) {
         </span>
       )}
     </span>
-  );
+  )
 }

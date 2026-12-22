@@ -1,9 +1,9 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
-import { Toolbar } from './toolbar';
-import type { GitHubDetails } from '../../lib/api';
+import { render, cleanup, screen } from '@testing-library/react'
+import { describe, it, expect, afterEach } from 'vitest'
+import type { GitHubDetails } from '../../lib/api.js'
+import { Toolbar } from './toolbar.js'
 
-afterEach(cleanup);
+afterEach(cleanup)
 
 const details: GitHubDetails = {
   prNumber: 14390,
@@ -16,7 +16,7 @@ const details: GitHubDetails = {
   viewerDidAuthor: false,
   prBody: '',
   reviews: [],
-};
+}
 
 function show(githubDetails: GitHubDetails | null) {
   render(
@@ -38,22 +38,22 @@ function show(githubDetails: GitHubDetails | null) {
       description="Changes from master"
       githubDetails={githubDetails}
     />,
-  );
+  )
 }
 
 describe('the toolbar says whose pull request this is', () => {
   it('names the author beside the number', () => {
-    show(details);
+    show(details)
 
-    expect(screen.getByText('#14390')).toBeTruthy();
-    expect(screen.getByText('by nc-felicia')).toBeTruthy();
-  });
+    expect(screen.getByText('#14390')).toBeTruthy()
+    expect(screen.getByText('by nc-felicia')).toBeTruthy()
+  })
 
   // An author is not always known — a detached session, or gh returning nothing useful.
   it('shows the number alone when it is not', () => {
-    show({ ...details, prAuthor: '' });
+    show({ ...details, prAuthor: '' })
 
-    expect(screen.getByText('#14390')).toBeTruthy();
-    expect(screen.queryByText(/^by /)).toBeNull();
-  });
-});
+    expect(screen.getByText('#14390')).toBeTruthy()
+    expect(screen.queryByText(/^by /)).toBeNull()
+  })
+})

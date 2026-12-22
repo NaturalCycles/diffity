@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
-import { fetchTours, type Tour } from '../lib/api';
+import { useQuery } from '@tanstack/react-query'
+import { fetchTours } from '../lib/api.js'
+import type { Tour } from '../lib/api.js'
 
 export function useTours(sessionId: string | null | undefined) {
   return useQuery<Tour[]>({
@@ -8,5 +9,5 @@ export function useTours(sessionId: string | null | undefined) {
     enabled: !!sessionId,
     // Matches the comment poll, so a walkthrough appears step by step while it is written.
     refetchInterval: 2000,
-  });
+  })
 }

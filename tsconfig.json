@@ -1,16 +1,10 @@
 {
+  "extends": "@naturalcycles/dev-lib/cfg/tsconfig.backend.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
+    "rootDir": ".",
     "noEmit": true,
-    "types": ["node"]
+    // 538 errors, almost all on indices that a loop bound or length check already guards
+    "noUncheckedIndexedAccess": false
   },
-  "include": ["src/server/**/*.ts", "src/shared/**/*.ts", "scripts/**/*.ts"]
+  "include": ["src/server", "src/shared", "scripts"]
 }

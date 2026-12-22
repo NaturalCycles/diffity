@@ -1,37 +1,47 @@
-import type { DiffHunk } from '../../../shared/parser';
-import { ArrowUpIcon } from '../icons/arrow-up-icon';
-import { ArrowDownIcon } from '../icons/arrow-down-icon';
-import { ChevronUpDownIcon } from '../icons/chevron-up-down-icon';
-import { Spinner } from '../icons/spinner';
+import type { ReactNode } from 'react'
+import type { DiffHunk } from '../../../shared/parser/index.js'
+import { ArrowDownIcon } from '../icons/arrow-down-icon.js'
+import { ArrowUpIcon } from '../icons/arrow-up-icon.js'
+import { ChevronUpDownIcon } from '../icons/chevron-up-down-icon.js'
+import { Spinner } from '../icons/spinner.js'
 
 export interface ExpandControls {
-  position: 'top' | 'between' | 'bottom';
-  remainingLines: number;
-  remainingUp: number;
-  remainingDown: number;
-  loadingDirection: 'up' | 'down' | 'all' | null;
-  wasExpanded: boolean;
-  onExpand: (direction: 'up' | 'down' | 'all') => void;
+  position: 'top' | 'between' | 'bottom'
+  remainingLines: number
+  remainingUp: number
+  remainingDown: number
+  loadingDirection: 'up' | 'down' | 'all' | null
+  wasExpanded: boolean
+  onExpand: (direction: 'up' | 'down' | 'all') => void
 }
 
 interface HunkHeaderProps {
-  hunk: DiffHunk;
-  expandControls?: ExpandControls;
+  hunk: DiffHunk
+  expandControls?: ExpandControls
 }
 
 export function formatHunkHeader(hunk: DiffHunk): string {
-  const range = `@@ -${hunk.oldStart},${hunk.oldCount} +${hunk.newStart},${hunk.newCount} @@`;
+  const range = `@@ -${hunk.oldStart},${hunk.oldCount} +${hunk.newStart},${hunk.newCount} @@`
   if (hunk.context) {
-    return `${range} ${hunk.context}`;
+    return `${range} ${hunk.context}`
   }
-  return range;
+  return range
 }
 
-const SMALL_GAP_THRESHOLD = 40;
+const SMALL_GAP_THRESHOLD = 40
 
-const gutterCell = 'w-[25px] min-w-[25px] bg-diff-hunk-bg border-r border-border-muted p-0';
-const expandBtn = 'flex items-center justify-center w-full h-[18px] cursor-pointer text-diff-hunk-text/70 hover:text-diff-hunk-text transition-colors';
-const expandRow = 'bg-diff-hunk-bg';
+type ExpandDirection = 'up' | 'down' | 'all'
+
+const DIRECTION_ICONS: Record<ExpandDirection, ReactNode> = {
+  all: <ChevronUpDownIcon />,
+  up: <ArrowUpIcon />,
+  down: <ArrowDownIcon />,
+}
+
+const gutterCell = 'w-[25px] min-w-[25px] bg-diff-hunk-bg border-r border-border-muted p-0'
+const expandBtn =
+  'flex items-center justify-center w-full h-[18px] cursor-pointer text-diff-hunk-text/70 hover:text-diff-hunk-text transition-colors'
+const expandRow = 'bg-diff-hunk-bg'
 
 function SpinnerCell() {
   return (
@@ -40,11 +50,11 @@ function SpinnerCell() {
         <Spinner />
       </div>
     </td>
-  );
+  )
 }
 
 export function HunkHeader(props: HunkHeaderProps) {
-  const { hunk, expandControls } = props;
+  const { hunk, expandControls } = props
 
   if (!expandControls) {
     return (
@@ -53,14 +63,22 @@ export function HunkHeader(props: HunkHeaderProps) {
           {formatHunkHeader(hunk)}
         </td>
       </tr>
-    );
+    )
   }
 
-  const { position, remainingLines, remainingUp, remainingDown, loadingDirection, wasExpanded, onExpand } = expandControls;
+  const {
+    position,
+    remainingLines,
+    remainingUp,
+    remainingDown,
+    loadingDirection,
+    wasExpanded,
+    onExpand,
+  } = expandControls
 
   if (remainingLines <= 0) {
     if (wasExpanded) {
-      return null;
+      return null
     }
     return (
       <tr className="bg-diff-hunk-bg group/hunk">
@@ -68,19 +86,31 @@ export function HunkHeader(props: HunkHeaderProps) {
           {formatHunkHeader(hunk)}
         </td>
       </tr>
-    );
+    )
   }
 
-  const isSmallGap = remainingLines <= SMALL_GAP_THRESHOLD;
-  const showUp = remainingUp > 0;
-  const showDown = remainingDown > 0;
+  const isSmallGap = remainingLines <= SMALL_GAP_THRESHOLD
+  const showUp = remainingUp > 0
+  const showDown = remainingDown > 0
+  let direction: ExpandDirection = 'down'
+  if (isSmallGap) {
+    direction = 'all'
+  } else if (showUp) {
+    direction = 'up'
+  }
 
   if (position === 'top') {
     return (
       <tr className="bg-diff-hunk-bg group/hunk">
-        {loadingDirection ? <SpinnerCell /> : (
+        {loadingDirection ? (
+          <SpinnerCell />
+        ) : (
           <td className={gutterCell}>
-            <button className={expandBtn} onClick={() => onExpand('up')} title={`Expand ${Math.min(remainingLines, 20)} lines`}>
+            <button
+              className={expandBtn}
+              onClick={() => onExpand('up')}
+              title={`Expand ${Math.min(remainingLines, 20)} lines`}
+            >
               <ArrowUpIcon />
             </button>
           </td>
@@ -89,20 +119,26 @@ export function HunkHeader(props: HunkHeaderProps) {
           {formatHunkHeader(hunk)}
         </td>
       </tr>
-    );
+    )
   }
 
   if (isSmallGap || (!showUp && showDown) || (showUp && !showDown)) {
     return (
       <tr className="bg-diff-hunk-bg group/hunk">
-        {loadingDirection ? <SpinnerCell /> : (
+        {loadingDirection ? (
+          <SpinnerCell />
+        ) : (
           <td className={gutterCell}>
             <button
               className={expandBtn}
-              onClick={() => onExpand(isSmallGap ? 'all' : showUp ? 'up' : 'down')}
-              title={isSmallGap ? `Expand all ${remainingLines} lines` : `Expand ${Math.min(remainingLines, 20)} lines`}
+              onClick={() => onExpand(direction)}
+              title={
+                isSmallGap
+                  ? `Expand all ${remainingLines} lines`
+                  : `Expand ${Math.min(remainingLines, 20)} lines`
+              }
             >
-              {isSmallGap ? <ChevronUpDownIcon /> : showUp ? <ArrowUpIcon /> : <ArrowDownIcon />}
+              {DIRECTION_ICONS[direction]}
             </button>
           </td>
         )}
@@ -110,13 +146,15 @@ export function HunkHeader(props: HunkHeaderProps) {
           {formatHunkHeader(hunk)}
         </td>
       </tr>
-    );
+    )
   }
 
   return (
     <>
       <tr className={expandRow}>
-        {loadingDirection === 'down' ? <SpinnerCell /> : (
+        {loadingDirection === 'down' ? (
+          <SpinnerCell />
+        ) : (
           <td className={gutterCell}>
             <button className={expandBtn} onClick={() => onExpand('down')} title="Expand down">
               <ArrowDownIcon />
@@ -132,7 +170,9 @@ export function HunkHeader(props: HunkHeaderProps) {
         </td>
       </tr>
       <tr className={expandRow}>
-        {loadingDirection === 'up' ? <SpinnerCell /> : (
+        {loadingDirection === 'up' ? (
+          <SpinnerCell />
+        ) : (
           <td className={gutterCell}>
             <button className={expandBtn} onClick={() => onExpand('up')} title="Expand up">
               <ArrowUpIcon />
@@ -142,5 +182,5 @@ export function HunkHeader(props: HunkHeaderProps) {
         <td colSpan={3} />
       </tr>
     </>
-  );
+  )
 }

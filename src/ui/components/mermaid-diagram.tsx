@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import mermaid from 'mermaid';
-import { XIcon } from './icons/x-icon';
+import mermaid from 'mermaid'
+import { useEffect, useRef, useState } from 'react'
+import { XIcon } from './icons/x-icon.js'
 
-let initialized = false;
+let initialized = false
 
 function initMermaid(isDark: boolean) {
   mermaid.initialize({
@@ -12,60 +12,60 @@ function initMermaid(isDark: boolean) {
     fontSize: 12,
     flowchart: { padding: 8 },
     securityLevel: 'strict',
-  });
-  initialized = true;
+  })
+  initialized = true
 }
 
-let idCounter = 0;
+let idCounter = 0
 
 export function MermaidDiagram(props: { chart: string }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [svgContent, setSvgContent] = useState<string | null>(null);
-  const idRef = useRef(`mermaid-${idCounter++}`);
+  const containerRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [svgContent, setSvgContent] = useState<string | null>(null)
+  const idRef = useRef(`mermaid-${idCounter++}`)
 
   useEffect(() => {
-    const container = containerRef.current;
+    const container = containerRef.current
     if (!container) {
-      return;
+      return
     }
 
-    const isDark = document.documentElement.classList.contains('dark');
+    const isDark = document.documentElement.classList.contains('dark')
     if (!initialized) {
-      initMermaid(isDark);
+      initMermaid(isDark)
     }
 
-    let cancelled = false;
+    let cancelled = false
 
     mermaid
       .render(idRef.current, props.chart)
       .then(({ svg }) => {
         if (cancelled) {
-          return;
+          return
         }
-        container.innerHTML = svg;
-        setSvgContent(svg);
-        setError(null);
+        container.innerHTML = svg
+        setSvgContent(svg)
+        setError(null)
       })
       .catch(() => {
         if (cancelled) {
-          return;
+          return
         }
-        setError('Failed to render diagram');
-      });
+        setError('Failed to render diagram')
+      })
 
     return () => {
-      cancelled = true;
-    };
-  }, [props.chart]);
+      cancelled = true
+    }
+  }, [props.chart])
 
   if (error) {
     return (
       <pre className="my-2 p-2 bg-bg-tertiary rounded text-[10px] font-mono overflow-x-auto text-text-muted">
         {props.chart}
       </pre>
-    );
+    )
   }
 
   return (
@@ -90,9 +90,9 @@ export function MermaidDiagram(props: { chart: string }) {
       <dialog
         ref={dialogRef}
         className="bg-bg text-text border border-border rounded-xl shadow-lg w-[90vw] max-h-[90vh] overflow-auto backdrop:bg-black/60 backdrop:backdrop-blur-sm p-0 m-auto fixed inset-0 h-fit"
-        onClick={(e) => {
+        onClick={e => {
           if (e.target === dialogRef.current) {
-            dialogRef.current?.close();
+            dialogRef.current?.close()
           }
         }}
       >
@@ -107,13 +107,10 @@ export function MermaidDiagram(props: { chart: string }) {
         </div>
         <div className="p-6 flex justify-center [&_svg]:!w-full [&_svg]:h-auto">
           {svgContent && (
-            <div
-              className="w-full"
-              dangerouslySetInnerHTML={{ __html: svgContent }}
-            />
+            <div className="w-full" dangerouslySetInnerHTML={{ __html: svgContent }} />
           )}
         </div>
       </dialog>
     </>
-  );
+  )
 }

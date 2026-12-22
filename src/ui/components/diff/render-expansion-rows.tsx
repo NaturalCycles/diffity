@@ -1,31 +1,31 @@
-import type { DiffLine as DiffLineType } from '../../../shared/parser';
-import type { HighlightedTokens } from '../../hooks/use-highlighter';
-import type { SyntaxToken } from '../../lib/syntax-token';
-import type { ViewMode } from '../../lib/diff-utils';
-import type { LineRenderProps } from '../comments/types';
-import { renderLineWithComments } from './hunk-block';
-import { renderSplitRows } from './hunk-block-split';
+import type { DiffLine as DiffLineType } from '../../../shared/parser/index.js'
+import type { HighlightedTokens } from '../../hooks/use-highlighter.js'
+import type { ViewMode } from '../../lib/diff-utils.js'
+import type { SyntaxToken } from '../../lib/syntax-token.js'
+import type { LineRenderProps } from '../comments/types.js'
+import { renderSplitRows } from './hunk-block-split.js'
+import { renderLineWithComments } from './hunk-block.js'
 
 export function buildExpansionSyntaxMap(
   lines: DiffLineType[],
   highlightLine?: (code: string) => HighlightedTokens[] | null,
 ): Map<string, SyntaxToken[]> {
-  const map = new Map<string, SyntaxToken[]>();
+  const map = new Map<string, SyntaxToken[]>()
   if (!highlightLine) {
-    return map;
+    return map
   }
   for (const line of lines) {
     if (!line.content) {
-      continue;
+      continue
     }
-    const highlighted = highlightLine(line.content);
+    const highlighted = highlightLine(line.content)
     if (!highlighted || highlighted.length === 0) {
-      continue;
+      continue
     }
-    const key = `${line.type}-${line.type === 'delete' ? line.oldLineNumber : line.newLineNumber}`;
-    map.set(key, highlighted[0].tokens);
+    const key = `${line.type}-${line.type === 'delete' ? line.oldLineNumber : line.newLineNumber}`
+    map.set(key, highlighted[0].tokens)
   }
-  return map;
+  return map
 }
 
 export function renderExpansionRows(
@@ -36,12 +36,12 @@ export function renderExpansionRows(
   props: LineRenderProps,
 ): React.ReactNode[] {
   if (viewMode === 'split') {
-    return renderSplitRows(lines, true, syntaxMap, keyPrefix, props);
+    return renderSplitRows(lines, true, syntaxMap, keyPrefix, props)
   }
 
-  const result: React.ReactNode[] = [];
+  const result: React.ReactNode[] = []
   for (let i = 0; i < lines.length; i++) {
-    result.push(...renderLineWithComments(lines[i], i, true, syntaxMap, props));
+    result.push(...renderLineWithComments(lines[i], i, true, syntaxMap, props))
   }
-  return result;
+  return result
 }

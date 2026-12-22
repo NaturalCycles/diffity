@@ -1,36 +1,41 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react'
 
 interface ConfirmDialogProps {
-  title: string;
-  message: string;
-  confirmLabel?: string;
-  onConfirm: () => void;
-  onCancel: () => void;
+  title: string
+  message: string
+  confirmLabel?: string
+  onConfirm: () => void
+  onCancel: () => void
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps) {
-  const { title, message, confirmLabel = 'Undo', onConfirm, onCancel } = props;
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const { title, message, confirmLabel = 'Undo', onConfirm, onCancel } = props
+  const cancelRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    cancelRef.current?.focus();
-    const handleKey = (e: KeyboardEvent) => {
+    cancelRef.current?.focus()
+
+    function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        onCancel();
+        onCancel()
       }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onCancel]);
+    }
+
+    globalThis.addEventListener('keydown', handleKey)
+    return () => globalThis.removeEventListener('keydown', handleKey)
+  }, [onCancel])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onCancel}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onCancel}
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className="bg-bg border border-border rounded-xl shadow-lg p-5 max-w-sm w-full mx-4"
-        onClick={(e) => e.stopPropagation()}
+        onClick={e => e.stopPropagation()}
       >
         <h3 className="text-sm font-semibold text-text mb-1.5">{title}</h3>
         <p className="text-xs text-text-muted mb-4 leading-relaxed">{message}</p>
@@ -51,5 +56,5 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
         </div>
       </div>
     </div>
-  );
+  )
 }

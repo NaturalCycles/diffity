@@ -1,87 +1,92 @@
-import { useState, useEffect } from 'react';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-import { toast } from 'sonner';
-import { GitHubIcon } from '../icons/github-icon';
-import { UploadIcon } from '../icons/upload-icon';
-import { DownloadIcon } from '../icons/download-icon';
-import { XIcon } from '../icons/x-icon';
-import { pullCommentsFromGitHub, type GitHubDetails } from '../../lib/api';
-import type { CommentThread } from '../comments/types';
-import { wasSubmitted } from '../../lib/review-submission';
-import { pullOutcome } from '../../lib/pull-outcome';
-import { useReviewSubmission } from '../../hooks/use-review-submission';
-import { ReviewEventButtons } from './review-event-buttons';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import dayjs from 'dayjs'
+import relativeTime from 'dayjs/plugin/relativeTime'
+import { useState, useEffect } from 'react'
+import { toast } from 'sonner'
+import { useReviewSubmission } from '../../hooks/use-review-submission.js'
+import { pullCommentsFromGitHub } from '../../lib/api.js'
+import type { GitHubDetails } from '../../lib/api.js'
+import { pullOutcome } from '../../lib/pull-outcome.js'
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
+import { wasSubmitted } from '../../lib/review-submission.js'
+import type { CommentThread } from '../comments/types.js'
+import { DownloadIcon } from '../icons/download-icon.js'
+import { GitHubIcon } from '../icons/github-icon.js'
+import { UploadIcon } from '../icons/upload-icon.js'
+import { XIcon } from '../icons/x-icon.js'
+import { ReviewEventButtons } from './review-event-buttons.js'
 
-dayjs.extend(relativeTime);
+dayjs.extend(relativeTime)
 
 interface GitHubDialogProps {
-  details: GitHubDetails;
-  threads: CommentThread[];
-  sessionId: string | null;
+  details: GitHubDetails
+  threads: CommentThread[]
+  sessionId: string | null
   /** An agent is still writing findings, so the review is not ready to post. */
-  reviewInProgress?: boolean;
-  onPulled: () => void;
-  onClose: () => void;
+  reviewInProgress?: boolean
+  onPulled: () => void
+  onClose: () => void
 }
 
 export function GitHubDialog(props: GitHubDialogProps) {
-  const { details, threads, sessionId, reviewInProgress, onPulled, onClose } = props;
-  const readOnly = useReadOnly();
-  const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined;
-  const [commentCount, setCommentCount] = useState(details.commentCount);
-  const [pulling, setPulling] = useState(false);
+  const { details, threads, sessionId, reviewInProgress, onPulled, onClose } = props
+  const readOnly = useReadOnly()
+  const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
+  const [commentCount, setCommentCount] = useState(details.commentCount)
+  const [pulling, setPulling] = useState(false)
   const review = useReviewSubmission({
     details,
     threads,
     sessionId,
     reviewInProgress,
     onSubmitted: result => {
-      setCommentCount(prev => prev + result.submitted);
+      setCommentCount(prev => prev + result.submitted)
       // The page shows the posted review in its title, so it reads the session again.
-      onPulled();
+      onPulled()
       // With comments held back the dialog stays, so what is still chosen is not lost.
       if (result.failed === 0) {
-        onClose();
+        onClose()
       }
     },
-  });
-  const { submittable, chosen, canSubmit, movedTo, submitting, updating } = review;
+  })
+  const { submittable, chosen, canSubmit, movedTo, submitting, updating } = review
 
   useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
+    function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        onClose();
+        onClose()
       }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
-
-  const handlePull = async () => {
-    if (!sessionId || commentCount === 0 || readOnly) {
-      return;
     }
-    setPulling(true);
+
+    globalThis.addEventListener('keydown', handleKey)
+    return () => globalThis.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  async function handlePull() {
+    if (!sessionId || commentCount === 0 || readOnly) {
+      return
+    }
+    setPulling(true)
     try {
-      const result = await pullCommentsFromGitHub(sessionId);
-      const outcome = pullOutcome(result);
-      toast[outcome.kind](outcome.message);
+      const result = await pullCommentsFromGitHub(sessionId)
+      const outcome = pullOutcome(result)
+      toast[outcome.kind](outcome.message)
       if (outcome.refresh) {
-        onPulled();
+        onPulled()
       }
     } catch (err) {
       toast.error('Failed to pull comments', {
         description: err instanceof Error ? err.message : 'Unknown error',
-      });
+      })
     } finally {
-      setPulling(false);
+      setPulling(false)
     }
-  };
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
       <div
         role="dialog"
         aria-label="Post to GitHub"
@@ -130,7 +135,9 @@ export function GitHubDialog(props: GitHubDialogProps) {
               />
             ) : (
               <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 border border-dashed border-border rounded-md text-[11px] text-text-muted">
-                <span className="flex-1 min-w-40">No summary. Each comment stands on its line.</span>
+                <span className="flex-1 min-w-40">
+                  No summary. Each comment stands on its line.
+                </span>
                 <button
                   type="button"
                   className="px-2 py-1 rounded-md border border-border bg-bg text-text-secondary hover:bg-hover cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
@@ -197,7 +204,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
                         )}
                         {thread.comments.length > 1 && (
                           <span className="text-[10px] text-text-muted shrink-0">
-                            +{thread.comments.length - 1} repl{thread.comments.length === 2 ? 'y' : 'ies'} · not sent
+                            +{thread.comments.length - 1} repl
+                            {thread.comments.length === 2 ? 'y' : 'ies'} · not sent
                           </span>
                         )}
                       </div>
@@ -213,8 +221,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
 
           {reviewInProgress && (
             <div className="flex items-center gap-2 px-2.5 py-2 rounded-md border border-accent/40 bg-accent/10 text-[11px] text-text">
-              A review is still in progress — more findings may arrive. Wait for it to finish
-              before submitting.
+              A review is still in progress — more findings may arrive. Wait for it to finish before
+              submitting.
             </div>
           )}
 
@@ -227,9 +235,9 @@ export function GitHubDialog(props: GitHubDialogProps) {
             >
               <div>
                 The pull request has moved on to <code>{movedTo.slice(0, 7)}</code> since{' '}
-                <code>{details.headSha.slice(0, 7)}</code>, the commit you reviewed. Update to see the new code; open
-                findings and this draft come along. Or post to the reviewed commit, where GitHub marks lines changed
-                since as outdated.
+                <code>{details.headSha.slice(0, 7)}</code>, the commit you reviewed. Update to see
+                the new code; open findings and this draft come along. Or post to the reviewed
+                commit, where GitHub marks lines changed since as outdated.
               </div>
               <div className="flex items-center gap-2 justify-end">
                 <button
@@ -279,7 +287,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
           <div className="flex items-center justify-between py-2.5 px-3 bg-bg-secondary rounded-lg">
             <div>
               <div className="text-xs font-medium text-text">
-                {commentCount} comment{commentCount !== 1 ? 's' : ''} on GitHub
+                {commentCount} comment{commentCount === 1 ? '' : 's'} on GitHub
               </div>
               <div className="text-[11px] text-text-muted mt-0.5">Review comments on the PR</div>
             </div>
@@ -307,7 +315,15 @@ export function GitHubDialog(props: GitHubDialogProps) {
             className="flex items-center justify-center gap-1.5 w-full py-2 text-xs text-text-muted hover:text-text transition-colors"
           >
             Open on GitHub
-            <svg className="w-3 h-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg
+              className="w-3 h-3"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
               <path d="M6 3h7v7" />
               <path d="M13 3L6 10" />
             </svg>
@@ -315,11 +331,11 @@ export function GitHubDialog(props: GitHubDialogProps) {
         </div>
       </div>
     </div>
-  );
+  )
 }
 
 function lineLabel(thread: CommentThread): string {
   return thread.startLine === thread.endLine
     ? `${thread.startLine}`
-    : `${thread.startLine}-${thread.endLine}`;
+    : `${thread.startLine}-${thread.endLine}`
 }

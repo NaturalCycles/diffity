@@ -1,8 +1,8 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
-import { Toolbar } from './toolbar';
+import { render, cleanup, screen } from '@testing-library/react'
+import { describe, it, expect, afterEach } from 'vitest'
+import { Toolbar } from './toolbar.js'
 
-afterEach(cleanup);
+afterEach(cleanup)
 
 function show(agentListening: boolean, agentWorking: number) {
   render(
@@ -26,25 +26,25 @@ function show(agentListening: boolean, agentWorking: number) {
       agentListening={agentListening}
       agentWorking={agentWorking}
     />,
-  );
+  )
 }
 
 describe('the agent indicator', () => {
   it('says the agent is working, with a pulse, while it holds a request', () => {
-    show(true, 2);
-    const working = screen.getByTitle('The agent is working on 2 requests.');
-    expect(working.textContent).toBe('Agent working');
-    expect(working.querySelector('.animate-pulse')).toBeTruthy();
-    expect(screen.queryByText('Agent listening')).toBeNull();
-  });
+    show(true, 2)
+    const working = screen.getByTitle('The agent is working on 2 requests.')
+    expect(working.textContent).toBe('Agent working')
+    expect(working.querySelector('.animate-pulse')).toBeTruthy()
+    expect(screen.queryByText('Agent listening')).toBeNull()
+  })
 
   it('says it is listening while it waits, and nothing without an agent', () => {
-    show(true, 0);
-    expect(screen.getByText('Agent listening')).toBeTruthy();
-    expect(screen.queryByText('Agent working')).toBeNull();
-    cleanup();
-    show(false, 0);
-    expect(screen.queryByText('Agent listening')).toBeNull();
-    expect(screen.queryByText('Agent working')).toBeNull();
-  });
-});
+    show(true, 0)
+    expect(screen.getByText('Agent listening')).toBeTruthy()
+    expect(screen.queryByText('Agent working')).toBeNull()
+    cleanup()
+    show(false, 0)
+    expect(screen.queryByText('Agent listening')).toBeNull()
+    expect(screen.queryByText('Agent working')).toBeNull()
+  })
+})

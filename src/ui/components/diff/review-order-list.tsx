@@ -1,40 +1,40 @@
-import type { DiffFile } from '../../../shared/parser';
-import { getFilePath } from '../../lib/diff-utils';
-import type { TourFileStop } from '../../lib/tour-order';
-import { CheckIcon } from '../icons/check-icon';
-import { CommentIcon } from '../icons/comment-icon';
-import { LightbulbIcon } from '../icons/lightbulb-icon';
+import type { DiffFile } from '../../../shared/parser/index.js'
+import { getFilePath } from '../../lib/diff-utils.js'
+import type { TourFileStop } from '../../lib/tour-order.js'
+import { CheckIcon } from '../icons/check-icon.js'
+import { CommentIcon } from '../icons/comment-icon.js'
+import { LightbulbIcon } from '../icons/lightbulb-icon.js'
 
 interface ReviewOrderListProps {
-  files: DiffFile[];
-  stops: Map<string, TourFileStop>;
-  activeFile: string | null;
-  reviewedFiles: Set<string>;
-  commentCountsByFile: Map<string, number>;
-  onFileClick: (path: string) => void;
+  files: DiffFile[]
+  stops: Map<string, TourFileStop>
+  activeFile: string | null
+  reviewedFiles: Set<string>
+  commentCountsByFile: Map<string, number>
+  onFileClick: (path: string) => void
 }
 
 function splitPath(path: string): { dir: string; name: string } {
-  const idx = path.lastIndexOf('/');
+  const idx = path.lastIndexOf('/')
   if (idx === -1) {
-    return { dir: '', name: path };
+    return { dir: '', name: path }
   }
-  return { dir: path.slice(0, idx), name: path.slice(idx + 1) };
+  return { dir: path.slice(0, idx), name: path.slice(idx + 1) }
 }
 
 export function ReviewOrderList(props: ReviewOrderListProps) {
-  const { files, stops, activeFile, reviewedFiles, commentCountsByFile, onFileClick } = props;
+  const { files, stops, activeFile, reviewedFiles, commentCountsByFile, onFileClick } = props
 
-  const firstUnvisited = files.findIndex(file => !stops.has(getFilePath(file)));
+  const firstUnvisited = files.findIndex(file => !stops.has(getFilePath(file)))
 
   return (
     <ul className="flex-1 overflow-y-auto py-1">
       {files.map((file, index) => {
-        const path = getFilePath(file);
-        const stop = stops.get(path);
-        const { dir, name } = splitPath(path);
-        const comments = commentCountsByFile.get(path);
-        const isActive = activeFile === path;
+        const path = getFilePath(file)
+        const stop = stops.get(path)
+        const { dir, name } = splitPath(path)
+        const comments = commentCountsByFile.get(path)
+        const isActive = activeFile === path
 
         return (
           <li key={path}>
@@ -54,9 +54,7 @@ export function ReviewOrderList(props: ReviewOrderListProps) {
             >
               <span
                 className={`shrink-0 mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-semibold tabular-nums ${
-                  stop
-                    ? 'bg-accent/15 text-accent'
-                    : 'bg-bg-tertiary text-text-muted'
+                  stop ? 'bg-accent/15 text-accent' : 'bg-bg-tertiary text-text-muted'
                 }`}
               >
                 {stop ? stop.position : '·'}
@@ -93,13 +91,15 @@ export function ReviewOrderList(props: ReviewOrderListProps) {
                 </span>
                 {dir && <span className="block truncate text-[10px] text-text-muted">{dir}</span>}
                 {stop?.annotation && (
-                  <span className="block text-[11px] text-text-secondary mt-0.5">{stop.annotation}</span>
+                  <span className="block text-[11px] text-text-secondary mt-0.5">
+                    {stop.annotation}
+                  </span>
                 )}
               </span>
             </button>
           </li>
-        );
+        )
       })}
     </ul>
-  );
+  )
 }

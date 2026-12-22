@@ -1,11 +1,15 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import { newVersionAvailable, reloadForNewVersion, subscribeNewVersion } from '../../lib/version-check';
+import { useEffect, useSyncExternalStore } from 'react'
+import {
+  newVersionAvailable,
+  reloadForNewVersion,
+  subscribeNewVersion,
+} from '../../lib/version-check.js'
 
 /** How often a page that could not reload for a new version checks whether its form was closed. */
-export const NEW_VERSION_RETRY_MS = 1000;
+export const NEW_VERSION_RETRY_MS = 1000
 
 function reloadPage(): void {
-  window.location.reload();
+  globalThis.location.reload()
 }
 
 /**
@@ -13,23 +17,23 @@ function reloadPage(): void {
  * which then happens on its own once the form is closed.
  */
 export function NewVersionBar(props: { reload?: () => void }) {
-  const { reload = reloadPage } = props;
-  const version = useSyncExternalStore(subscribeNewVersion, newVersionAvailable, () => null);
+  const { reload = reloadPage } = props
+  const version = useSyncExternalStore(subscribeNewVersion, newVersionAvailable, () => null)
 
   useEffect(() => {
     if (!version || reloadForNewVersion(reload)) {
-      return;
+      return
     }
     const timer = setInterval(() => {
       if (reloadForNewVersion(reload)) {
-        clearInterval(timer);
+        clearInterval(timer)
       }
-    }, NEW_VERSION_RETRY_MS);
-    return () => clearInterval(timer);
-  }, [version, reload]);
+    }, NEW_VERSION_RETRY_MS)
+    return () => clearInterval(timer)
+  }, [version, reload])
 
   if (!version) {
-    return null;
+    return null
   }
 
   return (
@@ -47,5 +51,5 @@ export function NewVersionBar(props: { reload?: () => void }) {
         Reload
       </button>
     </div>
-  );
+  )
 }

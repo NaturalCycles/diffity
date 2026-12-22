@@ -1,18 +1,19 @@
-import { alertLabel, type AnswerAlert } from '../../lib/answer-alerts';
-import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
-import { XIcon } from '../icons/x-icon';
+import { alertLabel } from '../../lib/answer-alerts.js'
+import type { AnswerAlert } from '../../lib/answer-alerts.js'
+import { GENERAL_THREAD_FILE_PATH } from '../comments/types.js'
+import { XIcon } from '../icons/x-icon.js'
 
 interface AnswerBubbleProps {
-  alerts: AnswerAlert[];
-  onGo: (alert: AnswerAlert) => void;
-  onDismiss: () => void;
+  alerts: AnswerAlert[]
+  onGo: (alert: AnswerAlert) => void
+  onDismiss: () => void
 }
 
 /** Bottom left, over the old side in split view rather than the code under review. */
 export function AnswerBubble(props: AnswerBubbleProps) {
-  const { alerts, onGo, onDismiss } = props;
+  const { alerts, onGo, onDismiss } = props
   if (alerts.length === 0) {
-    return null;
+    return null
   }
 
   return (
@@ -25,7 +26,11 @@ export function AnswerBubble(props: AnswerBubbleProps) {
           <li key={alert.threadId}>
             <button
               onClick={() => onGo(alert)}
-              title={alert.filePath === GENERAL_THREAD_FILE_PATH ? undefined : `${alert.filePath}:${alert.startLine}`}
+              title={
+                alert.filePath === GENERAL_THREAD_FILE_PATH
+                  ? undefined
+                  : `${alert.filePath}:${alert.startLine}`
+              }
               className="block max-w-full truncate text-left text-xs cursor-pointer hover:underline"
             >
               <span className="font-semibold">Agent answered</span> · {alertLabel(alert)}
@@ -41,5 +46,5 @@ export function AnswerBubble(props: AnswerBubbleProps) {
         <XIcon className="w-3 h-3" />
       </button>
     </div>
-  );
+  )
 }

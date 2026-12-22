@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import type { DiffFile } from '../../shared/parser';
-import { buildFileTree, filterTreeToPaths } from './file-tree';
+import { describe, expect, it } from 'vitest'
+import type { DiffFile } from '../../shared/parser/index.js'
+import { buildFileTree, filterTreeToPaths } from './file-tree.js'
 
 function makeFile(path: string): DiffFile {
   return {
@@ -11,7 +11,7 @@ function makeFile(path: string): DiffFile {
     deletions: 0,
     hunks: [],
     isBinary: false,
-  };
+  }
 }
 
 describe('filterTreeToPaths', () => {
@@ -20,24 +20,24 @@ describe('filterTreeToPaths', () => {
       makeFile('src/app.ts'),
       makeFile('src/nested/utils.ts'),
       makeFile('tests/app.test.ts'),
-    ]);
+    ])
 
-    const filtered = filterTreeToPaths(tree, new Set(['src/nested/utils.ts']));
+    const filtered = filterTreeToPaths(tree, new Set(['src/nested/utils.ts']))
 
-    expect(filtered).toHaveLength(1);
-    expect(filtered[0]).toMatchObject({ type: 'dir', name: 'src' });
+    expect(filtered).toHaveLength(1)
+    expect(filtered[0]).toMatchObject({ type: 'dir', name: 'src' })
 
     if (filtered[0].type !== 'dir') {
-      throw new Error('Expected directory node');
+      throw new Error('Expected directory node')
     }
 
-    expect(filtered[0].children).toHaveLength(1);
-    expect(filtered[0].children[0]).toMatchObject({ type: 'dir', name: 'nested' });
-  });
+    expect(filtered[0].children).toHaveLength(1)
+    expect(filtered[0].children[0]).toMatchObject({ type: 'dir', name: 'nested' })
+  })
 
   it('returns an empty tree when nothing matches', () => {
-    const tree = buildFileTree([makeFile('src/app.ts')]);
+    const tree = buildFileTree([makeFile('src/app.ts')])
 
-    expect(filterTreeToPaths(tree, new Set(['docs/readme.md']))).toEqual([]);
-  });
-});
+    expect(filterTreeToPaths(tree, new Set(['docs/readme.md']))).toEqual([])
+  })
+})

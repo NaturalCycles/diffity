@@ -1,5 +1,6 @@
-import { advanceSession, type ReviewEvent } from './api';
-import { appBase } from './base';
+import { advanceSession } from './api.js'
+import type { ReviewEvent } from './api.js'
+import { appBase } from './base.js'
 
 /** The same view of another session: the page is served under `/s/<session>`, and the rest of the URL carries over. */
 export function sessionHref(
@@ -7,18 +8,21 @@ export function sessionHref(
   location: { pathname: string; search: string; hash: string },
   base = appBase(),
 ): string {
-  const rest = base && location.pathname.startsWith(base) ? location.pathname.slice(base.length) : location.pathname;
-  return `/s/${encodeURIComponent(sessionId)}${rest || '/'}${location.search}${location.hash}`;
+  const rest =
+    base && location.pathname.startsWith(base)
+      ? location.pathname.slice(base.length)
+      : location.pathname
+  return `/s/${encodeURIComponent(sessionId)}${rest || '/'}${location.search}${location.hash}`
 }
 
 /** Replaced in tests, where the page cannot leave. */
 export const navigation = {
-  replace: (href: string) => window.location.replace(href),
-  assign: (href: string) => window.location.assign(href),
-};
+  replace: (href: string) => globalThis.location.replace(href),
+  assign: (href: string) => globalThis.location.assign(href),
+}
 
 export function goToSession(sessionId: string): void {
-  navigation.replace(sessionHref(sessionId, window.location));
+  navigation.replace(sessionHref(sessionId, globalThis.location))
 }
 
 /**
@@ -33,34 +37,34 @@ export async function advanceAndGo(
   mayLeave?: () => boolean,
 ): Promise<boolean> {
   if (mayLeave) {
-    const prepared = await advanceSession(true);
+    const prepared = await advanceSession(true)
     if (prepared.sessionId === currentSessionId || !mayLeave()) {
-      return false;
+      return false
     }
   }
-  const { sessionId } = await advanceSession();
+  const { sessionId } = await advanceSession()
   if (sessionId === currentSessionId) {
-    return false;
+    return false
   }
-  beforeLeaving?.(sessionId);
-  goToSession(sessionId);
-  return true;
+  beforeLeaving?.(sessionId)
+  goToSession(sessionId)
+  return true
 }
 
 /** What the reader had written in the post dialog, kept across the move to a newer session. */
 export interface ReviewDraft {
-  summary: string | null;
-  event: ReviewEvent;
-  deselected: string[];
+  summary: string | null
+  event: ReviewEvent
+  deselected: string[]
   /** Comments the reader checked that do not go by default, such as findings not decided yet. */
-  included: string[];
+  included: string[]
 }
 
-const DRAFT_KEY = 'diffity:review-draft:';
+const DRAFT_KEY = 'diffity:review-draft:'
 
 export function saveReviewDraft(sessionId: string, draft: ReviewDraft): void {
   try {
-    sessionStorage.setItem(DRAFT_KEY + sessionId, JSON.stringify(draft));
+    sessionStorage.setItem(DRAFT_KEY + sessionId, JSON.stringify(draft))
   } catch {
     // Without storage the draft is lost; the findings themselves carry over on the server.
   }
@@ -68,32 +72,33 @@ export function saveReviewDraft(sessionId: string, draft: ReviewDraft): void {
 
 export function hasReviewDraft(sessionId: string): boolean {
   try {
-    return sessionStorage.getItem(DRAFT_KEY + sessionId) !== null;
+    return sessionStorage.getItem(DRAFT_KEY + sessionId) !== null
   } catch {
-    return false;
+    return false
   }
 }
 
 /** Read once: a draft restored into the dialog is the dialog's from then on. */
 export function takeReviewDraft(sessionId: string): ReviewDraft | null {
   try {
-    const raw = sessionStorage.getItem(DRAFT_KEY + sessionId);
-    sessionStorage.removeItem(DRAFT_KEY + sessionId);
+    const raw = sessionStorage.getItem(DRAFT_KEY + sessionId)
+    sessionStorage.removeItem(DRAFT_KEY + sessionId)
     if (!raw) {
-      return null;
+      return null
     }
-    const draft = JSON.parse(raw) as Partial<ReviewDraft>;
+    const draft = JSON.parse(raw) as Partial<ReviewDraft>
     return {
       summary: typeof draft.summary === 'string' ? draft.summary : null,
-      event: draft.event === 'APPROVE' || draft.event === 'REQUEST_CHANGES' ? draft.event : 'COMMENT',
+      event:
+        draft.event === 'APPROVE' || draft.event === 'REQUEST_CHANGES' ? draft.event : 'COMMENT',
       deselected: stringIds(draft.deselected),
       included: stringIds(draft.included),
-    };
+    }
   } catch {
-    return null;
+    return null
   }
 }
 
 function stringIds(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
 }

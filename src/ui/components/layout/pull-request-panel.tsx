@@ -1,30 +1,30 @@
-import { useState } from 'react';
-import { readPanelOpen, writePanelOpen } from '../../lib/panel-state';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-import type { GitHubDetails } from '../../lib/api';
-import { MarkdownContent } from './markdown-content';
-import { ChevronDownIcon } from '../icons/chevron-down-icon';
-import { ChevronUpIcon } from '../icons/chevron-up-icon';
+import dayjs from 'dayjs'
+import relativeTime from 'dayjs/plugin/relativeTime'
+import { useState } from 'react'
+import type { GitHubDetails } from '../../lib/api.js'
+import { readPanelOpen, writePanelOpen } from '../../lib/panel-state.js'
+import { ChevronDownIcon } from '../icons/chevron-down-icon.js'
+import { ChevronUpIcon } from '../icons/chevron-up-icon.js'
+import { MarkdownContent } from './markdown-content.js'
 
-dayjs.extend(relativeTime);
+dayjs.extend(relativeTime)
 
 interface PullRequestPanelProps {
-  details: GitHubDetails | null;
+  details: GitHubDetails | null
   /** Known before the details arrive, so the panel can hold its place rather than pop in. */
-  hasPullRequest?: boolean;
+  hasPullRequest?: boolean
   /** Scopes the remembered open state, so one repository does not speak for another. */
-  repoRoot?: string | null;
+  repoRoot?: string | null
 }
 
 function stateClass(state: string): string {
   if (state === 'APPROVED') {
-    return 'text-added';
+    return 'text-added'
   }
   if (state === 'CHANGES_REQUESTED') {
-    return 'text-deleted';
+    return 'text-deleted'
   }
-  return 'text-text-muted';
+  return 'text-text-muted'
 }
 
 /**
@@ -33,27 +33,29 @@ function stateClass(state: string): string {
  * else has already made.
  */
 export function PullRequestPanel(props: PullRequestPanelProps) {
-  const { details, hasPullRequest, repoRoot } = props;
-  const scope = repoRoot ?? '';
+  const { details, hasPullRequest, repoRoot } = props
+  const scope = repoRoot ?? ''
   const [open, setOpen] = useState(() =>
-    typeof window === 'undefined' ? true : readPanelOpen(window.localStorage, 'pull-request', scope),
-  );
+    typeof window === 'undefined'
+      ? true
+      : readPanelOpen(globalThis.localStorage, 'pull-request', scope),
+  )
 
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
+  function toggle() {
+    const next = !open
+    setOpen(next)
     if (typeof window !== 'undefined') {
-      writePanelOpen(window.localStorage, 'pull-request', scope, next);
+      writePanelOpen(globalThis.localStorage, 'pull-request', scope, next)
     }
-  };
+  }
 
   // Rendered as soon as we know there is a pull request, not when its body arrives. Appearing a
   // few seconds late shifted everything below it down, which reads as the page jumping.
   if (!details) {
-    return hasPullRequest ? <div className="border-b border-border bg-bg-secondary h-9" /> : null;
+    return hasPullRequest ? <div className="border-b border-border bg-bg-secondary h-9" /> : null
   }
 
-  const { prBody, reviews } = details;
+  const { prBody, reviews } = details
 
   return (
     <div className="border-b border-border bg-bg-secondary">
@@ -62,7 +64,11 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
         onClick={toggle}
         aria-expanded={open}
       >
-        {open ? <ChevronUpIcon className="w-3.5 h-3.5" /> : <ChevronDownIcon className="w-3.5 h-3.5" />}
+        {open ? (
+          <ChevronUpIcon className="w-3.5 h-3.5" />
+        ) : (
+          <ChevronDownIcon className="w-3.5 h-3.5" />
+        )}
         <span className="font-medium uppercase tracking-wider">Pull request</span>
         {reviews.length > 0 && (
           <span className="text-text-muted">
@@ -86,7 +92,12 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
               <div className="flex items-center gap-2 text-[11px] mb-1">
                 <span className="font-medium text-text">{review.author}</span>
                 {review.isBot && (
-                  <span className="px-1 rounded bg-bg-tertiary text-[9px] text-text-muted" title="Posted by a bot account on GitHub.">bot</span>
+                  <span
+                    className="px-1 rounded bg-bg-tertiary text-[9px] text-text-muted"
+                    title="Posted by a bot account on GitHub."
+                  >
+                    bot
+                  </span>
                 )}
                 <span className={`font-medium ${stateClass(review.state)}`}>{review.state}</span>
                 {review.submittedAt && (
@@ -103,5 +114,5 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
         </div>
       )}
     </div>
-  );
+  )
 }

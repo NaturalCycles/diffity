@@ -1,6 +1,6 @@
-import { renderToReadableStream } from "react-dom/server";
-import type { EntryContext } from "react-router";
-import { ServerRouter } from "react-router";
+import { renderToReadableStream } from 'react-dom/server'
+import type { EntryContext } from 'react-router'
+import { ServerRouter } from 'react-router'
 
 /**
  * Runs only inside `react-router build`, which renders `index.html` once. The server never loads it.
@@ -12,9 +12,11 @@ export default async function handleRequest(
   responseHeaders: Headers,
   routerContext: EntryContext,
 ): Promise<Response> {
-  const stream = await renderToReadableStream(<ServerRouter context={routerContext} url={request.url} />);
+  const stream = await renderToReadableStream(
+    <ServerRouter context={routerContext} url={request.url} />,
+  )
   // The page is written to a file, so it must hold everything, including what React would stream later.
-  await stream.allReady;
-  responseHeaders.set("Content-Type", "text/html");
-  return new Response(stream, { status: responseStatusCode, headers: responseHeaders });
+  await stream.allReady
+  responseHeaders.set('Content-Type', 'text/html')
+  return new Response(stream, { status: responseStatusCode, headers: responseHeaders })
 }

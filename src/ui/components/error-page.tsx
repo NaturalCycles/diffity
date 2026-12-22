@@ -1,32 +1,32 @@
-import { isRouteErrorResponse } from "react-router";
-import { AlertCircleIcon } from "./icons/alert-circle-icon";
+import { isRouteErrorResponse } from 'react-router'
+import { AlertCircleIcon } from './icons/alert-circle-icon.js'
 
-type ErrorPageProps = {
-  error: unknown;
-  actions: Array<{ label: string; primary?: boolean; onClick: () => void }>;
-};
+interface ErrorPageProps {
+  error: unknown
+  actions: { label: string; primary?: boolean; onClick: () => void }[]
+}
 
 export function ErrorPage(props: ErrorPageProps) {
-  const { error, actions } = props;
+  const { error, actions } = props
 
-  let title = "Something went wrong";
-  let message = "An unexpected error occurred.";
-  let detail = "";
+  let title = 'Something went wrong'
+  let message = 'An unexpected error occurred.'
+  let detail = ''
 
   if (isRouteErrorResponse(error)) {
-    title = `${error.status} — ${error.statusText || "Error"}`;
+    title = `${error.status} — ${error.statusText || 'Error'}`
     if (error.data?.message) {
-      message = error.data.message;
+      message = error.data.message
     }
   } else if (error instanceof Error) {
-    const lines = error.message.split("\n");
-    const gitError = lines.find((l) => l.includes("fatal:"));
+    const lines = error.message.split('\n')
+    const gitError = lines.find(l => l.includes('fatal:'))
     if (gitError) {
-      message = gitError.trim();
+      message = gitError.trim()
     } else {
-      message = lines[0];
+      message = lines[0]
     }
-    detail = error.message;
+    detail = error.message
   }
 
   return (
@@ -41,7 +41,7 @@ export function ErrorPage(props: ErrorPageProps) {
           </pre>
         )}
         <div className="flex items-center justify-center gap-3">
-          {actions.map((action) => {
+          {actions.map(action => {
             if (action.primary) {
               return (
                 <button
@@ -51,7 +51,7 @@ export function ErrorPage(props: ErrorPageProps) {
                 >
                   {action.label}
                 </button>
-              );
+              )
             }
 
             return (
@@ -62,10 +62,10 @@ export function ErrorPage(props: ErrorPageProps) {
               >
                 {action.label}
               </button>
-            );
+            )
           })}
         </div>
       </div>
     </div>
-  );
+  )
 }

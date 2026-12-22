@@ -1,10 +1,10 @@
-import type { CommentKind, CommentThread } from '../components/comments/types';
-import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types';
-import type { PostedReviewEvent, PrComment, ReviewEvent } from './api';
-import { originOf } from './findings';
+import type { CommentKind, CommentThread } from '../components/comments/types.js'
+import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types.js'
+import type { PostedReviewEvent, PrComment, ReviewEvent } from './api.js'
+import { originOf } from './findings.js'
 
 export function isReviewComment(comment: { kind?: CommentKind }): boolean {
-  return (comment.kind ?? 'review') === 'review';
+  return (comment.kind ?? 'review') === 'review'
 }
 
 /**
@@ -13,32 +13,32 @@ export function isReviewComment(comment: { kind?: CommentKind }): boolean {
  * conversation that produced it.
  */
 export function findingOf(thread: CommentThread): string | undefined {
-  return thread.comments.find(isReviewComment)?.body;
+  return thread.comments.find(isReviewComment)?.body
 }
 
 export function threadToPayload(thread: CommentThread): PrComment {
-  const finding = findingOf(thread);
+  const finding = findingOf(thread)
 
   return {
     threadId: thread.id,
     filePath: thread.filePath,
     side: thread.side === 'old' ? 'LEFT' : 'RIGHT',
-    startLine: thread.startLine !== thread.endLine ? thread.startLine : null,
+    startLine: thread.startLine === thread.endLine ? null : thread.startLine,
     endLine: thread.endLine,
     body: finding ?? '',
-  };
+  }
 }
 
 export function isSubmittable(thread: CommentThread): boolean {
   return (
-    !isThreadResolved(thread)
-    && thread.filePath !== GENERAL_THREAD_FILE_PATH
-    && thread.comments.some(isReviewComment)
-  );
+    !isThreadResolved(thread) &&
+    thread.filePath !== GENERAL_THREAD_FILE_PATH &&
+    thread.comments.some(isReviewComment)
+  )
 }
 
 export function isGeneral(thread: CommentThread): boolean {
-  return !isThreadResolved(thread) && thread.filePath === GENERAL_THREAD_FILE_PATH;
+  return !isThreadResolved(thread) && thread.filePath === GENERAL_THREAD_FILE_PATH
 }
 
 /**
@@ -50,25 +50,27 @@ export function summaryFromGeneralThreads(threads: CommentThread[]): string {
     .filter(isGeneral)
     .map(findingOf)
     .filter(body => !!body)
-    .join('\n\n');
+    .join('\n\n')
 }
 
 export const REVIEW_EVENT_LABELS: Record<ReviewEvent, string> = {
   COMMENT: 'Comment',
   APPROVE: 'Approve',
   REQUEST_CHANGES: 'Request changes',
-};
+}
 
 /**
  * The submit button's words: what the review does, then how many comments go with it. A plain
  * comment review with no comments has only its summary to send.
  */
 export function submitLabel(event: ReviewEvent, comments: number): string {
-  const attached = `${comments} comment${comments === 1 ? '' : 's'}`;
+  const attached = `${comments} comment${comments === 1 ? '' : 's'}`
   if (event === 'COMMENT') {
-    return comments > 0 ? `Post ${attached}` : 'Post summary';
+    return comments > 0 ? `Post ${attached}` : 'Post summary'
   }
-  return comments > 0 ? `${REVIEW_EVENT_LABELS[event]} with ${attached}` : REVIEW_EVENT_LABELS[event];
+  return comments > 0
+    ? `${REVIEW_EVENT_LABELS[event]} with ${attached}`
+    : REVIEW_EVENT_LABELS[event]
 }
 
 /**
@@ -76,20 +78,20 @@ export function submitLabel(event: ReviewEvent, comments: number): string {
  * not: an approval with nothing attached is a normal thing to send, and the forge accepts it.
  */
 export function canSubmitReview(input: {
-  event: PostedReviewEvent;
-  comments: number;
-  summary: string;
-  reviewInProgress?: boolean;
+  event: PostedReviewEvent
+  comments: number
+  summary: string
+  reviewInProgress?: boolean
 }): boolean {
   if (input.reviewInProgress) {
-    return false;
+    return false
   }
 
   if (input.event !== 'COMMENT' && input.event !== 'PENDING') {
-    return true;
+    return true
   }
 
-  return input.comments > 0 || input.summary.trim().length > 0;
+  return input.comments > 0 || input.summary.trim().length > 0
 }
 
 /**
@@ -101,10 +103,10 @@ export function canSubmitReview(input: {
 export function movedOnNote(input: { commitSha: string; headSha: string }): string | null {
   return input.commitSha === input.headSha
     ? null
-    : 'Posted against the commit you reviewed; the pull request has moved on since.';
+    : 'Posted against the commit you reviewed; the pull request has moved on since.'
 }
 
 /** Already on the pull request, so resending has to be asked for rather than assumed. */
 export function wasSubmitted(thread: CommentThread): boolean {
-  return originOf(thread) !== 'local';
+  return originOf(thread) !== 'local'
 }

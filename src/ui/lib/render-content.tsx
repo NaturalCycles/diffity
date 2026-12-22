@@ -1,10 +1,10 @@
-import type { DiffLine } from '../../shared/parser';
-import { WordDiff } from '../components/diff/word-diff';
-import type { SyntaxToken } from '../lib/syntax-token';
+import type { DiffLine } from '../../shared/parser/index.js'
+import { WordDiff } from '../components/diff/word-diff.js'
+import type { SyntaxToken } from '../lib/syntax-token.js'
 
 export function renderContent(line: DiffLine, syntaxTokens?: SyntaxToken[]) {
   if (line.wordDiff && line.wordDiff.length > 0) {
-    return <WordDiff line={line} syntaxTokens={syntaxTokens} />;
+    return <WordDiff line={line} syntaxTokens={syntaxTokens} />
   }
 
   if (syntaxTokens && syntaxTokens.length > 0) {
@@ -16,8 +16,8 @@ export function renderContent(line: DiffLine, syntaxTokens?: SyntaxToken[]) {
           </span>
         ))}
       </>
-    );
+    )
   }
 
-  return <span>{line.content || '\n'}</span>;
+  return <span>{line.content || '\n'}</span>
 }

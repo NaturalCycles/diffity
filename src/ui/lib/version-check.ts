@@ -1,48 +1,51 @@
-import { readPageState, safeToLeave } from './sign-in';
+import { readPageState, safeToLeave } from './sign-in.js'
 
 declare global {
-  interface Window {
-    /** The server version this page was served by; the hosted server writes it with the base. */
-    __DIFFITY_VERSION__?: string;
-  }
+  /** The server version this page was served by; the hosted server writes it with the base. */
+  var __DIFFITY_VERSION__: string | undefined
 }
 
-const RELOADED_KEY = 'diffity.reloaded-for-version';
+const RELOADED_KEY = 'diffity.reloaded-for-version'
 
-let pageVersion = readVersion(typeof window === 'undefined' ? undefined : window.__DIFFITY_VERSION__);
-let newVersion: string | null = null;
-const listeners = new Set<() => void>();
+let pageVersion = readVersion(
+  typeof window === 'undefined' ? undefined : globalThis.__DIFFITY_VERSION__,
+)
+let newVersion: string | null = null
+const listeners = new Set<() => void>()
 
 /**
  * Called with the `X-Version` of every API answer. A version other than the page's own means the server was
  * deployed again since the page loaded.
  */
 export function noteServedVersion(value: string | null): void {
-  const served = readVersion(value);
+  const served = readVersion(value)
   if (!served || !pageVersion || served === pageVersion || served === newVersion) {
-    return;
+    return
   }
-  newVersion = served;
+  newVersion = served
   for (const listener of listeners) {
-    listener();
+    listener()
   }
 }
 
 export function newVersionAvailable(): string | null {
-  return newVersion;
+  return newVersion
 }
 
 export function subscribeNewVersion(listener: () => void): () => void {
-  listeners.add(listener);
+  listeners.add(listener)
   return () => {
-    listeners.delete(listener);
-  };
+    listeners.delete(listener)
+  }
 }
 
 /** No comment form, editor or dialog is open, and nothing typed or being saved would be lost by a reload. */
 export function pageIdle(doc: Document = document): boolean {
-  const open = doc.querySelector('textarea, [contenteditable="true"], dialog[open], [role="dialog"], [role="alertdialog"]') !== null;
-  return !open && safeToLeave(readPageState(doc));
+  const open =
+    doc.querySelector(
+      'textarea, [contenteditable="true"], dialog[open], [role="dialog"], [role="alertdialog"]',
+    ) !== null
+  return !open && safeToLeave(readPageState(doc))
 }
 
 /**
@@ -56,45 +59,47 @@ export function reloadForNewVersion(
   storage: Pick<Storage, 'getItem' | 'setItem'> | null = sessionStorageOrNull(),
 ): boolean {
   if (!newVersion || !idle || !storage) {
-    return false;
+    return false
   }
   try {
-    const reloaded = reloadedVersions(storage.getItem(RELOADED_KEY));
+    const reloaded = reloadedVersions(storage.getItem(RELOADED_KEY))
     if (reloaded.includes(newVersion)) {
-      return false;
+      return false
     }
-    storage.setItem(RELOADED_KEY, JSON.stringify([...reloaded, newVersion]));
+    storage.setItem(RELOADED_KEY, JSON.stringify([...reloaded, newVersion]))
   } catch {
-    return false;
+    return false
   }
-  reload();
-  return true;
+  reload()
+  return true
 }
 
 export function resetVersionCheckForTests(version: string | null): void {
-  pageVersion = version;
-  newVersion = null;
-  listeners.clear();
+  pageVersion = version
+  newVersion = null
+  listeners.clear()
 }
 
 /** The versions this tab already reloaded for, as VERSION_SCRIPT on the server-rendered pages stores them too. */
 function reloadedVersions(stored: string | null): string[] {
   try {
-    const parsed: unknown = JSON.parse(stored ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((version): version is string => typeof version === 'string') : [];
+    const parsed: unknown = JSON.parse(stored ?? '[]')
+    return Array.isArray(parsed)
+      ? parsed.filter((version): version is string => typeof version === 'string')
+      : []
   } catch {
-    return [];
+    return []
   }
 }
 
 function readVersion(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 }
 
 function sessionStorageOrNull(): Storage | null {
   try {
-    return window.sessionStorage;
+    return globalThis.sessionStorage
   } catch {
-    return null;
+    return null
   }
 }

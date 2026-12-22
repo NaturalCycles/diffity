@@ -1,25 +1,27 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import { isSignedOut, reloadIfSafe, subscribeSignedOut } from '../../lib/sign-in';
+import { useEffect, useSyncExternalStore } from 'react'
+import { isSignedOut, reloadIfSafe, subscribeSignedOut } from '../../lib/sign-in.js'
 
 export function SignedOutBanner() {
-  const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut, () => false);
+  const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut, () => false)
 
   useEffect(() => {
     if (!signedOut) {
-      return;
+      return
     }
-    reloadIfSafe();
-    const onVisibility = () => {
+    reloadIfSafe()
+
+    function onVisibility() {
       if (document.visibilityState === 'visible') {
-        reloadIfSafe();
+        reloadIfSafe()
       }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [signedOut]);
+    }
+
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [signedOut])
 
   if (!signedOut) {
-    return null;
+    return null
   }
 
   return (
@@ -31,11 +33,11 @@ export function SignedOutBanner() {
       <span className="font-medium">Your sign-in expired. Reload to sign in again.</span>
       <button
         type="button"
-        onClick={() => window.location.reload()}
+        onClick={() => globalThis.location.reload()}
         className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer"
       >
         Reload
       </button>
     </div>
-  );
+  )
 }

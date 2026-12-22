@@ -1,170 +1,171 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import type { CommentSide, LineSelection } from '../components/comments/types';
+import { useState, useCallback, useRef, useEffect } from 'react'
+import type { CommentSide, LineSelection } from '../components/comments/types.js'
 
 interface UseLineSelectionOptions {
-  filePath: string;
-  onSelectionComplete: (selection: LineSelection) => void;
+  filePath: string
+  onSelectionComplete: (selection: LineSelection) => void
   /** The comment being composed, if any. Shift-clicking extends it instead of replacing it. */
-  pendingSelection?: LineSelection | null;
+  pendingSelection?: LineSelection | null
 }
 
 interface UseLineSelectionReturn {
   selectionState: {
-    side: CommentSide;
-    anchorLine: number;
-    currentLine: number;
-  } | null;
-  handleLineMouseDown: (line: number, side: CommentSide, shiftKey?: boolean) => void;
-  handleLineMouseEnter: (line: number, side: CommentSide) => void;
-  isLineInSelection: (line: number, side: CommentSide) => boolean;
-  getSelectionRange: () => { startLine: number; endLine: number; side: CommentSide } | null;
+    side: CommentSide
+    anchorLine: number
+    currentLine: number
+  } | null
+  handleLineMouseDown: (line: number, side: CommentSide, shiftKey?: boolean) => void
+  handleLineMouseEnter: (line: number, side: CommentSide) => void
+  isLineInSelection: (line: number, side: CommentSide) => boolean
+  getSelectionRange: () => { startLine: number; endLine: number; side: CommentSide } | null
 }
 
 function getLineNumberFromPoint(x: number, y: number): number | null {
-  const el = document.elementFromPoint(x, y);
+  const el = document.elementFromPoint(x, y)
   if (!el) {
-    return null;
+    return null
   }
 
-  const td = el.closest('td');
+  const td = el.closest('td')
   if (!td) {
-    return null;
+    return null
   }
 
-  const text = td.textContent?.trim();
+  const text = td.textContent?.trim()
   if (!text) {
-    return null;
+    return null
   }
 
-  const num = parseInt(text, 10);
+  const num = parseInt(text, 10)
   if (isNaN(num)) {
-    return null;
+    return null
   }
 
-  return num;
+  return num
 }
 
 export function useLineSelection(options: UseLineSelectionOptions): UseLineSelectionReturn {
-  const { filePath, onSelectionComplete, pendingSelection } = options;
+  const { filePath, onSelectionComplete, pendingSelection } = options
   const [selectionState, setSelectionState] = useState<{
-    side: CommentSide;
-    anchorLine: number;
-    currentLine: number;
-  } | null>(null);
-  const isDragging = useRef(false);
-  const anchorX = useRef(0);
-  const selectionRef = useRef(selectionState);
-  selectionRef.current = selectionState;
+    side: CommentSide
+    anchorLine: number
+    currentLine: number
+  } | null>(null)
+  const isDragging = useRef(false)
+  const anchorX = useRef(0)
+  const selectionRef = useRef(selectionState)
+  selectionRef.current = selectionState
 
-  const handleLineMouseDown = useCallback((line: number, side: CommentSide, shiftKey = false) => {
-    // Shift extends the comment being composed, the way the forge does it. Only within one file
-    // and one side: a range spanning both sides of a diff is not a thing that can be commented on.
-    if (
-      shiftKey &&
-      pendingSelection &&
-      pendingSelection.filePath === filePath &&
-      pendingSelection.side === side
-    ) {
-      onSelectionComplete({
-        filePath,
-        side,
-        startLine: Math.min(pendingSelection.startLine, line),
-        endLine: Math.max(pendingSelection.endLine, line),
-      });
-      return;
-    }
+  const handleLineMouseDown = useCallback(
+    (line: number, side: CommentSide, shiftKey = false) => {
+      // Shift extends the comment being composed, the way the forge does it. Only within one file
+      // and one side: a range spanning both sides of a diff is not a thing that can be commented on.
+      if (shiftKey && pendingSelection?.filePath === filePath && pendingSelection.side === side) {
+        onSelectionComplete({
+          filePath,
+          side,
+          startLine: Math.min(pendingSelection.startLine, line),
+          endLine: Math.max(pendingSelection.endLine, line),
+        })
+        return
+      }
 
-    isDragging.current = true;
-    anchorX.current = 0;
-    setSelectionState({ side, anchorLine: line, currentLine: line });
-  }, [filePath, onSelectionComplete, pendingSelection]);
+      isDragging.current = true
+      anchorX.current = 0
+      setSelectionState({ side, anchorLine: line, currentLine: line })
+    },
+    [filePath, onSelectionComplete, pendingSelection],
+  )
 
   const handleLineMouseEnter = useCallback((line: number, side: CommentSide) => {
     if (!isDragging.current || !selectionRef.current) {
-      return;
+      return
     }
     if (side !== selectionRef.current.side) {
-      return;
+      return
     }
     setSelectionState(prev => {
       if (!prev) {
-        return prev;
+        return prev
       }
-      return { ...prev, currentLine: line };
-    });
-  }, []);
+      return { ...prev, currentLine: line }
+    })
+  }, [])
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    function handleMouseMove(e: MouseEvent) {
       if (!isDragging.current) {
-        return;
+        return
       }
 
       if (anchorX.current === 0) {
-        anchorX.current = e.clientX;
+        anchorX.current = e.clientX
       }
 
-      const lineNum = getLineNumberFromPoint(anchorX.current, e.clientY);
+      const lineNum = getLineNumberFromPoint(anchorX.current, e.clientY)
       if (lineNum !== null) {
         setSelectionState(prev => {
           if (!prev || prev.currentLine === lineNum) {
-            return prev;
+            return prev
           }
-          return { ...prev, currentLine: lineNum };
-        });
+          return { ...prev, currentLine: lineNum }
+        })
       }
-    };
+    }
 
-    const handleMouseUp = () => {
-      const state = selectionRef.current;
+    function handleMouseUp() {
+      const state = selectionRef.current
       if (!isDragging.current || !state) {
-        isDragging.current = false;
-        return;
+        isDragging.current = false
+        return
       }
-      isDragging.current = false;
+      isDragging.current = false
 
-      const startLine = Math.min(state.anchorLine, state.currentLine);
-      const endLine = Math.max(state.anchorLine, state.currentLine);
+      const startLine = Math.min(state.anchorLine, state.currentLine)
+      const endLine = Math.max(state.anchorLine, state.currentLine)
 
       onSelectionComplete({
         filePath,
         side: state.side,
         startLine,
         endLine,
-      });
-      setSelectionState(null);
-    };
+      })
+      setSelectionState(null)
+    }
 
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    globalThis.addEventListener('mousemove', handleMouseMove)
+    globalThis.addEventListener('mouseup', handleMouseUp)
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [filePath, onSelectionComplete]);
+      globalThis.removeEventListener('mousemove', handleMouseMove)
+      globalThis.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [filePath, onSelectionComplete])
 
-  const isLineInSelection = useCallback((line: number, side: CommentSide) => {
-    if (!selectionState) {
-      return false;
-    }
-    if (side !== selectionState.side) {
-      return false;
-    }
-    const start = Math.min(selectionState.anchorLine, selectionState.currentLine);
-    const end = Math.max(selectionState.anchorLine, selectionState.currentLine);
-    return line >= start && line <= end;
-  }, [selectionState]);
+  const isLineInSelection = useCallback(
+    (line: number, side: CommentSide) => {
+      if (!selectionState) {
+        return false
+      }
+      if (side !== selectionState.side) {
+        return false
+      }
+      const start = Math.min(selectionState.anchorLine, selectionState.currentLine)
+      const end = Math.max(selectionState.anchorLine, selectionState.currentLine)
+      return line >= start && line <= end
+    },
+    [selectionState],
+  )
 
   const getSelectionRange = useCallback(() => {
     if (!selectionState) {
-      return null;
+      return null
     }
     return {
       startLine: Math.min(selectionState.anchorLine, selectionState.currentLine),
       endLine: Math.max(selectionState.anchorLine, selectionState.currentLine),
       side: selectionState.side,
-    };
-  }, [selectionState]);
+    }
+  }, [selectionState])
 
   return {
     selectionState,
@@ -172,5 +173,5 @@ export function useLineSelection(options: UseLineSelectionOptions): UseLineSelec
     handleLineMouseEnter,
     isLineInSelection,
     getSelectionRange,
-  };
+  }
 }

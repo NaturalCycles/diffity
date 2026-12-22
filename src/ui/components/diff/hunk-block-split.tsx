@@ -1,130 +1,150 @@
-import { useState } from 'react';
-import type { DiffHunk, DiffLine as DiffLineType } from '../../../shared/parser';
-import { cn } from '../../lib/cn';
-import { getLineBg } from '../../lib/diff-utils';
-import { renderContent } from '../../lib/render-content';
-import type { SyntaxToken } from '../../lib/syntax-token';
-import type { CommentThread as CommentThreadType, CommentAuthor, CommentSide, LineSelection, LineRenderProps } from '../comments/types';
-import { HunkHeader, type ExpandControls } from './hunk-header';
-import { CommentLineNumber } from '../comments/comment-line-number';
-import type { TourMark } from '../../lib/tour-marks';
-import { TourMarkLamp } from './tour-mark-lamp';
-import { CommentThread } from '../comments/comment-thread';
-import { CommentFormRow } from '../comments/comment-form-row';
+import { useState } from 'react'
+import type { DiffHunk, DiffLine as DiffLineType } from '../../../shared/parser/index.js'
+import { cn } from '../../lib/cn.js'
+import { getLineBg } from '../../lib/diff-utils.js'
+import { renderContent } from '../../lib/render-content.js'
+import type { SyntaxToken } from '../../lib/syntax-token.js'
+import type { TourMark } from '../../lib/tour-marks.js'
+import { CommentFormRow } from '../comments/comment-form-row.js'
+import { CommentLineNumber } from '../comments/comment-line-number.js'
+import { CommentThread } from '../comments/comment-thread.js'
+import type {
+  AddThread,
+  CommentThread as CommentThreadType,
+  CommentAuthor,
+  CommentSide,
+  LineSelection,
+  LineRenderProps,
+} from '../comments/types.js'
+import { HunkHeader } from './hunk-header.js'
+import type { ExpandControls } from './hunk-header.js'
+import { TourMarkLamp } from './tour-mark-lamp.js'
 
 interface HunkBlockSplitProps {
-  hunk: DiffHunk;
+  hunk: DiffHunk
   /** Applied to every row group of the hunk, so a whole hunk recedes or stands out together. */
-  attentionClass?: string;
+  attentionClass?: string
   /** Why it was dimmed, so the reader can always find out rather than having to trust it. */
-  attentionTitle?: string;
-  syntaxMap?: Map<string, SyntaxToken[]>;
-  expandControls?: ExpandControls;
-  topExpansionLines?: DiffLineType[];
-  bottomExpansionLines?: DiffLineType[];
-  expansionSyntaxMap?: Map<string, SyntaxToken[]>;
-  threads?: CommentThreadType[];
-  pendingSelection?: LineSelection | null;
-  currentAuthor?: CommentAuthor;
-  isLineSelected?: (line: number, side: CommentSide) => boolean;
-  onLineMouseDown?: (line: number, side: CommentSide, shiftKey?: boolean) => void;
-  onLineMouseEnter?: (line: number, side: CommentSide) => void;
-  onCommentClick?: (line: number, side: CommentSide) => void;
-  onAddThread?: (filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, ask?: boolean) => void;
-  onReply?: (threadId: string, body: string, author: CommentAuthor, ask?: boolean) => void;
-  onResolve?: (threadId: string) => void;
-  onUnresolve?: (threadId: string) => void;
-  onEditComment?: (commentId: string, body: string) => void;
-  onDeleteComment?: (threadId: string, commentId: string) => void;
-  onDeleteThread?: (threadId: string) => void;
-  onCancelPending?: () => void;
-  filePath?: string;
-  getOriginalCode?: (side: CommentSide, startLine: number, endLine: number) => string;
-  tourMarks?: TourMark[];
-  activeStepIndex?: number;
-  onTourMarkClick?: (stepIndex: number) => void;
+  attentionTitle?: string
+  syntaxMap?: Map<string, SyntaxToken[]>
+  expandControls?: ExpandControls
+  topExpansionLines?: DiffLineType[]
+  bottomExpansionLines?: DiffLineType[]
+  expansionSyntaxMap?: Map<string, SyntaxToken[]>
+  threads?: CommentThreadType[]
+  pendingSelection?: LineSelection | null
+  currentAuthor?: CommentAuthor
+  isLineSelected?: (line: number, side: CommentSide) => boolean
+  onLineMouseDown?: (line: number, side: CommentSide, shiftKey?: boolean) => void
+  onLineMouseEnter?: (line: number, side: CommentSide) => void
+  onCommentClick?: (line: number, side: CommentSide) => void
+  onAddThread?: AddThread
+  onReply?: (threadId: string, body: string, author: CommentAuthor, ask?: boolean) => void
+  onResolve?: (threadId: string) => void
+  onUnresolve?: (threadId: string) => void
+  onEditComment?: (commentId: string, body: string) => void
+  onDeleteComment?: (threadId: string, commentId: string) => void
+  onDeleteThread?: (threadId: string) => void
+  onCancelPending?: () => void
+  filePath?: string
+  getOriginalCode?: (side: CommentSide, startLine: number, endLine: number) => string
+  tourMarks?: TourMark[]
+  activeStepIndex?: number
+  onTourMarkClick?: (stepIndex: number) => void
 }
 
 interface SplitRow {
-  left: DiffLineType | null;
-  right: DiffLineType | null;
+  left: DiffLineType | null
+  right: DiffLineType | null
 }
 
 function buildSplitRows(lines: DiffLineType[]): SplitRow[] {
-  const rows: SplitRow[] = [];
-  let i = 0;
+  const rows: SplitRow[] = []
+  let i = 0
 
   while (i < lines.length) {
-    const line = lines[i];
+    const line = lines[i]
 
     if (line.type === 'context') {
-      rows.push({ left: line, right: line });
-      i++;
-      continue;
+      rows.push({ left: line, right: line })
+      i++
+      continue
     }
 
     if (line.type === 'delete') {
-      const deleteLines: DiffLineType[] = [];
+      const deleteLines: DiffLineType[] = []
       while (i < lines.length && lines[i].type === 'delete') {
-        deleteLines.push(lines[i]);
-        i++;
+        deleteLines.push(lines[i])
+        i++
       }
 
-      const addLines: DiffLineType[] = [];
+      const addLines: DiffLineType[] = []
       while (i < lines.length && lines[i].type === 'add') {
-        addLines.push(lines[i]);
-        i++;
+        addLines.push(lines[i])
+        i++
       }
 
-      const maxLen = Math.max(deleteLines.length, addLines.length);
+      const maxLen = Math.max(deleteLines.length, addLines.length)
       for (let j = 0; j < maxLen; j++) {
         rows.push({
           left: j < deleteLines.length ? deleteLines[j] : null,
           right: j < addLines.length ? addLines[j] : null,
-        });
+        })
       }
-      continue;
+      continue
     }
 
     if (line.type === 'add') {
-      rows.push({ left: null, right: line });
-      i++;
-      continue;
+      rows.push({ left: null, right: line })
+      i++
+      continue
     }
 
-    i++;
+    i++
   }
 
-  return rows;
+  return rows
 }
 
 function getCellBg(line: DiffLineType | null): string {
   if (!line) {
-    return 'bg-bg-secondary';
+    return 'bg-bg-secondary'
   }
-  return getLineBg(line.type);
+  return getLineBg(line.type)
 }
 
 function getSyntaxKey(line: DiffLineType): string {
-  const num = line.type === 'delete' ? line.oldLineNumber : line.newLineNumber;
-  return `${line.type}-${num}`;
+  const num = line.type === 'delete' ? line.oldLineNumber : line.newLineNumber
+  return `${line.type}-${num}`
 }
 
 function SplitCell(props: {
-  line: DiffLineType | null;
-  side: 'left' | 'right';
-  syntaxMap?: Map<string, SyntaxToken[]>;
-  expanded?: boolean;
-  isSelected?: boolean;
-  onMouseDown?: (shiftKey: boolean) => void;
-  onMouseEnter?: () => void;
-  onCommentClick?: () => void;
-  tourMarks?: TourMark[];
-  activeStepIndex?: number;
-  onTourMarkClick?: (stepIndex: number) => void;
+  line: DiffLineType | null
+  side: 'left' | 'right'
+  syntaxMap?: Map<string, SyntaxToken[]>
+  expanded?: boolean
+  isSelected?: boolean
+  onMouseDown?: (shiftKey: boolean) => void
+  onMouseEnter?: () => void
+  onCommentClick?: () => void
+  tourMarks?: TourMark[]
+  activeStepIndex?: number
+  onTourMarkClick?: (stepIndex: number) => void
 }) {
-  const { line, side, syntaxMap, expanded, isSelected, onMouseDown, onMouseEnter, onCommentClick, tourMarks, activeStepIndex, onTourMarkClick } = props;
-  const [contentHovered, setContentHovered] = useState(false);
+  const {
+    line,
+    side,
+    syntaxMap,
+    expanded,
+    isSelected,
+    onMouseDown,
+    onMouseEnter,
+    onCommentClick,
+    tourMarks,
+    activeStepIndex,
+    onTourMarkClick,
+  } = props
+  const [contentHovered, setContentHovered] = useState(false)
 
   if (!line) {
     return (
@@ -132,14 +152,14 @@ function SplitCell(props: {
         <CommentLineNumber lineNumber={null} className="diff-empty-cell" />
         <td className="px-3 whitespace-pre border-r border-border-muted align-top diff-empty-cell"></td>
       </>
-    );
+    )
   }
 
-  const bgClass = expanded ? 'bg-diff-expanded-gutter' : getCellBg(line);
-  const contentBgClass = expanded ? 'bg-diff-expanded-bg' : getCellBg(line);
-  const lineNum = side === 'left' ? line.oldLineNumber : line.newLineNumber;
-  const syntaxKey = getSyntaxKey(line);
-  const tokens = syntaxMap?.get(syntaxKey);
+  const bgClass = expanded ? 'bg-diff-expanded-gutter' : getCellBg(line)
+  const contentBgClass = expanded ? 'bg-diff-expanded-bg' : getCellBg(line)
+  const lineNum = side === 'left' ? line.oldLineNumber : line.newLineNumber
+  const syntaxKey = getSyntaxKey(line)
+  const tokens = syntaxMap?.get(syntaxKey)
 
   return (
     <>
@@ -164,14 +184,17 @@ function SplitCell(props: {
         onCommentClick={onCommentClick}
       />
       <td
-        className={cn('px-3 code-cell border-r border-border-muted align-top', isSelected ? 'bg-diff-comment-bg' : contentBgClass)}
+        className={cn(
+          'px-3 code-cell border-r border-border-muted align-top',
+          isSelected ? 'bg-diff-comment-bg' : contentBgClass,
+        )}
         onMouseEnter={() => setContentHovered(true)}
         onMouseLeave={() => setContentHovered(false)}
       >
         <span className="inline">{renderContent(line, tokens)}</span>
       </td>
     </>
-  );
+  )
 }
 
 export function renderSplitRows(
@@ -181,15 +204,15 @@ export function renderSplitRows(
   keyPrefix: string,
   props: LineRenderProps,
 ): React.ReactNode[] {
-  const splitRows = buildSplitRows(lines);
-  const result: React.ReactNode[] = [];
+  const splitRows = buildSplitRows(lines)
+  const result: React.ReactNode[] = []
 
   for (let i = 0; i < splitRows.length; i++) {
-    const row = splitRows[i];
-    const leftLine = row.left;
-    const rightLine = row.right;
-    const leftNum = leftLine?.oldLineNumber ?? null;
-    const rightNum = rightLine?.newLineNumber ?? null;
+    const row = splitRows[i]
+    const leftLine = row.left
+    const rightLine = row.right
+    const leftNum = leftLine?.oldLineNumber ?? null
+    const rightNum = rightLine?.newLineNumber ?? null
 
     result.push(
       <tr
@@ -202,31 +225,51 @@ export function renderSplitRows(
           side="left"
           syntaxMap={syntaxMap}
           expanded={expanded}
-          isSelected={leftNum !== null ? props.isLineSelected?.(leftNum, 'old') : false}
-          onMouseDown={leftNum !== null ? (shiftKey: boolean) => props.onLineMouseDown?.(leftNum, 'old', shiftKey) : undefined}
-          onMouseEnter={leftNum !== null ? () => props.onLineMouseEnter?.(leftNum, 'old') : undefined}
-          onCommentClick={leftNum !== null && props.onCommentClick ? () => props.onCommentClick!(leftNum, 'old') : undefined}
+          isSelected={leftNum === null ? false : props.isLineSelected?.(leftNum, 'old')}
+          onMouseDown={
+            leftNum === null
+              ? undefined
+              : (shiftKey: boolean) => props.onLineMouseDown?.(leftNum, 'old', shiftKey)
+          }
+          onMouseEnter={
+            leftNum === null ? undefined : () => props.onLineMouseEnter?.(leftNum, 'old')
+          }
+          onCommentClick={
+            leftNum !== null && props.onCommentClick
+              ? () => props.onCommentClick!(leftNum, 'old')
+              : undefined
+          }
         />
         <SplitCell
           line={rightLine}
           side="right"
           syntaxMap={syntaxMap}
           expanded={expanded}
-          isSelected={rightNum !== null ? props.isLineSelected?.(rightNum, 'new') : false}
-          onMouseDown={rightNum !== null ? (shiftKey: boolean) => props.onLineMouseDown?.(rightNum, 'new', shiftKey) : undefined}
-          onMouseEnter={rightNum !== null ? () => props.onLineMouseEnter?.(rightNum, 'new') : undefined}
-          onCommentClick={rightNum !== null && props.onCommentClick ? () => props.onCommentClick!(rightNum, 'new') : undefined}
+          isSelected={rightNum === null ? false : props.isLineSelected?.(rightNum, 'new')}
+          onMouseDown={
+            rightNum === null
+              ? undefined
+              : (shiftKey: boolean) => props.onLineMouseDown?.(rightNum, 'new', shiftKey)
+          }
+          onMouseEnter={
+            rightNum === null ? undefined : () => props.onLineMouseEnter?.(rightNum, 'new')
+          }
+          onCommentClick={
+            rightNum !== null && props.onCommentClick
+              ? () => props.onCommentClick!(rightNum, 'new')
+              : undefined
+          }
           tourMarks={props.tourMarks}
           activeStepIndex={props.activeStepIndex}
           onTourMarkClick={props.onTourMarkClick}
         />
-      </tr>
-    );
+      </tr>,
+    )
 
-    const threadRows: React.ReactNode[] = [];
+    const threadRows: React.ReactNode[] = []
 
     if (leftNum !== null && props.threads) {
-      const leftThreads = props.threads.filter(t => t.endLine === leftNum && t.side === 'old');
+      const leftThreads = props.threads.filter(t => t.endLine === leftNum && t.side === 'old')
       for (const thread of leftThreads) {
         threadRows.push(
           <CommentThread
@@ -243,13 +286,13 @@ export function renderSplitRows(
             viewMode="split"
             side="old"
             currentCode={props.getOriginalCode?.(thread.side, thread.startLine, thread.endLine)}
-          />
-        );
+          />,
+        )
       }
     }
 
     if (rightNum !== null && props.threads) {
-      const rightThreads = props.threads.filter(t => t.endLine === rightNum && t.side === 'new');
+      const rightThreads = props.threads.filter(t => t.endLine === rightNum && t.side === 'new')
       for (const thread of rightThreads) {
         threadRows.push(
           <CommentThread
@@ -266,14 +309,26 @@ export function renderSplitRows(
             viewMode="split"
             side="new"
             currentCode={props.getOriginalCode?.(thread.side, thread.startLine, thread.endLine)}
-          />
-        );
+          />,
+        )
       }
     }
 
-    if (props.pendingSelection && props.filePath && props.currentAuthor && props.onAddThread && props.onCancelPending) {
-      const showForLeft = leftNum !== null && props.pendingSelection.endLine === leftNum && props.pendingSelection.side === 'old';
-      const showForRight = rightNum !== null && props.pendingSelection.endLine === rightNum && props.pendingSelection.side === 'new';
+    if (
+      props.pendingSelection &&
+      props.filePath &&
+      props.currentAuthor &&
+      props.onAddThread &&
+      props.onCancelPending
+    ) {
+      const showForLeft =
+        leftNum !== null &&
+        props.pendingSelection.endLine === leftNum &&
+        props.pendingSelection.side === 'old'
+      const showForRight =
+        rightNum !== null &&
+        props.pendingSelection.endLine === rightNum &&
+        props.pendingSelection.side === 'new'
       if (showForLeft || showForRight) {
         threadRows.push(
           <CommentFormRow
@@ -287,50 +342,94 @@ export function renderSplitRows(
             onSubmit={props.onAddThread}
             onCancel={props.onCancelPending}
             viewMode="split"
-          />
-        );
+          />,
+        )
       }
     }
 
     if (threadRows.length > 0) {
-      result.push(...threadRows);
+      result.push(...threadRows)
     }
   }
 
-  return result;
+  return result
 }
 
 export function HunkBlockSplit(props: HunkBlockSplitProps) {
   const {
-    hunk, attentionClass = '', attentionTitle, syntaxMap, expandControls, topExpansionLines, bottomExpansionLines, expansionSyntaxMap,
-    threads, pendingSelection, currentAuthor, isLineSelected,
-    onLineMouseDown, onLineMouseEnter, onCommentClick,
-    onAddThread, onReply, onResolve, onUnresolve, onEditComment, onDeleteComment, onDeleteThread,
-    onCancelPending, filePath, getOriginalCode,
-    tourMarks, activeStepIndex, onTourMarkClick,
-  } = props;
+    hunk,
+    attentionClass = '',
+    attentionTitle,
+    syntaxMap,
+    expandControls,
+    topExpansionLines,
+    bottomExpansionLines,
+    expansionSyntaxMap,
+    threads,
+    pendingSelection,
+    currentAuthor,
+    isLineSelected,
+    onLineMouseDown,
+    onLineMouseEnter,
+    onCommentClick,
+    onAddThread,
+    onReply,
+    onResolve,
+    onUnresolve,
+    onEditComment,
+    onDeleteComment,
+    onDeleteThread,
+    onCancelPending,
+    filePath,
+    getOriginalCode,
+    tourMarks,
+    activeStepIndex,
+    onTourMarkClick,
+  } = props
 
   const commentProps = {
-    isLineSelected, onLineMouseDown, onLineMouseEnter, onCommentClick,
-    threads, pendingSelection, currentAuthor,
-    onAddThread, onReply, onResolve, onUnresolve, onEditComment, onDeleteComment, onDeleteThread,
-    onCancelPending, filePath, getOriginalCode,
-    tourMarks, activeStepIndex, onTourMarkClick,
-  };
+    isLineSelected,
+    onLineMouseDown,
+    onLineMouseEnter,
+    onCommentClick,
+    threads,
+    pendingSelection,
+    currentAuthor,
+    onAddThread,
+    onReply,
+    onResolve,
+    onUnresolve,
+    onEditComment,
+    onDeleteComment,
+    onDeleteThread,
+    onCancelPending,
+    filePath,
+    getOriginalCode,
+    tourMarks,
+    activeStepIndex,
+    onTourMarkClick,
+  }
 
-  const expansionRows: React.ReactNode[] = [];
+  const expansionRows: React.ReactNode[] = []
 
   if (topExpansionLines && topExpansionLines.length > 0) {
-    expansionRows.push(...renderSplitRows(topExpansionLines, true, expansionSyntaxMap, 'top-exp', commentProps));
+    expansionRows.push(
+      ...renderSplitRows(topExpansionLines, true, expansionSyntaxMap, 'top-exp', commentProps),
+    )
   }
 
   if (bottomExpansionLines && bottomExpansionLines.length > 0) {
-    expansionRows.push(...renderSplitRows(bottomExpansionLines, true, expansionSyntaxMap, 'bot-exp', commentProps));
+    expansionRows.push(
+      ...renderSplitRows(bottomExpansionLines, true, expansionSyntaxMap, 'bot-exp', commentProps),
+    )
   }
 
-  const allRows = renderSplitRows(hunk.lines, false, syntaxMap, 'hunk', commentProps);
+  const allRows = renderSplitRows(hunk.lines, false, syntaxMap, 'hunk', commentProps)
 
-  const tbodyClass = expandControls?.wasExpanded && expandControls.remainingLines <= 0 ? '' : 'border-t border-border-muted';
+  const tbodyClass =
+    expandControls?.wasExpanded && expandControls.remainingLines <= 0
+      ? ''
+      : 'border-t border-border-muted'
 
   return (
     <>
@@ -344,5 +443,5 @@ export function HunkBlockSplit(props: HunkBlockSplitProps) {
         </tbody>
       )}
     </>
-  );
+  )
 }

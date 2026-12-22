@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+import type { SVGProps } from 'react'
 
 export function GripVerticalIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -10,5 +10,5 @@ export function GripVerticalIcon(props: SVGProps<SVGSVGElement>) {
       <circle cx="9" cy="18" r="1.5" />
       <circle cx="15" cy="18" r="1.5" />
     </svg>
-  );
+  )
 }
