@@ -6,7 +6,7 @@ import { useReviewSubmission } from '../../hooks/use-review-submission.js'
 import { pullCommentsFromGitHub } from '../../lib/api.js'
 import type { GitHubDetails } from '../../lib/api.js'
 import { isOwnThread, undecidedFindingIds } from '../../lib/flow-items.js'
-import { loadDecided } from '../../lib/flow-progress.js'
+import { loadDecidedOrEarlier } from '../../lib/flow-progress.js'
 import { pullOutcome } from '../../lib/pull-outcome.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { SAVED_IN_BROWSER, wasSubmitted } from '../../lib/review-submission.js'
@@ -23,6 +23,8 @@ interface GitHubDialogProps {
   details: GitHubDetails
   threads: CommentThread[]
   sessionId: string | null
+  /** The reader's older sessions of the same pull request, whose decisions carry over as they do in the flow. */
+  earlierSessions?: readonly string[]
   /** An agent is still writing findings, so the review is not ready to post. */
   reviewInProgress?: boolean
   onPulled: () => void
@@ -30,11 +32,11 @@ interface GitHubDialogProps {
 }
 
 export function GitHubDialog(props: GitHubDialogProps) {
-  const { details, threads, sessionId, reviewInProgress, onPulled, onClose } = props
+  const { details, threads, sessionId, earlierSessions, reviewInProgress, onPulled, onClose } =
+    props
   const readOnly = useReadOnly()
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
-  // The count GitHub gave when the page loaded misses what was posted since; the threads know those.
-  const commentCount = Math.max(details.commentCount, threads.filter(wasSubmitted).length)
+  const { commentCount } = details
   const [pulling, setPulling] = useState(false)
   const review = useReviewSubmission({
     details,
@@ -42,7 +44,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
     sessionId,
     reviewInProgress,
     onSubmitted: result => {
-      // The page shows the posted review in its title, so it reads the session again.
+      // The page shows the posted review in its title and GitHub's comment count here, so it reads both again.
       onPulled()
       // With comments held back the dialog stays, so what is still chosen is not lost.
       if (result.failed === 0) {
@@ -56,9 +58,9 @@ export function GitHubDialog(props: GitHubDialogProps) {
     setUndecided(
       readOnly || !sessionId
         ? new Set<string>()
-        : undecidedFindingIds(threads, loadDecided(sessionId)),
+        : undecidedFindingIds(threads, loadDecidedOrEarlier(sessionId, earlierSessions ?? [])),
     )
-  }, [readOnly, sessionId, threads, setUndecided])
+  }, [readOnly, sessionId, earlierSessions, threads, setUndecided])
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {

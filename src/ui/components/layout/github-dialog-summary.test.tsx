@@ -35,12 +35,13 @@ const threads = [
   }),
 ]
 
-function renderDialog(shown = threads) {
+function renderDialog(shown = threads, earlierSessions?: string[]) {
   return render(
     <GitHubDialog
       details={details}
       threads={shown}
       sessionId="s1"
+      earlierSessions={earlierSessions}
       reviewInProgress={false}
       onPulled={vi.fn<() => void>()}
       onClose={vi.fn<() => void>()}
@@ -129,6 +130,16 @@ describe('the comments to post', () => {
         'Findings you have not kept are not checked. Your decisions are saved in this browser only.',
       ),
     ).toBeTruthy()
+  })
+
+  it('should check an agent finding the reader kept in an earlier session of the pull request', () => {
+    saveDecided('older', ['finding:line'])
+    renderDialog(threads, ['older'])
+
+    expect(
+      screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/a.ts:10' }).checked,
+    ).toBe(true)
+    expect(screen.queryByText('not decided')).toBeNull()
   })
 
   it('should check an agent finding the reader kept in the flow, and the reader’s own comment', () => {

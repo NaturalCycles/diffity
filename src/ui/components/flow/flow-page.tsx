@@ -314,6 +314,17 @@ export function FlowPage(props: FlowPageProps) {
     [commentActions, undecide, resetChoice],
   )
 
+  // The restored finding is shown once the queue holds it again, from the render that has it: the toast's Undo keeps
+  // the callbacks of an older render, whose screen is not the one the reader is on.
+  const [toShow, setToShow] = useState<string | null>(null)
+  const { setScreen } = flow
+  useEffect(() => {
+    if (toShow !== null && items.some(item => item.key === toShow)) {
+      setToShow(null)
+      setScreen({ kind: 'item', key: toShow })
+    }
+  }, [toShow, items, setScreen])
+
   /** Restores a dismissed finding and shows it, for the rail's dismissed entries and for Undo. */
   const reopen = useCallback(
     async (finding: Finding) => {
@@ -322,10 +333,10 @@ export function FlowPage(props: FlowPageProps) {
         return
       }
       if (await restore(finding)) {
-        flow.setScreen({ kind: 'item', key: findingKey(finding) })
+        setToShow(findingKey(finding))
       }
     },
-    [readOnly, restore, flow],
+    [readOnly, restore],
   )
 
   /** The finding last marked not a problem here, which Undo and `z` restore. */

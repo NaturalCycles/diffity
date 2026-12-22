@@ -484,6 +484,74 @@ describe('posting from the flow', () => {
   })
 })
 
+describe('posting from the diff', () => {
+  it('should ask GitHub again after a post, and show its own comment count and the earlier session’s decisions', async () => {
+    let commentCount = 3
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(requestUrl(input), 'http://localhost')
+      if (pathname === '/api/info') {
+        return Promise.resolve(
+          Response.json({
+            ...info,
+            github: { owner: 'acme', repo: 'widgets' },
+            earlierSessions: ['older'],
+          }),
+        )
+      }
+      if (pathname === '/api/github/details') {
+        return Promise.resolve(
+          Response.json({
+            prNumber: 7,
+            prTitle: 'Greet the reviewer',
+            prUrl: 'https://github.com/acme/widgets/pull/7',
+            prCreatedAt: '2026-12-01T00:00:00Z',
+            headSha: 'abc1234567',
+            commentCount,
+            prAuthor: 'octo-author',
+            viewerDidAuthor: false,
+            prBody: '',
+            reviews: [],
+          } satisfies GitHubDetails),
+        )
+      }
+      if (init?.method === 'POST' && pathname === '/api/github/create-review') {
+        // Someone else replied twice meanwhile, which only GitHub knows.
+        commentCount = 6
+        return Promise.resolve(
+          Response.json({
+            submitted: 1,
+            submittedThreadIds: [threads[0].id],
+            commentIds: [],
+            skipped: 0,
+            failed: 0,
+            errors: [],
+            accepted: true,
+            reviewUrl: null,
+            commitSha: 'abc1234567',
+          }),
+        )
+      }
+      return stubbedFetch(input)
+    })
+    try {
+      saveDecided('older', ['finding:t1'])
+      mountDiffPage()
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Post review…' }, { timeout: 4000 }),
+      )
+      expect(screen.getByText('3 comments on GitHub')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Post 1 comment' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      fireEvent.click(screen.getByRole('button', { name: 'Post review…' }))
+      expect(await screen.findByText('6 comments on GitHub')).toBeTruthy()
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch)
+      localStorage.clear()
+    }
+  })
+})
+
 describe('the toolbar comment navigation in the flow', () => {
   it('opens the diff at the comment it moves to', async () => {
     // jsdom has no scrolling, and the diff scrolls the thread into view once it is there.

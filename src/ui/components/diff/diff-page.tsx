@@ -536,10 +536,17 @@ export function DiffPage() {
     [queryClient],
   )
   /** A post changes the threads and the session's posted review, which the info carries. */
-  const refreshAfterPost = useCallback(() => {
+  const refreshSession = useCallback(() => {
     void refreshThreads()
     void queryClient.invalidateQueries({ queryKey: repoInfoOptions().queryKey })
   }, [queryClient, refreshThreads])
+  /** A post also changes the comments and reviews GitHub holds. A failed request keeps the details shown. */
+  const refreshAfterPost = useCallback(() => {
+    refreshSession()
+    fetchGitHubDetails()
+      .then(data => setGithubDetails(data))
+      .catch(() => {})
+  }, [refreshSession])
   // Comments sent to a review still pending on GitHub may be discarded or deleted there; coming back to
   // the tab asks again, and the server frees those comments so they can be chosen again.
   const pendingOnGitHub = !readOnly && !!info?.github && info.postedReview?.event === 'PENDING'
@@ -555,14 +562,14 @@ export function DiffPage() {
       fetchGitHubDetails()
         .then(data => {
           setGithubDetails(data)
-          refreshAfterPost()
+          refreshSession()
         })
         .catch(() => {})
     }
 
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [pendingOnGitHub, refreshAfterPost])
+  }, [pendingOnGitHub, refreshSession])
   /** The title and the post screen show the posted review at once, before the info query refetches it. */
   const onPosted = useCallback(
     (result: ReviewResult, event: PostedReviewEvent) => {
@@ -715,6 +722,7 @@ export function DiffPage() {
       agentListening={agentListening}
       agentWorking={liveStatus?.working ?? 0}
       sessionId={sessionId}
+      earlierSessions={info?.earlierSessions}
       onGitHubPulled={refreshAfterPost}
       mode={hasFiles ? review.mode : 'diff'}
       onModeChange={hasFiles ? review.setMode : undefined}

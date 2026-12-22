@@ -63,6 +63,8 @@ interface ToolbarProps {
   onToggleAllFiles?: () => void
   githubDetails?: GitHubDetails | null
   sessionId?: string | null
+  /** The reader's older sessions of the same pull request, for the decisions kept there. */
+  earlierSessions?: readonly string[]
   onGitHubPulled?: () => void
   /** The review flow or the full diff; without `onModeChange` there is no switch between them. */
   mode?: ReviewMode
@@ -177,6 +179,7 @@ export function Toolbar(props: ToolbarProps) {
     agentListening,
     agentWorking = 0,
     sessionId,
+    earlierSessions,
     onGitHubPulled,
     mode,
     onModeChange,
@@ -429,6 +432,7 @@ export function Toolbar(props: ToolbarProps) {
           reviewInProgress={reviewInProgress}
           threads={threads}
           sessionId={sessionId ?? null}
+          earlierSessions={earlierSessions}
           onPulled={() => onGitHubPulled?.()}
           onClose={() => setShowGitHub(false)}
         />

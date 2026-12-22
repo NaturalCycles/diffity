@@ -310,6 +310,7 @@ function mountChanging(
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <Toaster />
     </QueryClientProvider>,
   )
   return router
@@ -3028,6 +3029,45 @@ describe('taking back Not a problem', () => {
     )
     await waitFor(() => expect(current()).toBe('P1The flag is always true.'))
   })
+
+  it.each([
+    ['the button', 'Finding 1 of 1'],
+    ['z', 'Finding 1 of 1'],
+    ['the button', 'Post'],
+    ['z', 'Post'],
+  ])(
+    'should return from the next screen to the restored finding: %s, from %s',
+    async (by, from) => {
+      const user = userEvent.setup({ delay: null })
+      let shown = from === 'Post' ? [threads[1]] : threads
+      answer = (method, path) => {
+        if (method === 'PATCH' && path === '/api/threads/major/status') {
+          const { status } = requests[requests.length - 1].body as {
+            status: CommentThread['status']
+          }
+          shown = shown.map(thread => (thread.id === 'major' ? { ...thread, status } : thread))
+        }
+        return undefined
+      }
+      mountChanging(shown, '/diff?mode=flow&at=finding:major')
+      await user.click(screen.getByRole('button', { name: /Not a problem/ }))
+      act(() => setShownThreads(shown))
+      const where = from === 'Post' ? () => current() : () => screen.queryByText(from)?.textContent
+      await waitFor(() => expect(where()).toBe(from))
+
+      if (by === 'z') {
+        await user.keyboard('z')
+      } else {
+        // jsdom has no pointer capture, which the toast takes on a pointer press.
+        fireEvent.click(await screen.findByRole('button', { name: 'Undo (z)' }))
+      }
+      await waitFor(() => expect(requests.at(-1)?.body).toEqual({ status: 'open' }))
+      act(() => setShownThreads(shown))
+
+      await waitFor(() => expect(current()).toBe('P1The flag is always true.'))
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The flag is always true.')
+    },
+  )
 
   it('should list a dismissed finding struck through in the contents, and open it again on a click', async () => {
     const user = userEvent.setup({ delay: null })
