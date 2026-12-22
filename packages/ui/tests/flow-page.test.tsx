@@ -422,6 +422,20 @@ describe('the findings', () => {
     expect(rail().getByText(/decided/)).toBeTruthy();
   });
 
+  it('should dismiss the finding shown with x, and move on', async () => {
+    const user = userEvent.setup({ delay: null });
+    mount({ threads });
+
+    await user.keyboard('j');
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy();
+    await user.keyboard('x');
+
+    await waitFor(() => expect(requests).toContainEqual({
+      method: 'PATCH', path: '/api/threads/major/status', body: { status: 'dismissed' },
+    }));
+    expect(await screen.findByText('Finding 2 of 2')).toBeTruthy();
+  });
+
   it('ignores the keys while a text field has focus', async () => {
     const user = userEvent.setup({ delay: null });
     mount({ threads });

@@ -117,7 +117,7 @@ export function HunkBlock(props: HunkBlockProps) {
     hunk, attentionClass = '', attentionTitle, syntaxMap, expandControls, topExpansionLines, bottomExpansionLines, expansionSyntaxMap,
     threads, pendingSelection, currentAuthor, isLineSelected,
     onLineMouseDown, onLineMouseEnter, onCommentClick,
-    onAddThread, onReply, onResolve, onUnresolve, onDeleteComment, onDeleteThread,
+    onAddThread, onReply, onResolve, onUnresolve, onEditComment, onDeleteComment, onDeleteThread,
     onCancelPending, filePath, getOriginalCode,
     tourMarks, activeStepIndex, onTourMarkClick,
   } = props;
@@ -125,7 +125,7 @@ export function HunkBlock(props: HunkBlockProps) {
   const commentProps = {
     isLineSelected, onLineMouseDown, onLineMouseEnter, onCommentClick,
     threads, pendingSelection, currentAuthor,
-    onAddThread, onReply, onResolve, onUnresolve, onDeleteComment, onDeleteThread,
+    onAddThread, onReply, onResolve, onUnresolve, onEditComment, onDeleteComment, onDeleteThread,
     onCancelPending, filePath, getOriginalCode,
     tourMarks, activeStepIndex, onTourMarkClick,
   };

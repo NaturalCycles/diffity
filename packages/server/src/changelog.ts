@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 43,
+    date: '2026-12-22',
+    title: 'Editing a comment in the unified diff',
+    text: 'Saving an edit to a comment did nothing in the unified diff, which is the layout on a phone. It saves now.',
+  },
+  {
     id: 42,
     date: '2026-12-18',
     title: 'Old sessions are deleted',
