@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Db } from './db.js';
+import { fetchPublic, resolvedUrlProblem } from './outbound.js';
 import type { Live } from './live.js';
 import type { ReviewSessionRecord } from './reviews.js';
 import type { Users } from './users.js';
@@ -18,15 +19,26 @@ export function routinePrompt(publicUrl: URL): string {
   return promptTemplate.replaceAll('{{mcpUrl}}', new URL('/mcp', publicUrl).href);
 }
 
+export interface RoutineOptions {
+  fetch?: typeof fetch;
+  /** Tests only: skips the check that the fire URL reaches a public address, so a fake host or a local server answers. */
+  anyHost?: boolean;
+}
+
 /** Calls the user's Claude routine (an API trigger) to attend a session; the run itself happens elsewhere. */
 export class Routine {
+  private readonly fetchImpl: typeof fetch;
+
   constructor(
     private readonly db: Db,
     private readonly users: Users,
     private readonly live: Live,
     private readonly publicUrl: URL,
-    private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
+    private readonly opt: RoutineOptions = {},
+  ) {
+    // Without a test's fetch, the connection itself refuses a host that resolves to a non-public address.
+    this.fetchImpl = opt.fetch ?? fetchPublic;
+  }
 
   async configured(userId: string): Promise<boolean> {
     const settings = await this.users.routineSettings(userId);
@@ -78,6 +90,11 @@ export class Routine {
 
   /** Null when the routine took the call, else why not. */
   private async post(routine: { url: string; key: string }, userId: string, session: ReviewSessionRecord, kind: RoutineFireKind): Promise<string | null> {
+    // Checked before the session token is minted: the key and token go only to a public host.
+    const problem = this.opt.anyHost ? null : await resolvedUrlProblem(routine.url);
+    if (problem) {
+      return `the fire URL ${problem}`;
+    }
     const { token } = await this.live.issueSessionToken(userId, session.id);
     const text = [
       'diffity session', session.id,
@@ -101,7 +118,12 @@ export class Routine {
         },
         body: JSON.stringify({ text }),
         signal: AbortSignal.timeout(FIRE_TIMEOUT_MS),
+        // A redirect could lead to a private address that was never checked.
+        redirect: 'manual',
       });
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+        return `redirected (${res.status}); the fire URL must answer itself`;
+      }
       return res.ok ? null : String(res.status);
     } catch (err) {
       return err instanceof Error ? err.message : String(err);

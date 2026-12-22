@@ -122,10 +122,19 @@ export function isRepoName(value: string): boolean {
  * review has a reason to send an absolute path or climb out with `..`.
  */
 export function isSafeRepoPath(path: string): boolean {
-  if (!path || path.startsWith('/') || path.includes('\0') || path.includes('\\')) {
+  // A control character would also break the line-per-path input of `cat-file --batch`.
+  if (!path || path.startsWith('/') || /[\u0000-\u001f\u007f]/.test(path) || path.includes('\\')) {
     return false;
   }
   return path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..');
+}
+
+/** What the operator allows to be mirrored; each check throws to refuse. */
+export interface MirrorGate {
+  /** Before any git command on the repository's mirror. */
+  assertOwner(owner: string, repo: string): void;
+  /** Before the repository is cloned, so a refused one takes no disk. */
+  beforeClone(owner: string, repo: string, token: string | null): Promise<void>;
 }
 
 export type RemoteUrlBuilder = (owner: string, repo: string) => string;
@@ -178,7 +187,11 @@ export function parseNameStatus(raw: string): NameStatus[] {
 export class Mirrors {
   private readonly lock = keyedSerializer();
 
-  constructor(private readonly dataDir: string, private readonly remoteUrl: RemoteUrlBuilder = githubRemoteUrl) {}
+  constructor(
+    private readonly dataDir: string,
+    private readonly remoteUrl: RemoteUrlBuilder = githubRemoteUrl,
+    private readonly gate: MirrorGate | null = null,
+  ) {}
 
   pathFor(owner: string, repo: string): string {
     if (!isRepoName(owner) || !isRepoName(repo)) {
@@ -189,7 +202,10 @@ export class Mirrors {
 
   private withRepo<T>(owner: string, repo: string, work: (gitDir: string) => Promise<T>): Promise<T> {
     const gitDir = this.pathFor(owner, repo);
-    return this.lock(gitDir)(() => work(gitDir));
+    return this.lock(gitDir)(() => {
+      this.gate?.assertOwner(owner, repo);
+      return work(gitDir);
+    });
   }
 
   /** True when it had to clone. */
@@ -197,6 +213,7 @@ export class Mirrors {
     if (existsSync(join(gitDir, 'HEAD'))) {
       return false;
     }
+    await this.gate?.beforeClone(owner, repo, token);
     await mkdir(dirname(gitDir), { recursive: true });
     // Cloned beside the target and moved into place, so a failed clone leaves nothing that
     // looks like a mirror.

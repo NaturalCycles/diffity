@@ -7,10 +7,16 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { AuthorizationParams } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { GENERAL_THREAD_FILE_PATH, type LiveStatusResponse, type ReviewState } from '@diffity/api';
-import type { Config } from './config.js';
+import { isAllowedEmail, type Config } from './config.js';
 import { MAX_CLEANUP_DAYS, WEB_SESSION_MAX_AGE_SECONDS, cleanupDaysFromForm, type Users, type User, type UserSettings, type WebSessions } from './users.js';
-import { hashPresentedClientSecret, type OAuthProvider } from './oauth.js';
-import type { AutomationTokens } from './automation.js';
+import {
+  hashPresentedClientSecret,
+  redirectTargetKind,
+  type ConnectedClient,
+  type OAuthProvider,
+  type RedirectTargetKind,
+} from './oauth.js';
+import type { AutomationTokenInfo, AutomationTokens } from './automation.js';
 import { ServiceError, describeSession, parseRepoSlug, type ReviewRequestRow, type ReviewService } from './service.js';
 import type { DevLoginProvider, IapLogin } from './login.js';
 import { GitHubConnectError, type GitHubAppAccess } from './github-app.js';
@@ -23,19 +29,20 @@ import { uiApiRouter } from './ui-api.js';
 import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, TRASH_ICON, VERSION_SCRIPT, changelogBody, escapeHtml, page, relativeTime, sessionsStatus } from './html.js';
 import { firstVisitSeenId, newestId, unreadCount, type ChangelogEntry } from './changelog.js';
 import { randomToken } from './crypto.js';
+import { outboundUrlProblem } from './outbound.js';
 import {
   SESSION_COOKIE,
-  UI_CONTENT_SECURITY_POLICY,
   pageContentSecurityPolicy,
   parseCookies,
   requireSameOrigin,
   safeNext,
   sessionCookie,
   sessionPageNext,
+  uiContentSecurityPolicy,
 } from './web.js';
 
 export interface AppDeps {
-  config: Pick<Config, 'publicUrl' | 'trustProxy'>;
+  config: Pick<Config, 'publicUrl' | 'trustProxy' | 'allowedDomain' | 'allowedEmails' | 'knownRedirectHosts'>;
   users: Users;
   webSessions: WebSessions;
   oauth: OAuthProvider;
@@ -73,7 +80,7 @@ interface SettingsNotice {
   section?: SettingsSection;
 }
 
-const SETTINGS_SECTIONS = ['github-access', 'review-requests', 'cleanup', 'call-agent'] as const;
+const SETTINGS_SECTIONS = ['github-access', 'review-requests', 'cleanup', 'connected-agents', 'call-agent'] as const;
 type SettingsSection = typeof SETTINGS_SECTIONS[number];
 
 /** A pull request list as the Sessions page shows it; `drafts` is counted apart from `hidden` where the list leaves drafts out. */
@@ -85,6 +92,7 @@ interface PullsFound {
 }
 
 const CONSENT_TTL_MS = 10 * 60 * 1000;
+const HSTS = 'max-age=31536000; includeSubDomains';
 const IAP_SIGN_OUT = '/_gcp_iap/clear_login_cookie';
 
 function authorizeUrl(client: OAuthClientInformationFull, params: AuthorizationParams): string {
@@ -176,10 +184,14 @@ export function createApp(deps: AppDeps): express.Express {
     res.redirect(302, `/login?next=${encodeURIComponent(next)}`);
   };
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
     res.set('X-Version', deps.version);
+    // Secure only on https, or behind a trusted proxy that says the client used https; never on plain localhost.
+    if (req.secure) {
+      res.set('Strict-Transport-Security', HSTS);
+    }
     next();
   });
 
@@ -230,19 +242,13 @@ export function createApp(deps: AppDeps): express.Express {
     }
     const id = randomToken();
     pending.set(id, { client, params, userId: user.id, expiresAt: now + CONSENT_TTL_MS });
-    const clientName = client.client_name?.trim() || 'An MCP client';
-    const target = new URL(params.redirectUri);
-    await sendPage(res, 200, 'Connect an agent', `
-      <h1>Connect ${escapeHtml(clientName)}?</h1>
-      <p>${escapeHtml(clientName)} will be able to create review sessions and comment on them as
-        <strong>${escapeHtml(user.email)}</strong>, with the GitHub access you have given this server.
-        It can also mint automation tokens that act as you until you revoke them.</p>
-      <p class="muted">After you allow it, you are sent back to <code>${escapeHtml(target.origin === 'null' ? target.protocol : target.origin)}</code>.</p>
-      <form method="post" action="/oauth/consent">
-        <input type="hidden" name="request" value="${escapeHtml(id)}">
-        <button type="submit" name="decision" value="allow">Allow</button>
-        <button type="submit" name="decision" value="deny">Deny</button>
-      </form>`, user, { formTargets: [formTargetFor(params.redirectUri)] });
+    await sendPage(res, 200, 'Connect an agent', consentBody({
+      clientName: client.client_name?.trim() || null,
+      redirectUri: params.redirectUri,
+      kind: redirectTargetKind(params.redirectUri, config.knownRedirectHosts),
+      email: user.email,
+      requestId: id,
+    }), user, { formTargets: [formTargetFor(params.redirectUri)] });
   };
 
   // The SDK compares client secrets as plain strings; see DbClientsStore for why this hashes them.
@@ -300,8 +306,14 @@ export function createApp(deps: AppDeps): express.Express {
 
   app.post('/mcp', bearer, express.json({ limit: '12mb' }), async (req, res) => {
     const userId = req.auth?.extra?.userId;
-    if (typeof userId !== 'string' || !(await users.get(userId))) {
+    const owner = typeof userId === 'string' ? await users.get(userId) : null;
+    if (typeof userId !== 'string' || !owner) {
       res.status(401).json({ error: 'The token belongs to no user' });
+      return;
+    }
+    // `/mcp` is reached without the sign-in in front of the pages, so the sign-in's rule is applied here too.
+    if (!isAllowedEmail(config, owner.email)) {
+      res.status(401).json({ error: 'The token belongs to a user who may no longer sign in to this server' });
       return;
     }
     const automationName = req.auth!.extra!.automation === true ? String(req.auth!.extra!.automationName) : null;
@@ -531,10 +543,12 @@ export function createApp(deps: AppDeps): express.Express {
     user: User,
     { next = null, notice = null, status = 200 }: { next?: string | null; notice?: SettingsNotice | null; status?: number },
   ): Promise<void> => {
-    const [settings, routineSettings, pullRepos] = await Promise.all([
+    const [settings, routineSettings, pullRepos, connectedClients, automationTokens] = await Promise.all([
       users.settings(user.id),
       users.routineSettings(user.id),
       service.pullRepos(user.id),
+      oauth.connectedClients(user.id),
+      deps.automationTokens.list(user.id),
     ]);
     const noticeIn = (section: SettingsSection | undefined): string =>
       notice && notice.section === section
@@ -579,6 +593,9 @@ export function createApp(deps: AppDeps): express.Express {
       <pre>claude mcp add --transport http diffity ${escapeHtml(mcpUrl.href)}</pre>
       <p>Then ask in any agent chat, for example “Review &lt;pull request URL&gt; with diffity”. The agent reviews it and
         gives you the session’s link.</p>
+      <h2 id="connected-agents">Connected agents</h2>
+      ${noticeIn('connected-agents')}
+      ${connectedAgentsSection(connectedClients, automationTokens, Date.now())}
       <h2 id="call-agent">Call an agent</h2>
       ${noticeIn('call-agent')}
       <p>Optional: an agent chat with the connector above is all diffity needs. With this Claude routine, the attendant,
@@ -733,13 +750,48 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
-    if (!url.startsWith('https://')) {
-      await sendSettings(res, user, { status: 400, notice: { kind: 'error', text: 'The fire URL must start with https://, so it was not saved.' } });
+    const problem = outboundUrlProblem(url);
+    if (problem) {
+      await sendSettings(res, user, { status: 400, notice: { kind: 'error', text: `The fire URL ${problem}, so it was not saved.` } });
       return;
     }
     const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
     await users.setRoutine(user.id, url, key || undefined);
     res.redirect(303, settingsSaved('call-agent'));
+  });
+
+  app.post('/settings/agents/disconnect', sameOrigin, forms, async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      await notSignedIn(res, '/settings');
+      return;
+    }
+    const clientId = typeof req.body?.client === 'string' ? req.body.client : '';
+    if (!clientId || !(await oauth.disconnectClient(user.id, clientId))) {
+      await sendSettings(res, user, {
+        status: 404,
+        notice: { kind: 'error', text: 'That agent is not connected, so nothing was revoked.', section: 'connected-agents' },
+      });
+      return;
+    }
+    res.redirect(303, settingsSaved('connected-agents'));
+  });
+
+  app.post('/settings/automation-tokens/revoke', sameOrigin, forms, async (req, res) => {
+    const user = await userFor(req);
+    if (!user) {
+      await notSignedIn(res, '/settings');
+      return;
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name : '';
+    if (!name || !(await deps.automationTokens.revoke(user.id, name))) {
+      await sendSettings(res, user, {
+        status: 404,
+        notice: { kind: 'error', text: 'You have no automation token by that name, so nothing was revoked.', section: 'connected-agents' },
+      });
+      return;
+    }
+    res.redirect(303, settingsSaved('connected-agents'));
   });
 
   for (const [path, dismissed] of [['/getting-started/dismiss', true], ['/getting-started/show', false]] as const) {
@@ -1082,7 +1134,7 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   app.use('/s/:sid/api', requireSameOrigin(publicUrl), (_req, res, next) => {
-    res.set('Content-Security-Policy', UI_CONTENT_SECURITY_POLICY);
+    res.set('Content-Security-Policy', uiContentSecurityPolicy());
     res.set('Cache-Control', 'no-store');
     next();
   }, uiApiRouter({ service, live, routine, users, userFor }));
@@ -1127,11 +1179,12 @@ export function createApp(deps: AppDeps): express.Express {
     // The UI reads its API and router base from this, so one build serves every session.
     const base = JSON.stringify(`/s/${session.id}`).replaceAll('<', '\\u003c');
     const version = JSON.stringify(deps.version).replaceAll('<', '\\u003c');
+    const sent = html.replace('<head>', `<head><script>window.__DIFFITY_BASE__=${base};window.__DIFFITY_VERSION__=${version}</script>`);
     res.status(200)
-      .set('Content-Security-Policy', UI_CONTENT_SECURITY_POLICY)
+      .set('Content-Security-Policy', uiContentSecurityPolicy(sent))
       .set('Cache-Control', 'no-store')
       .type('html')
-      .send(html.replace('<head>', `<head><script>window.__DIFFITY_BASE__=${base};window.__DIFFITY_VERSION__=${version}</script>`));
+      .send(sent);
   });
 
   app.use(async (req, res) => {
@@ -1159,6 +1212,77 @@ export function createApp(deps: AppDeps): express.Express {
 /** The API, MCP and discovery paths, whose clients take a 404 as JSON whatever they accept. */
 function isProgramPath(path: string): boolean {
   return /^\/(api|mcp|\.well-known)(\/|$)/.test(path) || /^\/s\/[^/]+\/api(\/|$)/.test(path);
+}
+
+/**
+ * The question before an agent gets access. The client names itself, so the page says so and puts where the
+ * access goes first; a target that is neither on the user's machine nor a known site gets a warning, and Cancel
+ * becomes the default button.
+ */
+function consentBody(input: {
+  clientName: string | null;
+  redirectUri: string;
+  kind: RedirectTargetKind;
+  email: string;
+  requestId: string;
+}): string {
+  const target = new URL(input.redirectUri);
+  const shown = target.origin === 'null' ? target.protocol : target.origin;
+  const where = input.kind === 'loopback'
+    ? 'a program on this computer'
+    : input.kind === 'known' ? 'a site this server knows' : 'an address this server does not know';
+  const name = input.clientName
+    ? `<p>Name given by the client, not verified: <strong>${escapeHtml(input.clientName)}</strong></p>`
+    : '<p class="muted">The client gave no name.</p>';
+  const warning = input.kind === 'other'
+    ? `<div class="warning" role="alert"><p><strong>Check this address before you approve.</strong> Approving sends access to your
+        diffity account to <code>${escapeHtml(shown)}</code>. It is not on this computer and not a site this server knows.
+        Anyone can register an agent under any name, so cancel unless you started connecting this agent yourself and
+        expected this address.</p></div>`
+    : '';
+  const allow = (primary: boolean, label: string) =>
+    `<button type="submit" name="decision" value="allow" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}">${label}</button>`;
+  const cancel = (primary: boolean) =>
+    `<button type="submit" name="decision" value="deny" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}"${primary ? ' autofocus' : ''}>Cancel</button>`;
+  return `
+      <h1>Connect an agent?</h1>
+      <p class="consent-target">Approving sends access to <code>${escapeHtml(shown)}</code> <span class="muted">(${where})</span></p>
+      ${name}
+      ${warning}
+      <p>The agent will be able to create review sessions and comment on them as
+        <strong>${escapeHtml(input.email)}</strong>, with the GitHub access you have given this server.
+        It can also mint automation tokens that act as you until you revoke them. Settings lists both, and revokes them.</p>
+      <form method="post" action="/oauth/consent" class="actions confirm-actions">
+        <input type="hidden" name="request" value="${escapeHtml(input.requestId)}">
+        ${input.kind === 'other' ? cancel(true) + allow(false, 'Allow anyway') : allow(true, 'Allow') + cancel(false)}
+      </form>`;
+}
+
+/** What acts as the user on the MCP endpoint without a browser: agents connected through sign-in, and automation tokens. */
+function connectedAgentsSection(clients: ConnectedClient[], tokens: AutomationTokenInfo[], now: number): string {
+  const at = (seconds: number) => relativeTime(new Date(seconds * 1000).toISOString(), now);
+  const clientItems = clients.map(client => `
+        <li><strong>${escapeHtml(client.name ?? 'Unnamed agent')}</strong>
+          <span class="muted">· sends access to ${escapeHtml(client.redirectTargets.join(', ') || 'no address')}
+            · approved ${at(client.approvedAt)} · last renewed ${at(client.lastRefreshAt)}</span>
+          <form class="inline" method="post" action="/settings/agents/disconnect"><input type="hidden" name="client" value="${escapeHtml(client.clientId)}"><button type="submit" class="small">Revoke</button></form></li>`).join('');
+  const tokenItems = tokens.map(token => `
+        <li><strong>${escapeHtml(token.name)}</strong>
+          <span class="muted">· created ${relativeTime(token.createdAt, now)} · ${token.lastUsedAt ? `last used ${relativeTime(token.lastUsedAt, now)}` : 'never used'}</span>
+          <form class="inline" method="post" action="/settings/automation-tokens/revoke"><input type="hidden" name="name" value="${escapeHtml(token.name)}"><button type="submit" class="small">Revoke</button></form></li>`).join('');
+  return `
+      <p>These act as you on this server’s MCP endpoint. Revoke one you do not use or do not recognise; it stops working at once.
+        A revoked agent can connect again through this page’s sign-in.</p>
+      <h3>Agents</h3>
+      ${clients.length > 0
+        ? `<ul class="plain">${clientItems}
+      </ul>`
+        : '<p class="muted">No agent is connected.</p>'}
+      <h3>Automation tokens</h3>
+      ${tokens.length > 0
+        ? `<ul class="plain">${tokenItems}
+      </ul>`
+        : '<p class="muted">No automation tokens. An agent mints one with its <code>automation_token</code> tool, for a routine that cannot sign in.</p>'}`;
 }
 
 /**

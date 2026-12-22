@@ -130,6 +130,8 @@ export interface FakeRepo {
   owner: string;
   name: string;
   private: boolean;
+  /** GitHub's `size` of the repository, in kilobytes. */
+  sizeKb?: number;
   /** Tokens that may read it; a public repository is readable with none. */
   tokens: string[];
   pulls: Record<number, { title: string; baseSha: string; headSha: string; author?: string; closed?: boolean }>;
@@ -375,7 +377,7 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
         return;
       }
       if (!match[3]) {
-        send(200, { name: repo.name, private: repo.private, owner: { login: repo.owner } });
+        send(200, { name: repo.name, private: repo.private, owner: { login: repo.owner }, size: repo.sizeKb ?? 100 });
         return;
       }
       const number = Number(match[3]);
@@ -486,6 +488,9 @@ export function testConfig(dataDir: string, githubApiUrl: string, overrides: Par
     pgCa: null,
     iapAudience: null,
     trustProxy: false,
+    allowedOwners: [],
+    maxRepoMb: 1024,
+    knownRedirectHosts: ['claude.ai', 'claude.com', 'vscode.dev'],
     ...overrides,
   };
 }

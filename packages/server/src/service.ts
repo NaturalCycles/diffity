@@ -15,6 +15,7 @@ import {
   type Suppressed,
   UPDATE_COMMIT_LIMIT,
 } from '@diffity/api';
+import type { RepoPolicy } from './repo-policy.js';
 import { isSha, isSafeRepoPath, isRepoName, keyedSerializer, MissingObjectError, type Mirrors, type NameStatus } from './git.js';
 import { GitHubApiError, type GitHubAccess, type GitHubApi, type ReviewCommentPayload, type ReviewRequest } from './github.js';
 import type { GitHubAppBot } from './github-app.js';
@@ -101,6 +102,8 @@ export interface PullsQuery {
 }
 
 const MAX_PATCH_BYTES = 10 * 1024 * 1024;
+/** The headers of a binary patch and its hunks; a diff's content lines start with a space, + or -, so they cannot match. */
+const BINARY_PATCH_LINE = /^(?:GIT binary patch|literal \d+|delta \d+)\r?$/m;
 /** GitHub's state of a submitted review, as the event it was submitted with. */
 const SUBMITTED_EVENTS: Partial<Record<string, PostedReviewEvent>> = {
   COMMENTED: 'COMMENT',
@@ -249,6 +252,7 @@ export class ReviewService {
     readonly publicUrl: URL,
     private readonly users: Users,
     private readonly bot: GitHubAppBot | null = null,
+    private readonly policy: RepoPolicy | null = null,
   ) {}
 
   settingsUrl(): string {
@@ -593,6 +597,7 @@ export class ReviewService {
   async createSession(userId: string, input: CreateSessionInput, { carry = true }: { carry?: boolean } = {}): Promise<CreatedSession> {
     const slug = parseRepoSlug(input.repo);
     const mode = sessionMode(input);
+    this.policy?.assertOwner(slug.owner, slug.repo);
     const token = await this.access.tokenFor(userId);
     // GitHub is the access check: the mirror is shared, so what a user may see is decided here,
     // with their own credentials, before anything is fetched on their behalf.
@@ -605,6 +610,7 @@ export class ReviewService {
         404,
       );
     }
+    this.policy?.assertRepo(repoInfo);
     const { owner, name: repo } = repoInfo;
 
     let baseSha: string;
@@ -1352,6 +1358,11 @@ function sessionMode(input: CreateSessionInput): 'pr' | 'shas' | 'patch' {
     }
     if (Buffer.byteLength(input.patch!) > MAX_PATCH_BYTES) {
       throw new ServiceError(`patch is larger than ${MAX_PATCH_BYTES / 1024 / 1024} MB`);
+    }
+    // A binary hunk is compressed, so a small patch can describe a blob larger than the server's memory.
+    if (BINARY_PATCH_LINE.test(input.patch!)) {
+      throw new ServiceError('The patch changes a binary file (GIT binary patch). Binary changes are not supported in a patch session; '
+        + 'make the patch without the binary files.');
     }
     return 'patch';
   }

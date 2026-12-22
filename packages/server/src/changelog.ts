@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 44,
+    date: '2026-12-22',
+    title: 'See and revoke connected agents',
+    text: 'Settings lists the agents you connected and your automation tokens, each with a Revoke button. When you connect an agent, the page shows where its access goes and warns you when that address is not one this server knows.',
+  },
+  {
     id: 43,
     date: '2026-12-22',
     title: 'Editing a comment in the unified diff',

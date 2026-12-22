@@ -119,7 +119,7 @@ describe('authorization code with PKCE', () => {
     const { verifier, challenge } = pkcePair();
     const page = await fetch(`${server.base}${authorizePath(client.client_id, challenge)}`, { headers: { cookie: aliceCookie } });
     const html = await page.text();
-    expect(html).toContain('Connect Claude Code?');
+    expect(html).toContain('Name given by the client, not verified: <strong>Claude Code</strong>');
     expect(html).toContain('alice@example.com');
     expect(html).toContain('mint automation tokens that act as you until you revoke them');
     expect(page.headers.get('content-security-policy')).toContain("form-action 'self' http://127.0.0.1:9");
@@ -205,11 +205,11 @@ describe('refresh and revocation', () => {
     const first = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
     expect(first.status).toBe(200);
     expect(first.json.refresh_token).not.toBe(agent.refreshToken);
-    const replay = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
-    expect(replay.json.error).toBe('invalid_grant');
     const second = await token({ grant_type: 'refresh_token', refresh_token: first.json.refresh_token as string, client_id: agent.clientId });
     expect(second.status).toBe(200);
     await expect(server.oauth.verifyAccessToken(second.json.access_token as string)).resolves.toBeTruthy();
+    const replay = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
+    expect(replay.json.error).toBe('invalid_grant');
   });
 
   it('revokes an access token', async () => {

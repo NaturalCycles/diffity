@@ -1,21 +1,36 @@
+import { createHash } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
 export const SESSION_COOKIE = 'diffity_session';
 
-/** Repository content is rendered in the review UI, so nothing it contains may reach the network. */
-export const UI_CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "base-uri 'none'",
-  "object-src 'none'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "form-action 'none'",
-  "img-src 'self' data:",
-  "font-src 'self' data:",
-  "style-src 'self' 'unsafe-inline'",
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
-  "connect-src 'self'",
-].join('; ');
+/**
+ * Repository content is rendered in the review UI, so nothing it contains may reach the network, and no
+ * script runs but this origin's files and the page's own inline scripts, named by their hashes.
+ */
+export function uiContentSecurityPolicy(html = ''): string {
+  return [
+    "default-src 'self'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'none'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    "style-src 'self' 'unsafe-inline'",
+    `script-src 'self'${inlineScriptHashes(html).map(hash => ` '${hash}'`).join('')} 'wasm-unsafe-eval'`,
+    "connect-src 'self'",
+  ].join('; ');
+}
+
+/** The CSP source of each inline script in the page, as the browser hashes its text. */
+function inlineScriptHashes(html: string): string[] {
+  const hashes = new Set<string>();
+  for (const match of html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+    hashes.add(`sha256-${createHash('sha256').update(match[1]).digest('base64')}`);
+  }
+  return [...hashes];
+}
 
 /** The server's own pages: no script unless the page loads one of this origin's, forms only to this origin unless widened for one. */
 export function pageContentSecurityPolicy(extraFormTargets: string[] = [], selfScripts = false): string {

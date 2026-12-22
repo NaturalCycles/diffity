@@ -317,6 +317,24 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE threads ADD COLUMN submitted_pending BOOLEAN NOT NULL DEFAULT false;
     `,
   },
+  {
+    version: 16,
+    // A grant is one consent: its tokens share grant_id and the time the user approved it. Rows from before this
+    // version count as approved now, one grant per user and client. A used refresh token stays until it expires,
+    // so that a replay of it is recognised.
+    sql: `
+      ALTER TABLE oauth_codes ADD COLUMN approved_at BIGINT;
+      UPDATE oauth_codes SET approved_at = EXTRACT(EPOCH FROM now())::bigint;
+      ALTER TABLE oauth_codes ALTER COLUMN approved_at SET NOT NULL;
+      ALTER TABLE oauth_tokens ADD COLUMN grant_id TEXT;
+      ALTER TABLE oauth_tokens ADD COLUMN approved_at BIGINT;
+      ALTER TABLE oauth_tokens ADD COLUMN used_at BIGINT;
+      UPDATE oauth_tokens SET grant_id = user_id || ' ' || client_id, approved_at = EXTRACT(EPOCH FROM now())::bigint;
+      ALTER TABLE oauth_tokens ALTER COLUMN grant_id SET NOT NULL;
+      ALTER TABLE oauth_tokens ALTER COLUMN approved_at SET NOT NULL;
+      CREATE INDEX idx_oauth_tokens_grant ON oauth_tokens(grant_id);
+    `,
+  },
 ];
 
 /** Any constant; two instances starting together take turns migrating. */

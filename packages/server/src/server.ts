@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { JWTVerifyGetKey } from 'jose';
-import type { Config } from './config.js';
+import { isAllowedEmail, type Config } from './config.js';
 import { openDb, type Db } from './db.js';
 import { Users, WebSessions } from './users.js';
 import { OAuthProvider } from './oauth.js';
@@ -13,6 +13,7 @@ import { ReviewService } from './service.js';
 import { DevLoginProvider, IapLogin } from './login.js';
 import { Live } from './live.js';
 import { Routine } from './routine.js';
+import { RepoPolicy } from './repo-policy.js';
 import { SessionCleanup } from './cleanup.js';
 import { createApp } from './app.js';
 import { CHANGELOG, type ChangelogEntry } from './changelog.js';
@@ -29,6 +30,8 @@ export interface ServerOverrides {
   changelog?: ChangelogEntry[];
   /** What fires the users' routines, instead of the network. */
   routineFetch?: typeof fetch;
+  /** Lets a routine's fire URL be any host, such as a test's fake one. */
+  routineAnyHost?: boolean;
 }
 
 export interface RunningServer {
@@ -51,10 +54,17 @@ export async function startServer(
   const db = overrides.db ?? await openDb(config);
   const users = new Users(db, config.secretKey);
   const webSessions = new WebSessions(db);
-  const oauth = new OAuthProvider(db, { resourceUrl: new URL('/mcp', config.publicUrl) });
+  const oauth = new OAuthProvider(db, {
+    resourceUrl: new URL('/mcp', config.publicUrl),
+    userAllowed: async userId => {
+      const user = await users.get(userId);
+      return user !== null && isAllowedEmail(config, user.email);
+    },
+  });
   const reviews = new Reviews(db);
-  const mirrors = new Mirrors(config.dataDir, overrides.remoteUrl ?? githubRemoteUrl);
   const api = new GitHubApi(config.githubApiUrl);
+  const repoPolicy = new RepoPolicy(api, config);
+  const mirrors = new Mirrors(config.dataDir, overrides.remoteUrl ?? githubRemoteUrl, repoPolicy);
   const githubApp = config.githubApp
     ? new GitHubAppAccess(db, config.secretKey, config.githubApp, {
         githubUrl: config.githubUrl,
@@ -67,9 +77,9 @@ export async function startServer(
     ? new GitHubAppBot(config.githubApp.bot, { api, slug: config.githubApp.slug, installUrl: githubApp?.installUrl })
     : null;
   const access = overrides.gitHubAccess ?? githubApp ?? new StoredTokenAccess(users, config.devGitHubToken);
-  const service = new ReviewService(reviews, mirrors, api, access, config.publicUrl, users, bot);
+  const service = new ReviewService(reviews, mirrors, api, access, config.publicUrl, users, bot, repoPolicy);
   const live = new Live(db);
-  const routine = new Routine(db, users, live, config.publicUrl, overrides.routineFetch);
+  const routine = new Routine(db, users, live, config.publicUrl, { fetch: overrides.routineFetch, anyHost: overrides.routineAnyHost });
 
   const app = createApp({
     config,

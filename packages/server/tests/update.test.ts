@@ -39,7 +39,7 @@ beforeAll(async () => {
   pulls = { 1: { title: 'Change line ten', baseSha: fixture.mainTip, headSha: fixture.head1 } };
   github = await startFakeGitHub([{ owner: 'acme', name: 'widgets', private: false, tokens: [], pulls }]);
   dataDir = tempDir('update');
-  server = await startTestServer(dataDir, github.url, { remoteUrl: fixture.remoteUrl, uiDir: fakeUiDir(dataDir), routineFetch });
+  server = await startTestServer(dataDir, github.url, { remoteUrl: fixture.remoteUrl, uiDir: fakeUiDir(dataDir), routineFetch, routineAnyHost: true });
 });
 
 beforeEach(() => {
