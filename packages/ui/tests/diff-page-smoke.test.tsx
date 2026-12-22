@@ -11,6 +11,7 @@ import type {
   ReviewRun,
   Tour,
 } from '@diffity/api';
+import userEvent from '@testing-library/user-event';
 import { makeThread, makeComment } from './helpers/wire';
 
 // Shiki loads a wasm highlighter in an effect; the page renders plain tokens while it is null,
@@ -381,3 +382,369 @@ describe('the toolbar comment navigation in the flow', () => {
     }
   });
 });
+
+describe('reading the diff', () => {
+  it('should fold a file away from its header and open it again', async () => {
+    mountDiffPage();
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+
+    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Collapse'));
+    expect(document.body.textContent).not.toContain('hello, reviewer');
+
+    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Expand'));
+    expect(document.body.textContent).toContain('hello, reviewer');
+  });
+
+  it('should fold a file the reader marks viewed', async () => {
+    mountDiffPage();
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+
+    const viewed = fileHeader('src/greeter.ts').getByRole('checkbox', { name: 'Viewed' }) as HTMLInputElement;
+    fireEvent.click(viewed);
+
+    expect(viewed.checked).toBe(true);
+    expect(document.body.textContent).not.toContain('hello, reviewer');
+    localStorage.clear();
+  });
+
+  it('should fold and open every file with Shift+X and switch the layout with u and s', async () => {
+    const user = userEvent.setup();
+    mountDiffPage('/diff?mode=diff', 'split');
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+
+    await user.keyboard('u');
+    expect(screen.getByRole('button', { name: 'Unified' }).getAttribute('aria-pressed')).toBe('true');
+    await user.keyboard('s');
+    expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('true');
+
+    await user.keyboard('{Shift>}X{/Shift}');
+    expect(document.body.textContent).not.toContain('hello, reviewer');
+    await user.keyboard('{Shift>}X{/Shift}');
+    expect(document.body.textContent).toContain('hello, reviewer');
+  });
+
+  it('should open the keyboard shortcuts with ? and close them with Escape', async () => {
+    const user = userEvent.setup();
+    const { showModal, close } = HTMLDialogElement.prototype;
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+    try {
+      mountDiffPage();
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+
+      await user.keyboard('?');
+      expect(screen.getByRole('heading', { level: 3, name: 'Diff · Navigation' })).toBeTruthy();
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('heading', { level: 3, name: 'Diff · Navigation' })).toBeNull();
+    } finally {
+      HTMLDialogElement.prototype.showModal = showModal;
+      HTMLDialogElement.prototype.close = close;
+    }
+  });
+
+  it('should move focus to the file filter with /', async () => {
+    const user = userEvent.setup();
+    mountDiffPage();
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+
+    await user.keyboard('/');
+
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('Filter files...'));
+  });
+
+  it('should say how many files and lines the hidden whitespace takes out', async () => {
+    withDiff({ ...diff, suppressed: { files: 1, lines: 3 } });
+    try {
+      mountDiffPage();
+
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent)
+        .toBe('Unstaged changes · whitespace hidden (1 file, 3 lines suppressed)'), { timeout: 4000 });
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+
+  it('should hold back a large diff until the reader loads it', async () => {
+    const added = Array.from({ length: 210 }, (_, i) => `+export const line${i} = ${i};`).join('\n');
+    withDiff({ ...parseDiff(`${RAW_DIFF}diff --git a/src/big.ts b/src/big.ts
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/src/big.ts
+@@ -0,0 +1,210 @@
+${added}
+`), suppressed: null });
+    try {
+      mountDiffPage();
+
+      const notice = await screen.findByText('Large diff not rendered — 210 lines', undefined, { timeout: 4000 });
+      expect(document.body.textContent).not.toContain('export const line209 = 209;');
+
+      fireEvent.click(within(notice.parentElement ?? document.body).getByRole('button', { name: 'Load diff' }));
+      await waitFor(() => expect(document.body.textContent).toContain('export const line209 = 209;'));
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+
+  it('should say that a binary file is not shown', async () => {
+    withDiff({ ...parseDiff(`${RAW_DIFF}diff --git a/logo.png b/logo.png
+index 1111111..2222222 100644
+Binary files a/logo.png and b/logo.png differ
+`), suppressed: null });
+    try {
+      mountDiffPage();
+
+      await screen.findByText('Binary file not shown', undefined, { timeout: 4000 });
+      expect(fileHeader('logo.png').getByText('Binary')).toBeTruthy();
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+
+  it('should copy a file’s path from its header', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mountDiffPage();
+    await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+
+    fireEvent.click(fileHeader('src/greeter.ts').getByTitle('Copy file path'));
+
+    expect(writeText).toHaveBeenCalledWith('src/greeter.ts');
+  });
+
+  it('should copy the open comments with their place from the toolbar', async () => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mountDiffPage();
+    await waitFor(() => expect(document.body.textContent).toContain('P2: greet the reviewer by name'), { timeout: 4000 });
+
+    fireEvent.click(screen.getByTitle('Copy unresolved comments to clipboard'));
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = writeText.mock.calls[0]?.[0] ?? '';
+    expect(copied).toContain('src/greeter.ts');
+    expect(copied).toContain('P2: greet the reviewer by name');
+  });
+});
+
+describe('the file list', () => {
+  it('should narrow the files to those whose path matches the filter', async () => {
+    withDiff(twoFileDiff());
+    try {
+      mountDiffPage();
+      const files = await screen.findByRole('navigation', { name: 'Changed files' }, { timeout: 4000 });
+      await waitFor(() => expect(files.textContent).toContain('notes.md'));
+
+      fireEvent.change(screen.getByPlaceholderText('Filter files...'), { target: { value: 'greet' } });
+
+      expect(files.textContent).toContain('greeter.ts');
+      expect(files.textContent).not.toContain('notes.md');
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+
+  it('should list only the files with open comments when asked, and all of them again', async () => {
+    withDiff(twoFileDiff());
+    try {
+      mountDiffPage();
+      const files = await screen.findByRole('navigation', { name: 'Changed files' }, { timeout: 4000 });
+      await waitFor(() => expect(files.textContent).toContain('notes.md'));
+
+      fireEvent.click(screen.getByTitle('Show only files with open comments'));
+      expect(files.textContent).toContain('greeter.ts');
+      expect(files.textContent).not.toContain('notes.md');
+
+      fireEvent.click(screen.getByTitle('Show all files'));
+      expect(files.textContent).toContain('notes.md');
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+
+  it('should close every folder from Collapse all, open them from Expand all, and hide itself from Hide sidebar', async () => {
+    mountDiffPage();
+    const files = await screen.findByRole('navigation', { name: 'Changed files' }, { timeout: 4000 });
+    await waitFor(() => expect(files.textContent).toContain('greeter.ts'));
+
+    fireEvent.click(screen.getByTitle('Collapse all'));
+    expect(files.textContent).toContain('src');
+    expect(files.textContent).not.toContain('greeter.ts');
+    fireEvent.click(screen.getByTitle('Expand all'));
+    expect(files.textContent).toContain('greeter.ts');
+
+    fireEvent.click(screen.getByTitle('Hide sidebar'));
+    expect(screen.queryByRole('navigation', { name: 'Changed files' })).toBeNull();
+    expect(screen.getByTitle('Show sidebar')).toBeTruthy();
+  });
+});
+
+describe('the options menu on the page', () => {
+  it('should switch to dark mode and back', async () => {
+    try {
+      mountDiffPage();
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+      fireEvent.click(screen.getByTitle('More options'));
+      fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }));
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+
+      fireEvent.click(screen.getByTitle('More options'));
+      fireEvent.click(screen.getByRole('button', { name: 'Light mode' }));
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('should turn line wrapping off and on', async () => {
+    try {
+      mountDiffPage();
+      await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
+      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('true');
+
+      fireEvent.click(screen.getByTitle('More options'));
+      fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }));
+      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('false');
+
+      fireEvent.click(screen.getByTitle('More options'));
+      fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }));
+      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('true');
+    } finally {
+      localStorage.clear();
+    }
+  });
+});
+
+describe('hidden lines around a hunk', () => {
+  it('should load the file and show the lines above the hunk when they are expanded', async () => {
+    const deepDiff: DiffResponse = {
+      ...parseDiff(`diff --git a/src/deep.ts b/src/deep.ts
+index 1111111..2222222 100644
+--- a/src/deep.ts
++++ b/src/deep.ts
+@@ -10,3 +10,3 @@
+ const before = 1;
+-const value = 'old';
++const value = 'new';
+ const after = 2;
+`),
+      suppressed: null,
+    };
+    const fileLines = Array.from({ length: 30 }, (_, index) => `// hidden line ${index + 1}`);
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/diff') {
+        return Promise.resolve(new Response(JSON.stringify(deepDiff), { status: 200 }));
+      }
+      if (pathname === '/api/threads') {
+        return Promise.resolve(new Response('[]', { status: 200 }));
+      }
+      if (pathname === `/api/file/${encodeURIComponent('src/deep.ts')}`) {
+        return Promise.resolve(new Response(JSON.stringify({ content: fileLines }), { status: 200 }));
+      }
+      return stubbedFetch(input);
+    });
+    try {
+      mountDiffPage();
+      await waitFor(() => expect(document.body.textContent).toContain("const value = 'new';"), { timeout: 4000 });
+      expect(document.body.textContent).not.toContain('// hidden line 9');
+
+      fireEvent.click(screen.getByTitle(/^Expand \d+ lines$/));
+
+      await waitFor(() => expect(document.body.textContent).toContain('// hidden line 9'), { timeout: 4000 });
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
+describe('a comment in the diff', () => {
+  it.each(['unified', 'split'] as const)('should save an edit to the comment in the %s view', async view => {
+    const requests = recordRequests();
+    try {
+      mountDiffPage('/diff?mode=diff', view);
+      await waitFor(() => expect(document.body.textContent).toContain('P2: greet the reviewer by name'), { timeout: 4000 });
+
+      fireEvent.click(screen.getByTitle('Edit comment'));
+      fireEvent.change(screen.getByDisplayValue('P2: greet the reviewer by name'), { target: { value: 'P2: greet them by name' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(requests).toContainEqual({ method: 'PATCH', path: '/api/comments/c1', body: JSON.stringify({ body: 'P2: greet them by name' }) }));
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+
+  it('should delete the comment, and the whole thread from its waste basket', async () => {
+    const requests = recordRequests();
+    try {
+      mountDiffPage();
+      await waitFor(() => expect(document.body.textContent).toContain('P2: greet the reviewer by name'), { timeout: 4000 });
+
+      fireEvent.click(screen.getByTitle('Delete comment'));
+      await waitFor(() => expect(requests).toContainEqual({ method: 'DELETE', path: '/api/comments/c1', body: '' }));
+
+      fireEvent.click(screen.getByTitle('Delete thread'));
+      await waitFor(() => expect(requests).toContainEqual({ method: 'DELETE', path: `/api/threads/${threads[0].id}`, body: '' }));
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch);
+    }
+  });
+});
+
+/** The header row of one file's block in the diff. */
+function fileHeader(path: string) {
+  const block = document.getElementById(`file-${encodeURIComponent(path)}`);
+  const header = block?.querySelector<HTMLElement>('[data-file-header]');
+  if (!header) {
+    throw new Error(`no file block for ${path}`);
+  }
+  return within(header);
+}
+
+/** Answers /api/diff with this diff and every other path as the shared stub does. */
+function withDiff(answer: DiffResponse): void {
+  vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, 'http://localhost').pathname === '/api/diff') {
+      return Promise.resolve(Response.json(answer));
+    }
+    return stubbedFetch(input);
+  });
+}
+
+/** The commented file and one without comments. */
+function twoFileDiff(): DiffResponse {
+  return { ...parseDiff(`${RAW_DIFF}diff --git a/docs/notes.md b/docs/notes.md
+index 4444444..5555555 100644
+--- a/docs/notes.md
++++ b/docs/notes.md
+@@ -1 +1 @@
+-old note
++new note
+`), suppressed: null };
+}
+
+/** Answers every write with 200 and keeps what was written; reads go to the shared stub. */
+function recordRequests(): { method: string; path: string; body: string }[] {
+  const requests: { method: string; path: string; body: string }[] = [];
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    if (method === 'GET') {
+      return stubbedFetch(input);
+    }
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    requests.push({ method, path: new URL(url, 'http://localhost').pathname, body: typeof init?.body === 'string' ? init.body : '' });
+    return Promise.resolve(Response.json({}));
+  });
+  return requests;
+}

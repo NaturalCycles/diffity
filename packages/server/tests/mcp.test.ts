@@ -123,6 +123,15 @@ describe('authentication', () => {
     const res = await fetch(`${server.base}/mcp`, { headers: { Authorization: 'Bearer nope' } });
     expect(res.status).toBe(401);
   });
+
+  it('should answer a signed-in agent that does not POST with 405 and the method it allows', async () => {
+    const { accessToken } = await connectAgent(server.base, await login(server.base, 'alice@example.com'));
+    for (const method of ['GET', 'DELETE']) {
+      const res = await fetch(`${server.base}/mcp`, { method, headers: { Authorization: `Bearer ${accessToken}` } });
+      expect(res.status, method).toBe(405);
+      expect(res.headers.get('allow'), method).toBe('POST');
+    }
+  });
 });
 
 describe('a review through the tools', () => {
@@ -199,6 +208,11 @@ describe('a review through the tools', () => {
     const finding = await ok<{ thread: string }>(alice, 'comment', { session: created.session, file: 'src.ts', line: 13, body: 'x' });
     expect(finding.thread).toBeTruthy();
     expect(await failed(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, patch: 'not a patch\n' })).toMatch(/patch/i);
+  });
+
+  it('should refuse a patch larger than 10 MB', async () => {
+    const patch = `diff --git a/big.txt b/big.txt\n${'+'.repeat(10 * 1024 * 1024)}\n`;
+    expect(await failed(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, patch })).toBe('patch is larger than 10 MB');
   });
 
   it('reviews a pull request', async () => {

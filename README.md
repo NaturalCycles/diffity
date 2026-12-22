@@ -8,16 +8,13 @@ the findings on a GitHub-style diff, discusses them, and posts them to the pull 
 review. The server runs no model and has no working tree; it keeps a blob-less mirror of each GitHub
 repository it has been asked about.
 
-Grown from Kamran Ahmed's [nilbuild/diffity](https://github.com/nilbuild/diffity).
+This project started from Kamran Ahmed's [nilbuild/diffity](https://github.com/nilbuild/diffity)
+(MIT) and has since been rewritten into a different product. It no longer follows or merges from
+the original project. It is a hosted service for AI-assisted review flows, not a local command-line
+tool.
 
-## Branches
-
-- `develop`, the default branch, is this server. It deploys to Cloud Run through `deploy.yml` and
-  never publishes to npm.
-- `cli` is the local tool, `@naturalcycles/diffity` on npm: a single-user diffity with a working
-  tree, an inbox daemon and the `diffity agent` commands. Its releases run from that branch alone.
-  The two share the `parser` and `api` packages by history, not by merges; a fix wanted on both is
-  made twice.
+[docs/features.md](./docs/features.md) lists every feature as a checklist, each with the test that
+covers it.
 
 ## Using it
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { GitHubDialog } from '../src/components/layout/github-dialog';
 import type { GitHubDetails } from '../src/lib/api';
@@ -91,3 +91,70 @@ describe('approving with nothing attached', () => {
     expect(submitButton().disabled).toBe(false);
   });
 });
+
+describe('the comments already on the pull request', () => {
+  it('should pull them into the session from Pull from PR, and have the page read the session again', async () => {
+    const requests: { path: string; method: string; body: string }[] = [];
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requests.push({ path: new URL(url, 'http://localhost').pathname, method: init?.method ?? 'GET', body: String(init?.body ?? '') });
+      return Promise.resolve(Response.json({ pulled: 2, resolved: 0, skipped: 0, resolutionUnavailable: false, unmapped: 0 }));
+    });
+    try {
+      const user = userEvent.setup();
+      const onPulled = vi.fn();
+      renderDialogWith({ commentCount: 2 }, { onPulled });
+
+      expect(screen.getByText('2 comments on GitHub')).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Pull from PR' }));
+
+      await waitFor(() => expect(onPulled).toHaveBeenCalledTimes(1));
+      expect(requests).toEqual([{ path: '/api/github/pull-comments', method: 'POST', body: JSON.stringify({ sessionId: 's1' }) }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('should offer no pull when the pull request has no comments', () => {
+    renderDialogWith({ commentCount: 0 }, {});
+
+    expect(screen.getByText('0 comments on GitHub')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pull from PR' })).toBeNull();
+  });
+});
+
+describe('closing the dialog', () => {
+  it('should close on Escape and on a click beside it, and link to the pull request', () => {
+    const onClose = vi.fn();
+    renderDialogWith({}, { onClose });
+
+    expect(screen.getByRole('link', { name: 'Open on GitHub' }).getAttribute('href')).toBe(details.prUrl);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('dialog', { name: 'Post to GitHub' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const backdrop = screen.getByRole('dialog', { name: 'Post to GitHub' }).parentElement;
+    if (!backdrop) {
+      throw new Error('the dialog has no backdrop');
+    }
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+function renderDialogWith(
+  overrides: Partial<GitHubDetails>,
+  callbacks: { onPulled?: () => void; onClose?: () => void },
+) {
+  return render(
+    <GitHubDialog
+      details={{ ...details, ...overrides }}
+      threads={[thread('t1')]}
+      sessionId="s1"
+      reviewInProgress={false}
+      onPulled={callbacks.onPulled ?? vi.fn()}
+      onClose={callbacks.onClose ?? vi.fn()}
+    />,
+  );
+}

@@ -122,6 +122,14 @@ describe('web pages', () => {
     expect(await api('/healthz')).toMatchObject({ status: 200, body: { ok: true } });
   });
 
+  it('should mark every answer nosniff, with a same-origin referrer policy', async () => {
+    for (const path of ['/healthz', '/login', '/nope', `/s/${session.id}/api/info`]) {
+      const res = await api(path, { cookie: aliceCookie });
+      expect(res.headers.get('x-content-type-options'), path).toBe('nosniff');
+      expect(res.headers.get('referrer-policy'), path).toBe('same-origin');
+    }
+  });
+
   it('sends a visitor to sign in, and back to where they were going', async () => {
     const res = await api('/');
     expect(res.status).toBe(302);
@@ -305,6 +313,12 @@ describe('web pages', () => {
     expect(script.body).toContain('navigator.clipboard.writeText');
     expect(script.body).toContain("closest('button[data-copy]')");
     expect(script.body).toContain("url.searchParams.delete('saved')");
+  });
+
+  it('should show on Settings the command that connects Claude Code to this server', async () => {
+    const settings = (await api('/settings', { cookie: aliceCookie })).body as string;
+    expect(settings).toContain('<h2 id="connect-agent">Connect an agent</h2>');
+    expect(settings).toContain(`<pre>claude mcp add --transport http diffity ${server.base}/mcp</pre>`);
   });
 
   it('signs out', async () => {
@@ -1131,6 +1145,37 @@ describe('the review page', () => {
   });
 });
 
+describe('a server set up without a sign-in method or a built UI', () => {
+  it('should say on the sign-in page that no sign-in method is configured, and refuse a posted login', async () => {
+    await withServer({ devLogin: false }, async other => {
+      const page = await fetch(`${other.base}/login`);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain('No sign-in method is configured on this server.');
+
+      const posted = await fetch(`${other.base}/login`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'same-origin' },
+        body: new URLSearchParams({ email: 'alice@example.com', next: '/' }).toString(),
+      });
+      expect(posted.status).toBe(404);
+      expect(posted.headers.get('set-cookie')).toBeNull();
+    });
+  });
+
+  it('should answer a review page with 503 and how to build the UI', async () => {
+    await withServer({}, async other => {
+      const cookie = await login(other.base, 'alice@example.com');
+      const userId = (await other.users.findOrCreate('alice@example.com')).id;
+      const { session: built } = await other.service.createSession(userId, { repo: 'acme/widgets', base: fixture.base, head: fixture.head2 });
+
+      const page = await fetch(`${other.base}/s/${built.id}/diff`, { headers: { cookie } });
+      expect(page.status).toBe(503);
+      expect(await page.text()).toContain('<h1>The review UI is not built</h1><p>Run <code>pnpm build</code> at the repository root.</p>');
+    });
+  });
+});
+
 describe('the UI API', () => {
   const base = () => `/s/${session.id}/api`;
 
@@ -1336,3 +1381,15 @@ describe('the UI API', () => {
     expect(await api('/nonsense', { method: 'POST', headers: html })).toMatchObject({ status: 404, body: { error: 'Not found' } });
   });
 });
+
+/** Runs `use` against a second server without a UI build, with these config changes, and closes it after. */
+async function withServer(config: Partial<TestServer['config']>, use: (other: TestServer) => Promise<void>): Promise<void> {
+  const otherDir = tempDir('http-other');
+  const other = await startTestServer(otherDir, github.url, { remoteUrl: fixture.remoteUrl, uiDir: null }, config);
+  try {
+    await use(other);
+  } finally {
+    await other.close();
+    removeDir(otherDir);
+  }
+}
