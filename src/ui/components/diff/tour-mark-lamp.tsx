@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { marksStartingAt, stopTitle, type TourMark } from '../../lib/tour-marks';
-import { LightbulbIcon } from '../icons/lightbulb-icon';
-import { MarkdownContent } from '../layout/markdown-content';
+import { marksStartingAt, stopTitle } from '../../lib/tour-marks.js';
+import type { TourMark } from '../../lib/tour-marks.js';
+import { LightbulbIcon } from '../icons/lightbulb-icon.js';
+import { MarkdownContent } from '../layout/markdown-content.js';
 
 interface TourMarkLampProps {
   marks: TourMark[] | undefined;

@@ -10,7 +10,7 @@ function isDistinctive(anchorLines: string[]): boolean {
   if (anchorLines.length > 1) {
     return true;
   }
-  return anchorLines[0].replace(/\s+/g, '').length >= MIN_DISTINCTIVE_CHARS;
+  return anchorLines[0].replaceAll(/\s+/g, '').length >= MIN_DISTINCTIVE_CHARS;
 }
 
 /**
@@ -32,9 +32,12 @@ export function reanchor(anchorContent: string, fileLines: string[], originalSta
   if (matches.length === 0 || (matches.length > 1 && !isDistinctive(anchorLines))) {
     return null;
   }
-  const startLine = matches.reduce((best, candidate) =>
-    Math.abs(candidate - originalStartLine) < Math.abs(best - originalStartLine) ? candidate : best,
-  );
+  let startLine = matches[0];
+  for (const candidate of matches) {
+    if (Math.abs(candidate - originalStartLine) < Math.abs(startLine - originalStartLine)) {
+      startLine = candidate;
+    }
+  }
   return { startLine, endLine: startLine + anchorLines.length - 1 };
 }
 

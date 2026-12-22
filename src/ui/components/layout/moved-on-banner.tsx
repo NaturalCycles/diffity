@@ -1,5 +1,5 @@
-import { Spinner } from '../icons/spinner';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { Spinner } from '../icons/spinner.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface MovedOnBannerProps {
   headSha: string;

@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import type { DiffHunk, DiffLine as DiffLineType } from '../../../shared/parser';
-import { cn } from '../../lib/cn';
-import { getLineBg } from '../../lib/diff-utils';
-import { renderContent } from '../../lib/render-content';
-import type { SyntaxToken } from '../../lib/syntax-token';
-import type { CommentThread as CommentThreadType, CommentAuthor, CommentSide, LineSelection, LineRenderProps } from '../comments/types';
-import { HunkHeader, type ExpandControls } from './hunk-header';
-import { CommentLineNumber } from '../comments/comment-line-number';
-import type { TourMark } from '../../lib/tour-marks';
-import { TourMarkLamp } from './tour-mark-lamp';
-import { CommentThread } from '../comments/comment-thread';
-import { CommentFormRow } from '../comments/comment-form-row';
+import type { DiffHunk, DiffLine as DiffLineType } from '../../../shared/parser/index.js';
+import { cn } from '../../lib/cn.js';
+import { getLineBg } from '../../lib/diff-utils.js';
+import { renderContent } from '../../lib/render-content.js';
+import type { SyntaxToken } from '../../lib/syntax-token.js';
+import type { AddThread, CommentThread as CommentThreadType, CommentAuthor, CommentSide, LineSelection, LineRenderProps } from '../comments/types.js';
+import { HunkHeader } from './hunk-header.js';
+import type { ExpandControls } from './hunk-header.js';
+import { CommentLineNumber } from '../comments/comment-line-number.js';
+import type { TourMark } from '../../lib/tour-marks.js';
+import { TourMarkLamp } from './tour-mark-lamp.js';
+import { CommentThread } from '../comments/comment-thread.js';
+import { CommentFormRow } from '../comments/comment-form-row.js';
 
 interface HunkBlockSplitProps {
   hunk: DiffHunk;
@@ -30,7 +31,7 @@ interface HunkBlockSplitProps {
   onLineMouseDown?: (line: number, side: CommentSide, shiftKey?: boolean) => void;
   onLineMouseEnter?: (line: number, side: CommentSide) => void;
   onCommentClick?: (line: number, side: CommentSide) => void;
-  onAddThread?: (filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, ask?: boolean) => void;
+  onAddThread?: AddThread;
   onReply?: (threadId: string, body: string, author: CommentAuthor, ask?: boolean) => void;
   onResolve?: (threadId: string) => void;
   onUnresolve?: (threadId: string) => void;
@@ -202,9 +203,9 @@ export function renderSplitRows(
           side="left"
           syntaxMap={syntaxMap}
           expanded={expanded}
-          isSelected={leftNum !== null ? props.isLineSelected?.(leftNum, 'old') : false}
-          onMouseDown={leftNum !== null ? (shiftKey: boolean) => props.onLineMouseDown?.(leftNum, 'old', shiftKey) : undefined}
-          onMouseEnter={leftNum !== null ? () => props.onLineMouseEnter?.(leftNum, 'old') : undefined}
+          isSelected={leftNum === null ? false : props.isLineSelected?.(leftNum, 'old')}
+          onMouseDown={leftNum === null ? undefined : (shiftKey: boolean) => props.onLineMouseDown?.(leftNum, 'old', shiftKey)}
+          onMouseEnter={leftNum === null ? undefined : () => props.onLineMouseEnter?.(leftNum, 'old')}
           onCommentClick={leftNum !== null && props.onCommentClick ? () => props.onCommentClick!(leftNum, 'old') : undefined}
         />
         <SplitCell
@@ -212,9 +213,9 @@ export function renderSplitRows(
           side="right"
           syntaxMap={syntaxMap}
           expanded={expanded}
-          isSelected={rightNum !== null ? props.isLineSelected?.(rightNum, 'new') : false}
-          onMouseDown={rightNum !== null ? (shiftKey: boolean) => props.onLineMouseDown?.(rightNum, 'new', shiftKey) : undefined}
-          onMouseEnter={rightNum !== null ? () => props.onLineMouseEnter?.(rightNum, 'new') : undefined}
+          isSelected={rightNum === null ? false : props.isLineSelected?.(rightNum, 'new')}
+          onMouseDown={rightNum === null ? undefined : (shiftKey: boolean) => props.onLineMouseDown?.(rightNum, 'new', shiftKey)}
+          onMouseEnter={rightNum === null ? undefined : () => props.onLineMouseEnter?.(rightNum, 'new')}
           onCommentClick={rightNum !== null && props.onCommentClick ? () => props.onCommentClick!(rightNum, 'new') : undefined}
           tourMarks={props.tourMarks}
           activeStepIndex={props.activeStepIndex}

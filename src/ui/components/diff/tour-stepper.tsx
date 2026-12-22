@@ -1,17 +1,17 @@
 import { useMemo } from 'react';
-import type { Tour } from '../../lib/api';
-import { CompassIcon } from '../icons/compass-icon';
-import { ChevronUpIcon } from '../icons/chevron-up-icon';
-import { ChevronDownIcon } from '../icons/chevron-down-icon';
-import { SkipToStartIcon } from '../icons/skip-to-start-icon';
-import { Spinner } from '../icons/spinner';
-import { MarkdownContent } from '../layout/markdown-content';
+import type { Tour } from '../../lib/api.js';
+import { CompassIcon } from '../icons/compass-icon.js';
+import { ChevronUpIcon } from '../icons/chevron-up-icon.js';
+import { ChevronDownIcon } from '../icons/chevron-down-icon.js';
+import { SkipToStartIcon } from '../icons/skip-to-start-icon.js';
+import { Spinner } from '../icons/spinner.js';
+import { MarkdownContent } from '../layout/markdown-content.js';
 import {
   canRestartTour,
   nextTourStep,
   prevTourStep,
   tourPositionLabel,
-} from '../../lib/tour-navigation';
+} from '../../lib/tour-navigation.js';
 
 interface TourStepperProps {
   tour: Tour;

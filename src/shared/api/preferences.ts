@@ -1,4 +1,5 @@
-import { FieldError, member, optBool, optMember, parseWith, record, type ParseResult } from './parse.js';
+import { FieldError, member, optBool, optMember, parseWith, record } from './parse.js';
+import type { ParseResult } from './parse.js';
 
 export const THEMES = ['light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
@@ -27,11 +28,11 @@ export interface UserPreferences {
  */
 export function parsePreferencesUpdate(body: unknown): ParseResult<UserPreferences> {
   return parseWith(body, obj => withoutUndefined({
-    theme: optMember(obj.theme, 'theme', THEMES),
-    wrapLines: optBool(obj.wrapLines, 'wrapLines'),
-    hideWhitespace: optBool(obj.hideWhitespace, 'hideWhitespace'),
-    flowSectionOrder: obj.flowSectionOrder == null ? undefined : sectionOrder(obj.flowSectionOrder),
-    linkInReview: optBool(obj.linkInReview, 'linkInReview'),
+    theme: optMember(obj['theme'], 'theme', THEMES),
+    wrapLines: optBool(obj['wrapLines'], 'wrapLines'),
+    hideWhitespace: optBool(obj['hideWhitespace'], 'hideWhitespace'),
+    flowSectionOrder: obj['flowSectionOrder'] == null ? undefined : sectionOrder(obj['flowSectionOrder']),
+    linkInReview: optBool(obj['linkInReview'], 'linkInReview'),
   }));
 }
 
@@ -44,11 +45,11 @@ export function readPreferences(stored: unknown): UserPreferences {
     return {};
   }
   return withoutUndefined({
-    theme: (THEMES as readonly unknown[]).includes(obj.theme) ? obj.theme as Theme : undefined,
-    wrapLines: typeof obj.wrapLines === 'boolean' ? obj.wrapLines : undefined,
-    hideWhitespace: typeof obj.hideWhitespace === 'boolean' ? obj.hideWhitespace : undefined,
-    flowSectionOrder: isFlowSectionOrder(obj.flowSectionOrder) ? obj.flowSectionOrder : undefined,
-    linkInReview: typeof obj.linkInReview === 'boolean' ? obj.linkInReview : undefined,
+    theme: (THEMES as readonly unknown[]).includes(obj['theme']) ? obj['theme'] as Theme : undefined,
+    wrapLines: typeof obj['wrapLines'] === 'boolean' ? obj['wrapLines'] : undefined,
+    hideWhitespace: typeof obj['hideWhitespace'] === 'boolean' ? obj['hideWhitespace'] : undefined,
+    flowSectionOrder: isFlowSectionOrder(obj['flowSectionOrder']) ? obj['flowSectionOrder'] : undefined,
+    linkInReview: typeof obj['linkInReview'] === 'boolean' ? obj['linkInReview'] : undefined,
   });
 }
 

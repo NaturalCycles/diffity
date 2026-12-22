@@ -1,10 +1,10 @@
 import { isRouteErrorResponse } from "react-router";
-import { AlertCircleIcon } from "./icons/alert-circle-icon";
+import { AlertCircleIcon } from "./icons/alert-circle-icon.js";
 
-type ErrorPageProps = {
+interface ErrorPageProps {
   error: unknown;
-  actions: Array<{ label: string; primary?: boolean; onClick: () => void }>;
-};
+  actions: { label: string; primary?: boolean; onClick: () => void }[];
+}
 
 export function ErrorPage(props: ErrorPageProps) {
   const { error, actions } = props;

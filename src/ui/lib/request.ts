@@ -1,5 +1,5 @@
-import { markSignedOut, writeSettled, writeStarted } from './sign-in';
-import { noteServedVersion } from './version-check';
+import { markSignedOut, writeSettled, writeStarted } from './sign-in.js';
+import { noteServedVersion } from './version-check.js';
 
 /**
  * The server never redirects these requests; a redirect is IAP sending an expired sign-in to Google, which

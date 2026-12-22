@@ -1,5 +1,5 @@
-import type { DiffFile } from '../../shared/parser';
-import { getFilePath } from './diff-utils';
+import type { DiffFile } from '../../shared/parser/index.js';
+import { getFilePath } from './diff-utils.js';
 
 const STORAGE_KEY = 'diffity-viewed';
 const STORAGE_VERSION = 1;
@@ -59,12 +59,15 @@ export function fingerprintFile(file: DiffFile): string {
 
 /** FNV-1a. Non-cryptographic and synchronous, so restore happens in a single pass. */
 export function hashString(input: string): string {
+  // FNV-1a over UTF-16 code units; stored keys depend on these exact values
+  // oxlint-disable no-bitwise, unicorn/prefer-code-point
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(36);
+  // oxlint-enable no-bitwise, unicorn/prefer-code-point
 }
 
 export function fingerprintFiles(files: DiffFile[]): ViewedFiles {

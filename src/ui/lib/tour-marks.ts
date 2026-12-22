@@ -1,5 +1,5 @@
-import type { DiffHunk } from '../../shared/parser';
-import type { Tour } from './api';
+import type { DiffHunk } from '../../shared/parser/index.js';
+import type { Tour } from './api.js';
 
 export interface TourMark {
   /** Zero-based index into the sorted steps — what the stepper navigates by. */

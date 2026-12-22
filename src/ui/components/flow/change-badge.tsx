@@ -1,6 +1,6 @@
-import type { FlowItemChange } from '../../lib/flow-items';
-import { cn } from '../../lib/cn';
-import { Badge } from '../ui/badge';
+import type { FlowItemChange } from '../../lib/flow-items.js';
+import { cn } from '../../lib/cn.js';
+import { Badge } from '../ui/badge.js';
 
 const STYLES: Record<FlowItemChange, string> = {
   new: 'bg-accent/15 text-accent',

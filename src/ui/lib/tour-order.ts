@@ -1,4 +1,4 @@
-import type { Tour } from './api';
+import type { Tour } from './api.js';
 
 export interface TourFileStop {
   /** 1-based position of the file in the reading order. */
@@ -25,7 +25,13 @@ export function pickActiveTour(tours: Tour[] | undefined | null): Tour | null {
   if (!tours || tours.length === 0) {
     return null;
   }
-  return tours.reduce((latest, tour) => (tour.createdAt > latest.createdAt ? tour : latest));
+  let latest = tours[0];
+  for (const tour of tours) {
+    if (tour.createdAt > latest.createdAt) {
+      latest = tour;
+    }
+  }
+  return latest;
 }
 
 /**

@@ -1,14 +1,15 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
-import { Toolbar } from './toolbar';
-import { ReadOnlyContext } from '../../lib/read-only';
-import type { CommentThread } from '../comments/types';
-import type { ReviewMode } from '../../lib/review-mode';
-import { makeComment, makeThread } from '../../test/wire';
+import { Toolbar } from './toolbar.js';
+import { ReadOnlyContext } from '../../lib/read-only.js';
+import type { CommentThread } from '../comments/types.js';
+import type { ReviewMode } from '../../lib/review-mode.js';
+import { makeComment, makeThread } from '../../test/wire.js';
+import type * as BaseModule from '../../lib/base.js';
 
 const served = vi.hoisted(() => ({ base: '' }));
-vi.mock('../../lib/base', async original => ({
-  ...await original<typeof import('../../lib/base')>(),
+vi.mock('../../lib/base.js', async original => ({
+  ...await original<typeof BaseModule>(),
   appBase: () => served.base,
 }));
 
@@ -60,7 +61,7 @@ function renderToolbar(props: MenuProps = {}) {
 
 describe('the options menu', () => {
   it('names the whitespace setting by what it does, checked while whitespace changes are hidden', () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<(hide: boolean) => void>();
     openMenu({ hideWhitespace: true, onHideWhitespaceChange: onChange });
 
     const item = screen.getByRole('checkbox', { name: 'Hide whitespace changes' });
@@ -70,7 +71,7 @@ describe('the options menu', () => {
   });
 
   it('shows the whitespace setting unchecked while whitespace changes are shown', () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<(hide: boolean) => void>();
     openMenu({ hideWhitespace: false, onHideWhitespaceChange: onChange });
 
     const item = screen.getByRole('checkbox', { name: 'Hide whitespace changes' });
@@ -102,7 +103,7 @@ describe('the options menu', () => {
   });
 
   it('ends with Delete all comments, which asks before it deletes the whole review', () => {
-    const onDelete = vi.fn();
+    const onDelete = vi.fn<() => void>();
     openMenu({ threads: [thread()], onDeleteAllComments: onDelete });
 
     const items = screen.getByTitle('More options').parentElement?.querySelectorAll('button, a') ?? [];

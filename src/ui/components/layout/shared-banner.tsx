@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { copySession } from '../../lib/api';
-import { navigation } from '../../lib/session-head';
-import { Spinner } from '../icons/spinner';
+import { copySession } from '../../lib/api.js';
+import { navigation } from '../../lib/session-head.js';
+import { Spinner } from '../icons/spinner.js';
 
 /** How long the "already have a session" note shows before the page leaves for that session. */
 export const ALREADY_COPIED_DELAY_MS = 1500;
@@ -20,7 +20,7 @@ export function SharedBanner(props: SharedBannerProps) {
   const { sharedBy } = props;
   const [copying, setCopying] = useState(false);
 
-  const copy = async () => {
+  async function copy() {
     if (copying) {
       return;
     }
@@ -38,7 +38,7 @@ export function SharedBanner(props: SharedBannerProps) {
       setCopying(false);
       toast.error('Could not copy the session', { description: err instanceof Error ? err.message : 'Unknown error' });
     }
-  };
+  }
 
   return (
     <div

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryRouter } from 'react-router';
 import { waitFor } from '@testing-library/react';
-import { clientLoader } from './routes/_index';
+import { clientLoader } from './routes/_index.js';
 
 describe('the session root', () => {
   it.each([
@@ -31,7 +31,7 @@ describe('Back from the review', () => {
       ],
       { initialEntries: ['/before', '/'], initialIndex: 1 },
     );
-    await router.initialize();
+    router.initialize();
     await waitFor(() => expect(router.state.location.pathname).toBe('/diff'));
 
     await router.navigate(-1);

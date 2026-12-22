@@ -1,23 +1,23 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { OrphanedThreads } from './orphaned-threads';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import { DEFAULT_AUTHOR } from './types';
-import type { CommentThread } from './types';
-import { makeComment, makeThread } from '../../test/wire';
+import { OrphanedThreads } from './orphaned-threads.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import { DEFAULT_AUTHOR } from './types.js';
+import type { CommentAuthor, CommentThread } from './types.js';
+import { makeComment, makeThread } from '../../test/wire.js';
 
 function actions(): CommentActions {
   return {
-    addThread: vi.fn(),
-    addReply: vi.fn(),
-    resolveThread: vi.fn(),
-    unresolveThread: vi.fn(),
-    dismissThread: vi.fn(),
-    editComment: vi.fn(),
-    deleteComment: vi.fn(),
-    deleteThread: vi.fn(),
-    deleteAllThreads: vi.fn(),
+    addThread: vi.fn<CommentActions['addThread']>(),
+    addReply: vi.fn<(threadId: string, body: string, author: CommentAuthor, ask?: boolean) => Promise<void>>(),
+    resolveThread: vi.fn<(threadId: string) => void>(),
+    unresolveThread: vi.fn<(threadId: string) => Promise<void>>(),
+    dismissThread: vi.fn<(threadId: string) => Promise<void>>(),
+    editComment: vi.fn<(commentId: string, body: string) => Promise<void>>(),
+    deleteComment: vi.fn<(_threadId: string, commentId: string) => void>(),
+    deleteThread: vi.fn<(threadId: string) => void>(),
+    deleteAllThreads: vi.fn<() => void>(),
   };
 }
 

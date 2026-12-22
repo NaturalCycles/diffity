@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { XIcon } from '../icons/x-icon';
-import type { ReviewMode } from '../../lib/review-mode';
+import { XIcon } from '../icons/x-icon.js';
+import type { ReviewMode } from '../../lib/review-mode.js';
 
 interface ShortcutModalProps {
   /** The mode the reader is in, whose keys come first. */

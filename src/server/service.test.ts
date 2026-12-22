@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from './db.js';
 import { Mirrors } from './git.js';
-import { GitHubApi, StoredTokenAccess, type ReviewRequest } from './github.js';
+import { GitHubApi, StoredTokenAccess } from './github.js';
+import type { ReviewRequest } from './github.js';
 import { Reviews } from './reviews.js';
 import {
   ReviewService,
@@ -13,8 +14,10 @@ import {
   parseRepoSlug,
 } from './service.js';
 import { MAX_HIDDEN_PULLS, Users } from './users.js';
-import { git, makeFixture, memoryDb, removeDir, startFakeGitHub, tempDir, type FakeGitHub, type Fixture } from './test/helpers.js';
+import { git, makeFixture, memoryDb, removeDir, startFakeGitHub, tempDir } from './test/helpers.js';
+import type { FakeGitHub, Fixture } from './test/helpers.js';
 import { randomBytes } from 'node:crypto';
+import type { CommentThread } from '../shared/api/index.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -229,7 +232,7 @@ describe('reading a session', () => {
 });
 
 describe('on a new instance, without the mirror', () => {
-  const restarted = () => {
+  function restarted(): ReviewService {
     removeDir(new Mirrors(dataDir, fixture.remoteUrl).pathFor('acme', 'widgets'));
     return new ReviewService(
       reviews,
@@ -239,7 +242,7 @@ describe('on a new instance, without the mirror', () => {
       new URL('http://localhost:5390'),
       users,
     );
-  };
+  }
 
   it('still reads a pull request session', async () => {
     const { session } = await service.createSession(alice, { repo: 'acme/widgets', pr: 1 });
@@ -256,10 +259,13 @@ describe('on a new instance, without the mirror', () => {
 });
 
 describe('review requests', () => {
-  const request = (title: string, draft = false, owner = 'acme', repo = 'widgets', number = 1): ReviewRequest => ({
+  function request(title: string, draft = false, owner = 'acme', repo = 'widgets', number = 1): ReviewRequest {
+    return {
     owner, repo, number, title, author: 'octocat', draft, updatedAt: '2026-10-01T10:00:00Z', url: 'u',
-  });
-  const noFilters = { skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] };
+  };
+  }
+  
+const noFilters = { skipTitles: [], includeDrafts: false, skipRepos: [], hiddenPulls: [] };
 
   it('leaves out drafts unless asked, and titles containing a pattern, ignoring case', () => {
     const all = [request('Bump lodash'), request('Fix the login'), request('WIP: sketch', true), request('Chore: deps')];
@@ -407,9 +413,9 @@ describe('review requests', () => {
     const filtered = await service.reviewRequests(bob, { now: now + 30_000 });
     expect(filtered?.requests.map(r => r.number)).toEqual([1, 3]);
     expect([filtered?.hidden, filtered?.drafts]).toEqual([1, 0]);
-    expect(github.searches.length).toBe(searches + 1);
+    expect(github.searches).toHaveLength(searches + 1);
     await service.reviewRequests(bob, { now: now + 61_000 });
-    expect(github.searches.length).toBe(searches + 2);
+    expect(github.searches).toHaveLength(searches + 2);
     await users.setSettings(bob, { skipTitles: [], includeDrafts: false });
   });
 
@@ -425,20 +431,20 @@ describe('review requests', () => {
 
     expect((await service.reviewRequests(bob, { now }))?.fetchedAt).toBe(now);
     expect((await service.reviewRequests(bob, { now: now + 10_000 }))?.fetchedAt).toBe(now);
-    expect(github.searches.length).toBe(searches + 1);
+    expect(github.searches).toHaveLength(searches + 1);
 
-    expect((await service.reviewRequests(bob, { now: now + 5_000, fresh: true }))?.fetchedAt).toBe(now);
-    expect(github.searches.length).toBe(searches + 1);
+    expect((await service.reviewRequests(bob, { now: now + 5000, fresh: true }))?.fetchedAt).toBe(now);
+    expect(github.searches).toHaveLength(searches + 1);
     expect((await service.reviewRequests(bob, { now: now + 20_000, fresh: true }))?.fetchedAt).toBe(now + 20_000);
-    expect(github.searches.length).toBe(searches + 2);
+    expect(github.searches).toHaveLength(searches + 2);
     expect((await service.reviewRequests(bob, { now: now + 30_000 }))?.fetchedAt).toBe(now + 20_000);
-    expect(github.searches.length).toBe(searches + 2);
+    expect(github.searches).toHaveLength(searches + 2);
 
     const own = await service.ownPulls(bob, { now: now + 30_000 });
     expect(own?.fetchedAt).toBe(now + 30_000);
     expect(own?.requests.map(r => r.number)).toEqual([4]);
     expect((await service.ownPulls(bob, { now: now + 40_000, fresh: true }))?.fetchedAt).toBe(now + 40_000);
-    expect(github.searches.length).toBe(searches + 6);
+    expect(github.searches).toHaveLength(searches + 6);
   });
 
   it('never links another user’s session, and answers null without GitHub access', async () => {
@@ -489,11 +495,15 @@ describe('review requests', () => {
 
 describe('following a pull request’s head', () => {
   let erin: string;
-  const pullLookups = () => github.requests.filter(request => request.toLowerCase() === 'get /repos/acme/widgets/pulls/1').length;
-  const moveTo = (sha: string) => {
+  
+function pullLookups(): number {
+    return github.requests.filter(request => request.toLowerCase() === 'get /repos/acme/widgets/pulls/1').length;
+  }
+  
+function moveTo(sha: string): void {
     pulls[1].headSha = sha;
     fixture.pushPull(sha);
-  };
+  }
 
   beforeAll(async () => {
     erin = (await users.findOrCreate('erin@example.com')).id;
@@ -557,11 +567,15 @@ describe('following a pull request’s head', () => {
     const gina = (await users.findOrCreate('gina@example.com')).id;
     await users.setGitHubToken(gina, 'bob-token');
     const old = (await service.createSession(gina, { repo: 'acme/widgets', pr: 1 })).session;
-    const finding = (body: string, sessionId: string) => reviews.createThread({
+    
+ async function finding(body: string, sessionId: string): Promise<CommentThread> {
+      return reviews.createThread({
       userId: gina, sessionId, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10,
       body, author: { name: 'Agent', type: 'agent' }, anchorContent: 'line 10 changed by the feature',
     });
-    moveTo(fixture.head2);
+    }
+    
+moveTo(fixture.head2);
     try {
       const current = (await service.createSession(gina, { repo: 'acme/widgets', pr: 1 })).session;
       const own = await finding('Left on the new head', current.id);
@@ -675,7 +689,7 @@ describe('following a pull request’s head', () => {
       const row = (await service.reviewRequests(dave, { now }))!.requests[0];
       expect(row.session?.id).toBe(session.id);
       expect(row.movedTo).toBe(fixture.head2);
-      expect((await reviews.listSessions(dave)).length).toBe(sessionsBefore);
+      expect((await reviews.listSessions(dave))).toHaveLength(sessionsBefore);
       expect((await reviews.getThread(dave, open.id))?.sessionId).toBe(session.id);
       const afterMove = pullLookups();
       expect(afterMove).toBeGreaterThan(lookups);
@@ -717,7 +731,7 @@ describe('following a pull request’s head', () => {
     try {
       const started = Date.now();
       const rows = (await service.reviewRequests(lena, { now: Date.now() + 840_000 }))!.requests;
-      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(Date.now() - started).toBeLessThan(5000);
       expect(rows[0].session?.id).toBe(session.id);
       expect(rows[0].movedTo).toBeNull();
     } finally {

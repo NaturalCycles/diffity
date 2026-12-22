@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { DiffFile, DiffHunk } from '../../../shared/parser';
-import type { CommentSide } from '../../../shared/api';
-import { useHighlighter } from '../../hooks/use-highlighter';
-import { excerptLines } from '../../lib/context-expansion';
-import { fileContentOptions } from '../../queries/file';
-import { DiffLine } from '../diff/diff-line';
-import { buildExpansionSyntaxMap } from '../diff/render-expansion-rows';
+import type { DiffFile, DiffHunk } from '../../../shared/parser/index.js';
+import type { CommentSide } from '../../../shared/api/index.js';
+import { useHighlighter } from '../../hooks/use-highlighter.js';
+import { excerptLines } from '../../lib/context-expansion.js';
+import { fileContentOptions } from '../../queries/file.js';
+import { DiffLine } from '../diff/diff-line.js';
+import { buildExpansionSyntaxMap } from '../diff/render-expansion-rows.js';
 
 const CONTEXT_LINES = 3;
 const MORE_CONTEXT_LINES = 20;
@@ -46,7 +46,9 @@ export function CodeExcerpt(props: CodeExcerptProps) {
   const highlightLine = useCallback((code: string) => highlight(code, filePath, theme), [highlight, filePath, theme]);
   const syntaxMap = useMemo(() => buildExpansionSyntaxMap(excerpt.lines, highlightLine), [excerpt.lines, highlightLine]);
 
-  const inRange = (number: number | null) => number !== null && number >= startLine && number <= endLine;
+  function inRange(number: number | null) {
+    return number !== null && number >= startLine && number <= endLine;
+  }
 
   return (
     <section className="border border-border rounded-lg bg-bg-secondary overflow-hidden" aria-label="Code">

@@ -1,19 +1,15 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, GetPromptResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import {
-  GENERAL_THREAD_FILE_PATH,
-  THREAD_STATUSES,
-  TOUR_STEP_KINDS,
-  type CommentAuthor,
-  type CommentThread,
-  type RecheckVerdict,
-  type Tour,
-} from '../shared/api/index.js';
-import { AmbiguousIdError, type ReviewSessionRecord } from './reviews.js';
-import { GROUP_EXAMPLE_LINE_LIMIT, GROUP_NOTE_LIMIT, ServiceError, describeSession, type ReviewService } from './service.js';
+import { GENERAL_THREAD_FILE_PATH, THREAD_STATUSES, TOUR_STEP_KINDS } from '../shared/api/index.js';
+import type { CommentAuthor, CommentKind, CommentSide, CommentThread, RecheckVerdict, ThreadStatus, Tour, TourStatus, TourStep, TourStepChange, TourStepKind } from '../shared/api/index.js';
+import { AmbiguousIdError } from './reviews.js';
+import type { ReviewSessionRecord, SessionKind } from './reviews.js';
+import { GROUP_EXAMPLE_LINE_LIMIT, GROUP_NOTE_LIMIT, ServiceError, describeSession } from './service.js';
+import type { ReviewService } from './service.js';
 import { clampToFile, readAnchor, splitLines } from './anchor.js';
-import { MAX_WAIT_SECONDS, awaitCommand, type Live } from './live.js';
+import { MAX_WAIT_SECONDS, awaitCommand } from './live.js';
+import type { Live } from './live.js';
 import type { AutomationTokens } from './automation.js';
 import { attendantMethod, methodCall, reviewPromptMethod, reviewUpdateSteps, serverInstructions } from './method.js';
 
@@ -83,7 +79,49 @@ const RECHECK_VERDICTS: Record<'still_valid' | 'changed' | 'fixed', RecheckVerdi
   fixed: 'fixed',
 };
 
-function summariseThread(thread: CommentThread) {
+interface ThreadSummary {
+  id: string;
+  status: ThreadStatus;
+  file: string | null;
+  side: CommentSide;
+  startLine: number;
+  endLine: number;
+  carried: boolean;
+  recheck: { verdict: RecheckVerdict; note: string | null } | null;
+  step: string | null;
+  comments: { id: string; author: CommentAuthor; kind: CommentKind; body: string; createdAt: string }[];
+}
+
+interface TourSummary {
+  id: string;
+  topic: string;
+  status: TourStatus;
+  steps: {
+    id: string;
+    kind: TourStepKind;
+    file: string;
+    line: number;
+    endLine: number;
+    annotation: string;
+    body: string;
+    change: TourStepChange | null;
+  }[];
+}
+
+interface SessionSummary {
+  session: string;
+  url: string;
+  repo: string;
+  kind: SessionKind;
+  pr: number | null;
+  title: string | null;
+  description: string;
+  base: string;
+  head: string;
+  createdAt: string;
+}
+
+function summariseThread(thread: CommentThread): ThreadSummary {
   return {
     id: thread.id,
     status: thread.status,
@@ -104,7 +142,7 @@ function summariseThread(thread: CommentThread) {
   };
 }
 
-function summariseTour(tour: Tour) {
+function summariseTour(tour: Tour): TourSummary {
   return {
     id: tour.id,
     topic: tour.topic,
@@ -131,15 +169,15 @@ export function createMcpServer(ctx: McpContext): McpServer {
     { instructions: serverInstructions(ctx.sessionScope !== undefined) },
   );
 
-  const session = async (id: string): Promise<ReviewSessionRecord> => {
+  async function session(id: string): Promise<ReviewSessionRecord> {
     const record = await service.requireSession(userId, id);
     if (ctx.sessionScope !== undefined && record.id !== ctx.sessionScope) {
       throw new ServiceError(`This token is for session ${ctx.sessionScope.slice(0, 8)} only`);
     }
     return record;
-  };
+  }
 
-  const thread = async (id: string, sessionId = ctx.sessionScope): Promise<CommentThread> => {
+  async function thread(id: string, sessionId = ctx.sessionScope): Promise<CommentThread> {
     const found = await reviews.getThread(userId, id);
     if (!found) {
       throw new ServiceError(`No thread matches ${id}`);
@@ -148,9 +186,9 @@ export function createMcpServer(ctx: McpContext): McpServer {
       throw new ServiceError(`Thread ${id} belongs to another session`);
     }
     return found;
-  };
+  }
 
-  const tour = async (id: string) => {
+  async function tour(id: string): Promise<Tour> {
     const found = await reviews.getTour(userId, id);
     if (!found) {
       throw new ServiceError(`No walkthrough matches ${id}`);
@@ -159,20 +197,23 @@ export function createMcpServer(ctx: McpContext): McpServer {
       await session(found.sessionId);
     }
     return found;
-  };
+  }
 
-  const tourStep = async (id: string) => {
+  async function tourStep(id: string): Promise<{ step: TourStep; tour: Tour; }> {
     const found = await reviews.getTourStep(userId, id);
     if (!found) {
       throw new ServiceError(`No walkthrough step matches ${id}`);
     }
     return { step: found, tour: await tour(found.tourId) };
-  };
+  }
 
   /** The head a step added or amended now is marked with: only while the session's carried review is updated. */
-  const changeHead = (record: ReviewSessionRecord): string | null => (record.updateFromSha === null ? null : record.headSha);
+  function changeHead(record: ReviewSessionRecord): string | null {
+    return record.updateFromSha === null ? null : record.headSha;
+  }
 
-  const describe = (record: ReviewSessionRecord) => ({
+  function describe(record: ReviewSessionRecord): SessionSummary {
+    return {
     session: record.id,
     url: service.sessionUrl(record.id),
     repo: `${record.owner}/${record.repo}`,
@@ -183,7 +224,8 @@ export function createMcpServer(ctx: McpContext): McpServer {
     base: record.baseSha,
     head: record.headSha,
     createdAt: record.createdAt,
-  });
+  };
+  }
 
   // A session token's run works on its one session and reads the code from its own checkout.
   if (!ctx.sessionScope) {
@@ -217,7 +259,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
           files: created.files.map(file => ({
             status: file.status,
             path: file.newPath,
-            ...(file.oldPath !== file.newPath ? { oldPath: file.oldPath } : {}),
+            ...(file.oldPath === file.newPath ? {} : { oldPath: file.oldPath }),
           })),
         });
       }),
@@ -319,11 +361,11 @@ export function createMcpServer(ctx: McpContext): McpServer {
       }),
     );
 
-    const requireSignedIn = () => {
+    function requireSignedIn(): void {
       if (ctx.automation) {
         throw new ServiceError('Automation tokens are managed by a signed-in agent, not by an automation token');
       }
-    };
+    }
 
     const tokenName = z.string().trim().min(1).max(100).describe('What the token is for, e.g. "pr-review routine"');
 
@@ -661,7 +703,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     await reviews.moveThreadAnchor(userId, found.id, {
       startLine,
       endLine,
-      anchorContent: content !== null ? readAnchor(content, startLine, endLine) : null,
+      anchorContent: content === null ? null : readAnchor(content, startLine, endLine),
     });
   }
 

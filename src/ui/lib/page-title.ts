@@ -1,5 +1,5 @@
-import type { ReviewState } from './api';
-import { isReviewOutstanding } from './review-status';
+import type { ReviewState } from './api.js';
+import { isReviewOutstanding } from './review-status.js';
 
 export const PLAIN_TITLE = 'diffity';
 

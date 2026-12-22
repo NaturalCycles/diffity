@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { queryClient } from './query-client';
+import { queryClient } from './query-client.js';
 
 describe('the query client', () => {
   // The diff and the repo info are suspense queries with no boundary of their own, so one failed

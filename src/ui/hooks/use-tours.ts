@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchTours, type Tour } from '../lib/api';
+import { fetchTours } from '../lib/api.js';
+import type { Tour } from '../lib/api.js';
 
 export function useTours(sessionId: string | null | undefined) {
   return useQuery<Tour[]>({

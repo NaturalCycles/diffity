@@ -2,18 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CommentThread, CopySessionResponse, RepoInfoResponse, Tour } from '../shared/api/index.js';
 import type { ReviewSessionRecord } from './reviews.js';
 import { READ_ONLY_MESSAGE } from './ui-api.js';
-import {
-  fakeUiDir,
-  login,
-  makeFixture,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { fakeUiDir, login, makeFixture, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, Fixture, TestServer } from './test/helpers.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -36,7 +26,7 @@ async function api(
 ): Promise<{ status: number; body: any }> {
   const headers: Record<string, string> = {};
   if (init.cookie) {
-    headers.cookie = init.cookie;
+    headers['cookie'] = init.cookie;
   }
   if (init.json !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -48,7 +38,7 @@ async function api(
     method: init.method ?? 'GET',
     headers,
     redirect: 'manual',
-    body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+    body: init.json === undefined ? undefined : JSON.stringify(init.json),
   });
   const text = await res.text();
   let body: unknown = text;
@@ -279,7 +269,7 @@ describe('a session shared by its link', () => {
     const answer = res.body as CopySessionResponse;
     expect(answer.copied).toBe(true);
     expect(answer.url).toBe(`${server.base}/s/${answer.sessionId}/`);
-    expect(github.requests.length).toBe(requests);
+    expect(github.requests).toHaveLength(requests);
 
     const copy = (await reviews.getSession(bobId, answer.sessionId))!;
     expect(copy).toMatchObject({
@@ -293,14 +283,18 @@ describe('a session shared by its link', () => {
     const kept = sourceThreads;
     expect(threads.find(thread => thread.comments[0].body === 'P2: posted without an id')?.submittedAt).not.toBeNull();
     expect(threads).toHaveLength(kept.length);
-    const strip = (thread: CommentThread) => ({
+    
+function strip(thread: CommentThread): Record<string, unknown> {
+      return {
       ...thread,
       id: undefined,
       sessionId: undefined,
       stepId: undefined,
       comments: thread.comments.map(comment => ({ ...comment, id: undefined, ask: undefined })),
-    });
-    const posted = threads.find(thread => thread.githubCommentId === 4242)!;
+    };
+    }
+    
+const posted = threads.find(thread => thread.githubCommentId === 4242)!;
     expect(posted).toMatchObject({ submittedAt: null, submittedReviewUrl: null, submittedHeadSha: null, submittedBody: null });
     expect(strip(posted)).toEqual({ ...strip(postedThread), submittedAt: null, submittedReviewUrl: null, submittedHeadSha: null, submittedBody: null });
     expect(threads.filter(thread => thread !== posted).map(strip))
@@ -321,10 +315,14 @@ describe('a session shared by its link', () => {
     await server.db.query('UPDATE sessions SET update_from_sha = $1 WHERE id = $2', [session.updateFromSha, copy.id]);
 
     const tours = await reviews.toursForSession(bobId, copy.id);
-    const stripTour = (tour: Tour) => ({
+    
+function stripTour(tour: Tour): Record<string, unknown> {
+      return {
       ...tour, id: undefined, sessionId: undefined, steps: tour.steps.map(step => ({ ...step, id: undefined, tourId: undefined })),
-    });
-    expect(tours.map(stripTour)).toEqual(sourceTours.map(stripTour));
+    };
+    }
+    
+expect(tours.map(stripTour)).toEqual(sourceTours.map(stripTour));
     expect(tours[0].steps.map(step => [step.kind, step.change])).toEqual([['decision', null], ['interface', 'new']]);
     // A question keeps its step, as the copy's step; one on a step that is gone has none.
     expect(sourceThreads.find(thread => thread.id === askThread.id)?.stepId).toBe(sourceTours[0].steps[0].id);
@@ -380,8 +378,12 @@ describe('a session shared by its link', () => {
 
   it('asks GitHub once per user and repository within the cache window', async () => {
     const service = server.service;
-    const repoCalls = () => github.requests.filter(request => request === 'GET /repos/acme/widgets').length;
-    const frankId = (await server.users.findOrCreate('frank@example.com')).id;
+    
+function repoCalls(): number {
+      return github.requests.filter(request => request === 'GET /repos/acme/widgets').length;
+    }
+    
+const frankId = (await server.users.findOrCreate('frank@example.com')).id;
     await server.users.setGitHubToken(frankId, 'frank-token', null);
     const t = Date.now() + 60 * 60_000;
 
@@ -396,7 +398,7 @@ describe('a session shared by its link', () => {
     await server.users.setGitHubToken(frankId, 'bob-token', 'bob-gh');
     calls = repoCalls();
     expect(await service.viewSession(frankId, session.id, t + 40_000)).toMatchObject({ access: 'guest' });
-    for (const later of [1_000, 60_000, 299_000]) {
+    for (const later of [1000, 60_000, 299_000]) {
       expect(await service.viewSession(frankId, session.id, t + 40_000 + later)).toMatchObject({ access: 'guest' });
     }
     expect(repoCalls()).toBe(calls + 1);

@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { parseDiff } from './parse.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const fixture = (name: string) =>
-  readFileSync(resolve(__dirname, './fixtures', name), 'utf-8');
+const __dirname = import.meta.dirname;
+
+function fixture(name: string): string {
+  return readFileSync(resolve(__dirname, './fixtures', name), 'utf8');
+}
 
 describe('parseDiff', () => {
   describe('basic formats', () => {
@@ -143,12 +144,12 @@ describe('parseDiff', () => {
   describe('line number assignment', () => {
     it('assigns correct line numbers to context lines', () => {
       const result = parseDiff(fixture('single-file-additions.diff'));
-      const contextLines = result.files[0].hunks[0].lines.filter(
+      const contextLine = result.files[0].hunks[0].lines.find(
         l => l.type === 'context'
       );
 
-      expect(contextLines[0].oldLineNumber).toBe(1);
-      expect(contextLines[0].newLineNumber).toBe(1);
+      expect(contextLine?.oldLineNumber).toBe(1);
+      expect(contextLine?.newLineNumber).toBe(1);
     });
 
     it('assigns correct line numbers to addition lines', () => {
@@ -234,7 +235,7 @@ describe('parseDiff', () => {
     it('handles no newline at end of file', () => {
       const result = parseDiff(fixture('no-newline.diff'));
       const lines = result.files[0].hunks[0].lines;
-      const lastContext = lines.filter(l => l.type === 'context').pop();
+      const lastContext = lines.findLast(l => l.type === 'context');
 
       expect(lastContext?.noNewline).toBe(true);
     });

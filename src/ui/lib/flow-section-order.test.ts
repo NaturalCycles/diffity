@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { FlowItemKind } from './flow-items';
-import { moveSection } from './flow-section-order';
+import type { FlowItemKind } from './flow-items.js';
+import { moveSection } from './flow-section-order.js';
 
 describe('moveSection', () => {
   const all: FlowItemKind[] = ['finding', 'decision', 'interface'];
@@ -14,7 +14,8 @@ describe('moveSection', () => {
     ['around a hidden section, which keeps its index', all, ['finding', 'interface'], 'finding', 1, ['interface', 'decision', 'finding']],
     ['with the hidden section first', all, ['decision', 'interface'], 'interface', 0, ['finding', 'interface', 'decision']],
     ['a section that is not shown, which changes nothing', all, ['finding', 'decision'], 'interface', 0, all],
-  ] satisfies [string, FlowItemKind[], FlowItemKind[], FlowItemKind, number, FlowItemKind[]][])('moves a section %s', (_case, order, shown, kind, to, expected) => {
+  ] satisfies [string, FlowItemKind[], FlowItemKind[], FlowItemKind, number, FlowItemKind[]][])('moves a section %s', (...row) => {
+    const [, order, shown, kind, to, expected] = row;
     expect(moveSection(order, shown, kind, to)).toEqual(expected);
   });
 });

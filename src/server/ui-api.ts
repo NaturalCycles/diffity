@@ -1,28 +1,11 @@
-import express, { type Request, type Response, type Router } from 'express';
-import {
-  isThreadStatus,
-  parseCreateThreadRequest,
-  parseDeleteThreadsRequest,
-  parseEditCommentRequest,
-  parsePreferencesUpdate,
-  parsePullCommentsRequest,
-  parseReplyRequest,
-  parseReviewSubmission,
-  parseUpdateThreadStatusRequest,
-  THREAD_STATUSES,
-  type CommentAuthor,
-  type FileContentResponse,
-  type AdvanceResponse,
-  type CopySessionResponse,
-  type LiveStatusResponse,
-  type ParseResult,
-  type RepoInfoResponse,
-  type ReviewRequestResponse,
-  type SessionAccess,
-  type UserPreferences,
-} from '../shared/api/index.js';
-import { UnknownStepError, type ReviewSessionRecord } from './reviews.js';
-import { describeSession, ServiceError, type ReviewService } from './service.js';
+import express from 'express';
+import type { Request, Response, Router } from 'express';
+import { isThreadStatus, parseCreateThreadRequest, parseDeleteThreadsRequest, parseEditCommentRequest, parsePreferencesUpdate, parsePullCommentsRequest, parseReplyRequest, parseReviewSubmission, parseUpdateThreadStatusRequest, THREAD_STATUSES } from '../shared/api/index.js';
+import type { CommentAuthor, FileContentResponse, AdvanceResponse, CopySessionResponse, LiveStatusResponse, ParseResult, RepoInfoResponse, ReviewRequestResponse, SessionAccess, UserPreferences, CommentThread, Comment } from '../shared/api/index.js';
+import { UnknownStepError } from './reviews.js';
+import type { ReviewSessionRecord } from './reviews.js';
+import { describeSession, ServiceError } from './service.js';
+import type { ReviewService } from './service.js';
 import { splitLines } from './anchor.js';
 import type { User, Users } from './users.js';
 import type { Live } from './live.js';
@@ -68,27 +51,28 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   const router = express.Router({ mergeParams: true });
   router.use(express.json({ limit: '2mb' }));
 
-  const scope = async (req: Request, res: Response): Promise<Scoped | null> => {
+  async function scope(req: Request, res: Response): Promise<Scoped | null> {
     const user = await deps.userFor(req);
     if (!user) {
       fail(res, 401, 'Sign in first');
       return null;
     }
-    const view = await service.viewSession(user.id, String(req.params.sid));
+    const view = await service.viewSession(user.id, String(req.params['sid']));
     // A session the user can neither own nor read through its repository answers exactly like one that does not exist.
-    if (!view || view.session.id !== req.params.sid) {
+    if (!view || view.session.id !== req.params['sid']) {
       fail(res, 404, 'Session not found');
       return null;
     }
     return { user, session: view.session, access: view.access };
-  };
+  }
 
-  const guestMayNot = (req: Request): boolean =>
-    req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === GUEST_WRITE.method && req.path === GUEST_WRITE.path);
+  function guestMayNot(req: Request): boolean {
+    return req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === GUEST_WRITE.method && req.path === GUEST_WRITE.path);
+  }
 
 
-  const handle = (work: (scoped: Scoped, req: Request, res: Response) => Promise<void> | void) =>
-    async (req: Request, res: Response): Promise<void> => {
+  function handle(work: (scoped: Scoped, req: Request, res: Response) => Promise<void> | void) {
+    return async (req: Request, res: Response): Promise<void> => {
       try {
         const scoped = await scope(req, res);
         if (!scoped) {
@@ -110,10 +94,11 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         }
       }
     };
+  }
 
   /** For what belongs to the signed-in user rather than to the session in the path. */
-  const handleUser = (work: (user: User, req: Request, res: Response) => Promise<void>) =>
-    async (req: Request, res: Response): Promise<void> => {
+  function handleUser(work: (user: User, req: Request, res: Response) => Promise<void>) {
+    return async (req: Request, res: Response): Promise<void> => {
       try {
         const user = await deps.userFor(req);
         if (!user) {
@@ -127,41 +112,44 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         }
       }
     };
+  }
 
-  const author = (user: User): CommentAuthor => ({ name: user.name, type: 'user' });
+  function author(user: User): CommentAuthor {
+    return { name: user.name, type: 'user' };
+  }
 
-  const ask = async ({ user, session }: Scoped, threadId: string, commentId: string): Promise<void> => {
+  async function ask({ user, session }: Scoped, threadId: string, commentId: string): Promise<void> {
     await live.ask(user.id, session.id, threadId, commentId);
     if (!(await live.status(user.id, session.id)).listening) {
       await routine.fire(user.id, session, 'ask');
     }
-  };
+  }
 
-  const sessionMatches = (res: Response, session: ReviewSessionRecord, asked: unknown): boolean => {
+  function sessionMatches(res: Response, session: ReviewSessionRecord, asked: unknown): boolean {
     if (asked !== undefined && asked !== null && asked !== '' && asked !== session.id) {
       fail(res, 400, 'session does not match this review');
       return false;
     }
     return true;
-  };
+  }
 
-  const threadInSession = async (res: Response, { user, session }: Scoped, threadId: string) => {
+  async function threadInSession(res: Response, { user, session }: Scoped, threadId: string): Promise<CommentThread | null> {
     const thread = await reviews.getThread(user.id, threadId);
     if (!thread || thread.sessionId !== session.id) {
       fail(res, 404, 'Thread not found');
       return null;
     }
     return thread;
-  };
+  }
 
-  const commentInSession = async (res: Response, { user, session }: Scoped, commentId: string) => {
+  async function commentInSession(res: Response, { user, session }: Scoped, commentId: string): Promise<{ comment: Comment; threadId: string; sessionId: string; } | null> {
     const comment = await reviews.findComment(user.id, commentId);
     if (!comment || comment.sessionId !== session.id) {
       fail(res, 404, 'Comment not found');
       return null;
     }
     return comment;
-  };
+  }
 
   router.get('/preferences', handleUser(async (user, _req, res) => {
     res.json(await users.preferences(user.id) satisfies UserPreferences);
@@ -170,7 +158,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   router.patch('/preferences', handleUser(async (user, req, res) => {
     const update = parsed(res, parsePreferencesUpdate(req.body));
     if (update) {
-      res.json(await users.updatePreferences(user.id, update, { onlyMissing: req.query.missing === '1' }) satisfies UserPreferences);
+      res.json(await users.updatePreferences(user.id, update, { onlyMissing: req.query['missing'] === '1' }) satisfies UserPreferences);
     }
   }));
 
@@ -183,7 +171,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       description: describeSession(session),
       sessionId: session.id,
       review: session.review,
-      github: session.prNumber !== null ? { owner: session.owner, repo: session.repo } : null,
+      github: session.prNumber === null ? null : { owner: session.owner, repo: session.repo },
       movedOn: await service.movedOn(session),
       severities: await service.severities(session),
       fileGroups: session.fileGroups,
@@ -206,7 +194,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.get('/diff', handle(async ({ session }, req, res) => {
-    res.json(await service.parsedDiff(session, { ignoreWhitespace: req.query.whitespace === 'hide' }));
+    res.json(await service.parsedDiff(session, { ignoreWhitespace: req.query['whitespace'] === 'hide' }));
   }));
 
   router.get('/file/{*path}', handle(async ({ session }, req, res) => {
@@ -221,10 +209,10 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.get('/threads', handle(async ({ session }, req, res) => {
-    if (!sessionMatches(res, session, req.query.session)) {
+    if (!sessionMatches(res, session, req.query['session'])) {
       return;
     }
-    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+    const status = typeof req.query['status'] === 'string' && req.query['status'] ? req.query['status'] : undefined;
     if (status !== undefined && !isThreadStatus(status)) {
       fail(res, 400, `status must be one of: ${THREAD_STATUSES.join(', ')}`);
       return;
@@ -267,7 +255,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.post('/threads/:id/reply', handle(async (scoped, req, res) => {
-    const thread = await threadInSession(res, scoped, String(req.params.id));
+    const thread = await threadInSession(res, scoped, String(req.params['id']));
     const body = thread && parsed(res, parseReplyRequest(req.body));
     if (!thread || !body) {
       return;
@@ -281,7 +269,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.patch('/threads/:id/status', handle(async (scoped, req, res) => {
-    const thread = await threadInSession(res, scoped, String(req.params.id));
+    const thread = await threadInSession(res, scoped, String(req.params['id']));
     const body = thread && parsed(res, parseUpdateThreadStatusRequest(req.body));
     if (!thread || !body) {
       return;
@@ -297,7 +285,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.delete('/threads/:id', handle(async (scoped, req, res) => {
-    const thread = await threadInSession(res, scoped, String(req.params.id));
+    const thread = await threadInSession(res, scoped, String(req.params['id']));
     if (!thread) {
       return;
     }
@@ -306,7 +294,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.patch('/comments/:id', handle(async (scoped, req, res) => {
-    const comment = await commentInSession(res, scoped, String(req.params.id));
+    const comment = await commentInSession(res, scoped, String(req.params['id']));
     const body = comment && parsed(res, parseEditCommentRequest(req.body));
     if (!comment || !body) {
       return;
@@ -316,7 +304,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.delete('/comments/:id', handle(async (scoped, req, res) => {
-    const comment = await commentInSession(res, scoped, String(req.params.id));
+    const comment = await commentInSession(res, scoped, String(req.params['id']));
     if (!comment) {
       return;
     }
@@ -325,7 +313,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   }));
 
   router.get('/tours', handle(async ({ session }, req, res) => {
-    if (!sessionMatches(res, session, req.query.session)) {
+    if (!sessionMatches(res, session, req.query['session'])) {
       return;
     }
     res.json(await reviews.toursForSession(session.userId, session.id));

@@ -1,5 +1,5 @@
-import type { CommentAuthor, CommentSide } from './types';
-import { CommentForm } from './comment-form';
+import type { AddThread, CommentAuthor, CommentSide } from './types.js';
+import { CommentForm } from './comment-form.js';
 
 interface CommentFormRowProps {
   colSpan: number;
@@ -8,7 +8,7 @@ interface CommentFormRowProps {
   startLine: number;
   endLine: number;
   currentAuthor: CommentAuthor;
-  onSubmit: (filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, ask?: boolean) => void;
+  onSubmit: AddThread;
   onCancel: () => void;
   viewMode?: 'unified' | 'split';
 }
@@ -26,7 +26,7 @@ export function CommentFormRow(props: CommentFormRowProps) {
         onSubmit={(body) => onSubmit(filePath, side, startLine, endLine, body, currentAuthor)}
         onAsk={(body) => onSubmit(filePath, side, startLine, endLine, body, currentAuthor, true)}
         onCancel={onCancel}
-        lineLabel={`Add a comment on line${startLine !== endLine ? 's' : ''} ${lineLabel}`}
+        lineLabel={`Add a comment on line${startLine === endLine ? '' : 's'} ${lineLabel}`}
       />
     </div>
   );

@@ -53,8 +53,8 @@ function thread(overrides: Partial<CommentThread> = {}): CommentThread {
 describe('commentableLines', () => {
   it('lists both sides of every hunk line, a deleted file under its old path', () => {
     const lines = commentableLines(PATCH);
-    expect([...lines.get('src.ts')!.RIGHT].sort()).toEqual([1, 2, 3]);
-    expect([...lines.get('src.ts')!.LEFT].sort()).toEqual([1, 2, 3]);
+    expect([...lines.get('src.ts')!.RIGHT].sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect([...lines.get('src.ts')!.LEFT].sort((a, b) => a - b)).toEqual([1, 2, 3]);
     expect([...lines.get('gone.ts')!.LEFT]).toEqual([1]);
     expect(commentableLines('  ').size).toBe(0);
   });

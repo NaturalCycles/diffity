@@ -1,6 +1,7 @@
-import type { Tour, TourStep } from '../../shared/api';
-import type { Finding } from './findings';
-import { findingChange, type FlowSession } from './flow-items';
+import type { Tour, TourStep } from '../../shared/api/index.js';
+import type { Finding } from './findings.js';
+import { findingChange } from './flow-items.js';
+import type { FlowSession } from './flow-items.js';
 
 /** What the agent's update of a carried review did, as the "What changed" screen lists it. */
 export interface FlowChanges {

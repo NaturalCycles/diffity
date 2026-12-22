@@ -1,5 +1,6 @@
-import { isFlowSectionOrder, readPreferences, THEMES, type Theme, type UserPreferences } from '../../shared/api';
-import { apiPath } from './base';
+import { isFlowSectionOrder, readPreferences, THEMES } from '../../shared/api/index.js';
+import type { Theme, UserPreferences } from '../../shared/api/index.js';
+import { apiPath } from './base.js';
 
 export type PreferenceName = keyof UserPreferences;
 type PreferenceValues = Required<UserPreferences>;
@@ -137,7 +138,13 @@ function syncedKey(name: PreferenceName): string {
 }
 
 function parseFlag(raw: string): boolean | null {
-  return raw === 'true' ? true : raw === 'false' ? false : null;
+  if (raw === 'true') {
+    return true;
+  }
+  if (raw === 'false') {
+    return false;
+  }
+  return null;
 }
 
 function parseJson(raw: string): unknown {

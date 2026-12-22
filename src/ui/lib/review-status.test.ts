@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import type { ReviewRun, ReviewState, ReviewUpdate, Tour } from '../../shared/api';
-import { canAskForReview, canReviewAgain, isReviewOutstanding, isUnreviewed, offersReviewRequest, reviewStatus } from './review-status';
-import { makeComment, makeThread } from '../test/wire';
+import type { ReviewRun, ReviewState, ReviewUpdate, Tour } from '../../shared/api/index.js';
+import { canAskForReview, canReviewAgain, isReviewOutstanding, isUnreviewed, offersReviewRequest, reviewStatus } from './review-status.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
 const now = new Date('2026-12-10T12:00:00Z');
 const fiveMinutesAgo = '2026-12-10T11:55:00Z';

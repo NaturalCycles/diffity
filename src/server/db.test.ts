@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
-import { MIGRATIONS, migrate, openDb, openPglite, openPostgres, pgPoolConfig, schemaVersion, type Db } from './db.js';
+import { MIGRATIONS, migrate, openDb, openPglite, openPostgres, pgPoolConfig, schemaVersion } from './db.js';
+import type { Db } from './db.js';
 import { removeDir, tempDir } from './test/helpers.js';
 
 let db: Db | undefined;
@@ -63,12 +64,16 @@ describe('migrations', () => {
        SELECT 's', 'u', id, 'shas', 'a', 'b', 'now' FROM repos`,
     );
     await db.query("INSERT INTO tours (id, user_id, session_id, topic, created_at) VALUES ('t', 'u', 's', 'x', 'now')");
-    const step = (id: string, kind?: string) => opened.query(
+    
+ async function step(id: string, kind?: string): Promise<unknown[]> {
+      return opened.query(
       `INSERT INTO tour_steps (id, user_id, tour_id, sort_order, file_path, start_line, end_line, created_at${kind ? ', kind' : ''})
        VALUES ($1, 'u', 't', 1, 'a.ts', 1, 1, 'now'${kind ? ', $2' : ''})`,
       kind ? [id, kind] : [id],
     );
-    await step('plain');
+    }
+    
+await step('plain');
     await step('decision', 'decision');
     await step('interface', 'interface');
     await expect(step('other', 'aside')).rejects.toThrow(/tour_steps_kind_check/);

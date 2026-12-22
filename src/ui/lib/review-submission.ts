@@ -1,7 +1,7 @@
-import type { CommentKind, CommentThread } from '../components/comments/types';
-import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types';
-import type { PostedReviewEvent, PrComment, ReviewEvent } from './api';
-import { originOf } from './findings';
+import type { CommentKind, CommentThread } from '../components/comments/types.js';
+import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types.js';
+import type { PostedReviewEvent, PrComment, ReviewEvent } from './api.js';
+import { originOf } from './findings.js';
 
 export function isReviewComment(comment: { kind?: CommentKind }): boolean {
   return (comment.kind ?? 'review') === 'review';
@@ -23,7 +23,7 @@ export function threadToPayload(thread: CommentThread): PrComment {
     threadId: thread.id,
     filePath: thread.filePath,
     side: thread.side === 'old' ? 'LEFT' : 'RIGHT',
-    startLine: thread.startLine !== thread.endLine ? thread.startLine : null,
+    startLine: thread.startLine === thread.endLine ? null : thread.startLine,
     endLine: thread.endLine,
     body: finding ?? '',
   };

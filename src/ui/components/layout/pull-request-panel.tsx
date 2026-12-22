@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { readPanelOpen, writePanelOpen } from '../../lib/panel-state';
+import { readPanelOpen, writePanelOpen } from '../../lib/panel-state.js';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
-import type { GitHubDetails } from '../../lib/api';
-import { MarkdownContent } from './markdown-content';
-import { ChevronDownIcon } from '../icons/chevron-down-icon';
-import { ChevronUpIcon } from '../icons/chevron-up-icon';
+import type { GitHubDetails } from '../../lib/api.js';
+import { MarkdownContent } from './markdown-content.js';
+import { ChevronDownIcon } from '../icons/chevron-down-icon.js';
+import { ChevronUpIcon } from '../icons/chevron-up-icon.js';
 
 dayjs.extend(relativeTime);
 
@@ -36,16 +36,16 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
   const { details, hasPullRequest, repoRoot } = props;
   const scope = repoRoot ?? '';
   const [open, setOpen] = useState(() =>
-    typeof window === 'undefined' ? true : readPanelOpen(window.localStorage, 'pull-request', scope),
+    typeof window === 'undefined' ? true : readPanelOpen(globalThis.localStorage, 'pull-request', scope),
   );
 
-  const toggle = () => {
+  function toggle() {
     const next = !open;
     setOpen(next);
     if (typeof window !== 'undefined') {
-      writePanelOpen(window.localStorage, 'pull-request', scope, next);
+      writePanelOpen(globalThis.localStorage, 'pull-request', scope, next);
     }
-  };
+  }
 
   // Rendered as soon as we know there is a pull request, not when its body arrives. Appearing a
   // few seconds late shifted everything below it down, which reads as the page jumping.

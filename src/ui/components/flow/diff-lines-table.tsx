@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from 'react';
-import type { DiffLine as DiffLineType } from '../../../shared/parser';
-import { useHighlighter } from '../../hooks/use-highlighter';
-import { DiffLine } from '../diff/diff-line';
-import { buildExpansionSyntaxMap } from '../diff/render-expansion-rows';
+import type { DiffLine as DiffLineType } from '../../../shared/parser/index.js';
+import { useHighlighter } from '../../hooks/use-highlighter.js';
+import { DiffLine } from '../diff/diff-line.js';
+import { buildExpansionSyntaxMap } from '../diff/render-expansion-rows.js';
 
 interface DiffLinesTableProps {
   /** Runs of lines, such as a file's hunks; a gap row separates one run from the next. */

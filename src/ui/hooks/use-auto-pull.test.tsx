@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
-import { forgetAutoPulls, useAutoPull } from './use-auto-pull';
-import { pullCommentsFromGitHub } from '../lib/api';
+import { forgetAutoPulls, useAutoPull } from './use-auto-pull.js';
+import { pullCommentsFromGitHub } from '../lib/api.js';
 
-vi.mock('../lib/api', () => ({ pullCommentsFromGitHub: vi.fn() }));
+vi.mock('../lib/api.js', () => ({ pullCommentsFromGitHub: vi.fn<typeof pullCommentsFromGitHub>() }));
 
 const pull = vi.mocked(pullCommentsFromGitHub);
 
@@ -21,7 +21,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('useAutoPull', () => {
   it('waits for GitHub, then pulls once and says what it brought', async () => {
     pull.mockResolvedValue(counts(2, 0, 1));
-    const onPulled = vi.fn();
+    const onPulled = vi.fn<() => void>();
     const { result, rerender } = renderHook(
       (props: { connected: boolean }) => useAutoPull('s1', props.connected, onPulled),
       { initialProps: { connected: false } },
@@ -51,7 +51,7 @@ describe('useAutoPull', () => {
 
   it('leaves the threads alone when the pull brought nothing', async () => {
     pull.mockResolvedValue(counts(0, 3, 0));
-    const onPulled = vi.fn();
+    const onPulled = vi.fn<() => void>();
 
     const { result } = renderHook(() => useAutoPull('s1', true, onPulled));
 

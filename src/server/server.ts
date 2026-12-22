@@ -1,12 +1,17 @@
-import { createServer, type Server } from 'node:http';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
 import type { JWTVerifyGetKey } from 'jose';
-import { isAllowedEmail, type Config } from './config.js';
-import { openDb, type Db } from './db.js';
+import { isAllowedEmail } from './config.js';
+import type { Config } from './config.js';
+import { openDb } from './db.js';
+import type { Db } from './db.js';
 import { Users, WebSessions } from './users.js';
 import { OAuthProvider } from './oauth.js';
 import { Reviews } from './reviews.js';
-import { Mirrors, githubRemoteUrl, type RemoteUrlBuilder } from './git.js';
-import { GitHubApi, StoredTokenAccess, type GitHubAccess } from './github.js';
+import { Mirrors, githubRemoteUrl } from './git.js';
+import type { RemoteUrlBuilder } from './git.js';
+import { GitHubApi, StoredTokenAccess } from './github.js';
+import type { GitHubAccess } from './github.js';
 import { GitHubAppAccess, GitHubAppBot } from './github-app.js';
 import { AutomationTokens } from './automation.js';
 import { ReviewService } from './service.js';
@@ -16,7 +21,8 @@ import { Routine } from './routine.js';
 import { RepoPolicy } from './repo-policy.js';
 import { SessionCleanup } from './cleanup.js';
 import { createApp } from './app.js';
-import { CHANGELOG, type ChangelogEntry } from './changelog.js';
+import { CHANGELOG } from './changelog.js';
+import type { ChangelogEntry } from './changelog.js';
 
 export interface ServerOverrides {
   db?: Db;
@@ -43,7 +49,7 @@ export interface RunningServer {
   service: ReviewService;
   live: Live;
   githubApp: GitHubAppAccess | null;
-  close(): Promise<void>;
+  close: () => Promise<void>;
 }
 
 export async function startServer(

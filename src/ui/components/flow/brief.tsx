@@ -1,15 +1,15 @@
 import { useContext } from 'react';
-import type { DiffFile } from '../../../shared/parser';
-import type { PostedReview } from '../../../shared/api';
-import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
-import type { FlowItemKind } from '../../lib/flow-items';
-import type { GroupSummary } from '../../lib/file-groups';
-import { cn } from '../../lib/cn';
-import { CheckIcon } from '../icons/check-icon';
-import { AskInChatHint } from '../layout/review-banner';
-import { BriefGroup } from './brief-group';
-import { FlowButton } from './flow-button';
-import { SeverityChip } from './severity-chip';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import type { PostedReview } from '../../../shared/api/index.js';
+import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js';
+import type { FlowItemKind } from '../../lib/flow-items.js';
+import type { GroupSummary } from '../../lib/file-groups.js';
+import { cn } from '../../lib/cn.js';
+import { CheckIcon } from '../icons/check-icon.js';
+import { AskInChatHint } from '../layout/review-banner.js';
+import { BriefGroup } from './brief-group.js';
+import { FlowButton } from './flow-button.js';
+import { SeverityChip } from './severity-chip.js';
 
 interface BriefProps {
   title: string;
@@ -53,7 +53,10 @@ export function Brief(props: BriefProps) {
   } = props;
   // Without an agent's review the counts would read as its result, unless the reader has items of their own.
   const showCounts = !unreviewed || findings + decisions + interfaces > 0;
-  const rankOf = (severity: string | null) => (severity === null ? severities.length : severities.indexOf(severity));
+  
+function rankOf(severity: string | null) {
+    return severity === null ? severities.length : severities.indexOf(severity);
+  }
 
   return (
     <div className="flex flex-col gap-8">
@@ -253,14 +256,18 @@ export function postedSentence(event: PostedReview['event']): string {
 /** What a posted review did on GitHub, as the start of a sentence. */
 function postedWords(event: PostedReview['event']): string {
   switch (event) {
-    case 'APPROVE':
+    case 'APPROVE': {
       return 'Approved';
-    case 'REQUEST_CHANGES':
+    }
+    case 'REQUEST_CHANGES': {
       return 'Changes requested';
-    case 'COMMENT':
+    }
+    case 'COMMENT': {
       return 'Comments posted';
-    case 'PENDING':
+    }
+    case 'PENDING': {
       return 'Comments sent to a review';
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isScrolledPastFileTop } from './collapse-anchor';
+import { isScrolledPastFileTop } from './collapse-anchor.js';
 
 describe('isScrolledPastFileTop', () => {
   // The file header is sticky, so it sits at the top of the container while the reader is

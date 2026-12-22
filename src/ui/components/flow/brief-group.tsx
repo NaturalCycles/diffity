@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
-import type { DiffFile } from '../../../shared/parser';
-import type { GroupExample } from '../../../shared/api';
-import type { GroupSummary } from '../../lib/file-groups';
-import type { Finding } from '../../lib/findings';
-import { findingKey } from '../../lib/flow-items';
-import { changeLines, opensInPlace } from '../../lib/file-preview';
-import { ChevronIcon } from '../icons/chevron-icon';
-import { MarkdownContent } from '../layout/markdown-content';
-import { DiffLinesTable } from './diff-lines-table';
-import { whoWrote } from './on-pr-screen';
-import { SeverityChip } from './severity-chip';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import type { GroupExample } from '../../../shared/api/index.js';
+import type { GroupSummary } from '../../lib/file-groups.js';
+import type { Finding } from '../../lib/findings.js';
+import { findingKey } from '../../lib/flow-items.js';
+import { changeLines, opensInPlace } from '../../lib/file-preview.js';
+import { ChevronIcon } from '../icons/chevron-icon.js';
+import { MarkdownContent } from '../layout/markdown-content.js';
+import { DiffLinesTable } from './diff-lines-table.js';
+import { whoWrote } from './on-pr-screen.js';
+import { SeverityChip } from './severity-chip.js';
 
 interface BriefGroupProps {
   group: GroupSummary;

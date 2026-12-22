@@ -1,11 +1,11 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { GENERAL_THREAD_FILE_PATH } from '../../../shared/api';
-import { GitHubDialog } from './github-dialog';
-import { saveReviewDraft } from '../../lib/session-head';
-import type { GitHubDetails } from '../../lib/api';
-import { makeComment, makeThread } from '../../test/wire';
+import { GENERAL_THREAD_FILE_PATH } from '../../../shared/api/index.js';
+import { GitHubDialog } from './github-dialog.js';
+import { saveReviewDraft } from '../../lib/session-head.js';
+import type { GitHubDetails } from '../../lib/api.js';
+import { makeComment, makeThread } from '../../test/wire.js';
 
 const details: GitHubDetails = {
   prNumber: 671,
@@ -38,8 +38,8 @@ function renderDialog(shown = threads) {
       threads={shown}
       sessionId="s1"
       reviewInProgress={false}
-      onPulled={vi.fn()}
-      onClose={vi.fn()}
+      onPulled={vi.fn<() => void>()}
+      onClose={vi.fn<() => void>()}
     />,
   );
 }
@@ -63,7 +63,7 @@ describe('the review summary', () => {
 
     await user.click(screen.getByRole('button', { name: 'Write a summary' }));
 
-    const box = screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement;
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' });
     expect(box.value).toBe('The migration has no rollback.');
   });
 
@@ -71,7 +71,7 @@ describe('the review summary', () => {
     saveReviewDraft('s1', { summary: 'Edited before the update.', event: 'COMMENT', deselected: [], included: [] });
     renderDialog();
 
-    const box = screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement;
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' });
     expect(box.value).toBe('Edited before the update.');
   });
 

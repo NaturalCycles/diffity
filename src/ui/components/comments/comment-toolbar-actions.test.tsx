@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import { act } from 'react';
-import { CommentToolbarActions } from './comment-toolbar-actions';
-import type { CommentThread } from './types';
+import { CommentToolbarActions } from './comment-toolbar-actions.js';
+import type { CommentThread } from './types.js';
 
 function thread(id: string, filePath: string): CommentThread {
   return {
@@ -20,7 +20,7 @@ function thread(id: string, filePath: string): CommentThread {
 }
 
 function renderToolbar() {
-  const onScrollToThread = vi.fn();
+  const onScrollToThread = vi.fn<(threadId: string, filePath: string) => void>();
   render(
     <CommentToolbarActions
       threads={[thread('a', 'a.ts'), thread('b', 'b.ts'), thread('c', 'c.ts')]}

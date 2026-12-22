@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { GENERAL_THREAD_FILE_PATH, isThreadResolved, DEFAULT_AUTHOR } from './types';
-import type { CommentThread as CommentThreadType } from './types';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import { CommentForm } from './comment-form';
-import { CommentIcon } from '../icons/comment-icon';
-import { ThreadBadge } from '../ui/thread-badge';
-import { ThreadCard } from './thread-card';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { GENERAL_THREAD_FILE_PATH, isThreadResolved, DEFAULT_AUTHOR } from './types.js';
+import type { CommentThread as CommentThreadType } from './types.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import { CommentForm } from './comment-form.js';
+import { CommentIcon } from '../icons/comment-icon.js';
+import { ThreadBadge } from '../ui/thread-badge.js';
+import { ThreadCard } from './thread-card.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface GeneralCommentsProps {
   threads: CommentThreadType[];
@@ -30,7 +30,7 @@ export function GeneralComments(props: GeneralCommentsProps) {
           onClick={() => setIsExpanded(!isExpanded)}
           className="text-[10px] w-5 h-5 shrink-0 flex items-center justify-center text-text-muted cursor-pointer"
         >
-          {isExpanded ? '\u25bc' : '\u25b6'}
+          {isExpanded ? '\u25BC' : '\u25B6'}
         </button>
         <button
           onClick={() => setIsExpanded(!isExpanded)}
@@ -62,11 +62,11 @@ export function GeneralComments(props: GeneralCommentsProps) {
             <div className="p-3">
               <CommentForm
                 onSubmit={(body) => {
-                  commentActions.addThread(GENERAL_THREAD_FILE_PATH, 'new', 0, 0, body, DEFAULT_AUTHOR);
+                  void commentActions.addThread(GENERAL_THREAD_FILE_PATH, 'new', 0, 0, body, DEFAULT_AUTHOR);
                   setShowForm(false);
                 }}
                 onAsk={(body) => {
-                  commentActions.addThread(GENERAL_THREAD_FILE_PATH, 'new', 0, 0, body, DEFAULT_AUTHOR, undefined, true);
+                  void commentActions.addThread(GENERAL_THREAD_FILE_PATH, 'new', 0, 0, body, DEFAULT_AUTHOR, undefined, true);
                   setShowForm(false);
                 }}
                 onCancel={() => setShowForm(false)}

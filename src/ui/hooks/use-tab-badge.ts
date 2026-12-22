@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { addBadge, titleWithCount, toHref } from '../lib/favicon-badge';
-import { apiRequest } from '../lib/request';
+import { addBadge, titleWithCount, toHref } from '../lib/favicon-badge.js';
+import { apiRequest } from '../lib/request.js';
 
 /** Marks the browser tab and its title while `count` answers wait unseen. */
 export function useTabBadge(count: number): void {
@@ -29,15 +29,14 @@ export function useTabBadge(count: number): void {
     }
 
     let cancelled = false;
+    // oxlint-disable-next-line func-style -- an arrow keeps the narrowing of `link` above
     const badge = (svg: string): void => {
       if (!cancelled) {
         link.setAttribute('href', toHref(addBadge(svg)));
       }
     };
 
-    if (plainSvg.current !== null) {
-      badge(plainSvg.current);
-    } else {
+    if (plainSvg.current === null) {
       void apiRequest(href)
         .then(res => (res.ok ? res.text() : Promise.reject(new Error(res.statusText))))
         .then(svg => {
@@ -45,6 +44,8 @@ export function useTabBadge(count: number): void {
           badge(svg);
         })
         .catch(() => {});
+    } else {
+      badge(plainSvg.current);
     }
 
     return () => {

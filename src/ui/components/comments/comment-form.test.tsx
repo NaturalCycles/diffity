@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CommentForm } from './comment-form';
+import { CommentForm } from './comment-form.js';
 
 afterEach(cleanup);
 
@@ -37,6 +37,7 @@ describe('the comment box', () => {
 
   it('holds the text while the save is under way, and empties once it is saved', async () => {
     const user = userEvent.setup({ delay: null });
+    // oxlint-disable-next-line func-style -- reassigned once the real function exists
     let release = () => {};
     const saves: string[] = [];
     render(

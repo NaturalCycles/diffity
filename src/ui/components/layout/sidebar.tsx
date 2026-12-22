@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DiffFile } from '../../../shared/parser';
-import { getFilePath } from '../../lib/diff-utils';
-import { FileTree } from '../tree/file-tree';
-import type { FileTreeHandle } from '../tree/file-tree';
-import { SidebarIcon } from '../icons/sidebar-icon';
-import { SearchIcon } from '../icons/search-icon';
-import { XIcon } from '../icons/x-icon';
-import { CommentIcon } from '../icons/comment-icon';
-import { CollapseAllIcon } from '../icons/collapse-all-icon';
-import { ExpandAllIcon } from '../icons/expand-all-icon';
-import { ListOrderedIcon } from '../icons/list-ordered-icon';
-import { ReviewOrderList } from '../diff/review-order-list';
-import type { TourFileStop } from '../../lib/tour-order';
-import { isNarrowScreen } from '../../hooks/use-narrow-screen';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import { getFilePath } from '../../lib/diff-utils.js';
+import { FileTree } from '../tree/file-tree.js';
+import type { FileTreeHandle } from '../tree/file-tree.js';
+import { SidebarIcon } from '../icons/sidebar-icon.js';
+import { SearchIcon } from '../icons/search-icon.js';
+import { XIcon } from '../icons/x-icon.js';
+import { CommentIcon } from '../icons/comment-icon.js';
+import { CollapseAllIcon } from '../icons/collapse-all-icon.js';
+import { ExpandAllIcon } from '../icons/expand-all-icon.js';
+import { ListOrderedIcon } from '../icons/list-ordered-icon.js';
+import { ReviewOrderList } from '../diff/review-order-list.js';
+import type { TourFileStop } from '../../lib/tour-order.js';
+import { isNarrowScreen } from '../../hooks/use-narrow-screen.js';
 
 interface SidebarProps {
   files: DiffFile[];
@@ -76,13 +76,13 @@ export function Sidebar(props: SidebarProps) {
     });
   }, [files, search, commentedFilesOnly, commentCountsByFile]);
 
-  const handleTreeFileClick = (path: string) => {
+  function handleTreeFileClick(path: string) {
     if (commentedFilesOnly && commentCountsByFile.has(path)) {
       onCommentedFileClick(path);
       return;
     }
     onFileClick(path);
-  };
+  }
 
   if (collapsed) {
     return (
@@ -195,7 +195,7 @@ export function Sidebar(props: SidebarProps) {
       {inReviewOrder ? (
         <ReviewOrderList
           files={visibleFiles}
-          stops={reviewOrder!.stops}
+          stops={reviewOrder.stops}
           activeFile={activeFile}
           reviewedFiles={reviewedFiles}
           commentCountsByFile={commentCountsByFile}

@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import type { DiffFile } from '../../../shared/parser';
-import { ReviewOrderList } from './review-order-list';
-import type { TourFileStop } from '../../lib/tour-order';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import { ReviewOrderList } from './review-order-list.js';
+import type { TourFileStop } from '../../lib/tour-order.js';
 
 function file(path: string): DiffFile {
   return {
@@ -28,7 +28,7 @@ function renderList(stops: Map<string, TourFileStop>) {
       activeFile={null}
       reviewedFiles={new Set()}
       commentCountsByFile={new Map()}
-      onFileClick={vi.fn()}
+      onFileClick={vi.fn<(path: string) => void>()}
     />,
   );
 }

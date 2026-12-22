@@ -1,5 +1,6 @@
-import { advanceSession, type ReviewEvent } from './api';
-import { appBase } from './base';
+import { advanceSession } from './api.js';
+import type { ReviewEvent } from './api.js';
+import { appBase } from './base.js';
 
 /** The same view of another session: the page is served under `/s/<session>`, and the rest of the URL carries over. */
 export function sessionHref(
@@ -13,12 +14,12 @@ export function sessionHref(
 
 /** Replaced in tests, where the page cannot leave. */
 export const navigation = {
-  replace: (href: string) => window.location.replace(href),
-  assign: (href: string) => window.location.assign(href),
+  replace: (href: string) => globalThis.location.replace(href),
+  assign: (href: string) => globalThis.location.assign(href),
 };
 
 export function goToSession(sessionId: string): void {
-  navigation.replace(sessionHref(sessionId, window.location));
+  navigation.replace(sessionHref(sessionId, globalThis.location));
 }
 
 /**

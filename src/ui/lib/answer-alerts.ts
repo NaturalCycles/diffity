@@ -1,5 +1,5 @@
-import type { Comment, CommentThread } from '../components/comments/types';
-import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types';
+import type { Comment, CommentThread } from '../components/comments/types.js';
+import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types.js';
 
 export interface AnswerAlert {
   threadId: string;

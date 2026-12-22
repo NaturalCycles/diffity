@@ -1,34 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import {
-  isAuthorType,
-  isCommentKind,
-  isCommentSide,
-  isPostedReviewEvent,
-  isThreadStatus,
-  isTourStatus,
-  isTourStepKind,
-  isRecheckVerdict,
-  type Comment,
-  type AskState,
-  type CommentAuthor,
-  type CommentKind,
-  type CommentSide,
-  type CommentThread,
-  type FileGroup,
-  type GroupExample,
-  type PostedReview,
-  type Recheck,
-  type RecheckVerdict,
-  type PostedReviewEvent,
-  type ReviewRun,
-  type ReviewState,
-  type ThreadStatus,
-  type Tour,
-  type TourStatus,
-  type TourStep,
-  type TourStepChange,
-  type TourStepKind,
-} from '../shared/api/index.js';
+import { isAuthorType, isCommentKind, isCommentSide, isPostedReviewEvent, isThreadStatus, isTourStatus, isTourStepKind, isRecheckVerdict } from '../shared/api/index.js';
+import type { Comment, AskState, CommentAuthor, CommentKind, CommentSide, CommentThread, FileGroup, GroupExample, PostedReview, Recheck, RecheckVerdict, PostedReviewEvent, ReviewRun, ReviewState, ThreadStatus, Tour, TourStatus, TourStep, TourStepChange, TourStepKind } from '../shared/api/index.js';
 import type { Db, Queryable } from './db.js';
 import { REVIEW_STALE_MS } from './live.js';
 
@@ -188,7 +160,9 @@ const SESSION_FROM = `
 const SESSION_SELECT = `SELECT ${SESSION_COLUMNS} ${SESSION_FROM}`;
 
 /** Epoch milliseconds of a column that holds an ISO time as text. */
-const isoMs = (column: string): string => `(extract(epoch from (${column})::timestamptz) * 1000)::bigint`;
+function isoMs(column: string): string {
+  return `(extract(epoch from (${column})::timestamptz) * 1000)::bigint`;
+}
 
 /**
  * When session `s` was last updated, in epoch milliseconds: the newest time anything was written to it or to its
@@ -233,7 +207,7 @@ function reviewState(row: Parameters<typeof reviewRun>[0], now: number): ReviewS
     }
     return now - Date.parse(row.review_queued_at) >= REVIEW_STALE_MS ? 'stale' : 'queued';
   }
-  return row.review_finished_at !== null ? 'done' : 'none';
+  return row.review_finished_at === null ? 'none' : 'done';
 }
 
 export function prSessionSummary(session: ReviewSessionRecord): PrSessionSummary {
@@ -380,7 +354,7 @@ export function prKey(owner: string, repo: string, number: number): string {
 
 /** `%` and `_` in a prefix would otherwise widen the match. */
 function likePrefix(prefix: string): string {
-  return prefix.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_') + '%';
+  return prefix.replaceAll('\\', String.raw`\\`).replaceAll('%', String.raw`\%`).replaceAll('_', String.raw`\_`) + '%';
 }
 
 /**
@@ -747,7 +721,7 @@ export class Reviews {
         WHERE session_id = $1 AND user_id = $2 AND submitted_pending AND submitted_review_id IS NOT NULL`,
       [sessionId, userId],
     );
-    return rows.map(row => Number(row.id));
+    return rows.map(row => row.id);
   }
 
   /**
@@ -904,6 +878,7 @@ export class Reviews {
     return rows.map(row => rowToThread(row, comments.get(row.id) ?? []));
   }
 
+  // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
   async addReply(
     userId: string,
     threadId: string,
@@ -1277,7 +1252,7 @@ export class Reviews {
   }
 }
 
-type SessionOf = { userId: string; sessionId: string };
+interface SessionOf { userId: string; sessionId: string }
 
 /**
  * For `copySessionReview`: the threads and their comments, in their order, under new ids. A thread
@@ -1422,6 +1397,7 @@ async function stepInSession(tx: Queryable, userId: string, sessionId: string, s
   return found !== undefined;
 }
 
+// oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
 async function insertComment(
   tx: Queryable,
   userId: string,

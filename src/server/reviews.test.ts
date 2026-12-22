@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import type { Db } from './db.js';
-import { AmbiguousIdError, Reviews, reviewRun, type ReviewSessionRecord } from './reviews.js';
+import { AmbiguousIdError, Reviews, reviewRun } from './reviews.js';
+import type { ReviewSessionRecord } from './reviews.js';
 import { REVIEW_STALE_MS } from './live.js';
 import { Users, WEB_SESSION_MAX_AGE_SECONDS, WebSessions } from './users.js';
 import { memoryDb } from './test/helpers.js';
+import type { CommentThread, ReviewRun } from '../shared/api/index.js';
 
 let db: Db;
 let reviews: Reviews;
@@ -31,7 +33,7 @@ afterEach(async () => {
   await db.close();
 });
 
-function thread(userId = alice, sessionId = session.id) {
+ async function thread(userId = alice, sessionId = session.id): Promise<CommentThread> {
   return reviews.createThread({
     userId, sessionId, filePath: 'a.ts', side: 'new', startLine: 1, endLine: 2, body: 'Finding', author: agent,
   });
@@ -56,15 +58,15 @@ describe('users', () => {
 
   it('keeps only a hash of the web session cookie, and honours expiry and sign-out', async () => {
     const sessions = new WebSessions(db);
-    const token = await sessions.create(alice, 1_000);
+    const token = await sessions.create(alice, 1000);
     expect(JSON.stringify(await db.query('SELECT * FROM web_sessions'))).not.toContain(token);
-    expect(await sessions.userFor(token, 2_000)).toBe(alice);
-    expect(await sessions.userFor(token, 1_000 + WEB_SESSION_MAX_AGE_SECONDS * 1000 + 1)).toBeNull();
+    expect(await sessions.userFor(token, 2000)).toBe(alice);
+    expect(await sessions.userFor(token, 1000 + WEB_SESSION_MAX_AGE_SECONDS * 1000 + 1)).toBeNull();
     expect(await sessions.userFor(undefined)).toBeNull();
     expect(await sessions.userFor('forged')).toBeNull();
     await sessions.destroy(token);
     await sessions.destroy(undefined);
-    expect(await sessions.userFor(token, 2_000)).toBeNull();
+    expect(await sessions.userFor(token, 2000)).toBeNull();
   });
 });
 
@@ -164,10 +166,16 @@ describe('threads', () => {
 
 describe('a review’s state', () => {
   const now = Date.parse('2026-10-07T12:00:00Z');
-  const at = (ms: number) => new Date(now - ms).toISOString();
-  const row = (fields: Partial<Parameters<typeof reviewRun>[0]>) => reviewRun({
+  
+function at(ms: number): string {
+    return new Date(now - ms).toISOString();
+  }
+  
+function row(fields: Partial<Parameters<typeof reviewRun>[0]>): ReviewRun {
+    return reviewRun({
     review_started_at: null, review_finished_at: null, review_note: '', review_queued_at: null, review_claim_expires_at: null, ...fields,
   }, now);
+  }
 
   it('is none until something happens, and done once a review finished', () => {
     expect(row({})).toEqual({ state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '', update: null });
@@ -251,17 +259,23 @@ describe('file groups', () => {
 });
 
 describe('carrying a review to a newer head', () => {
-  const at = async (head: string) => (await reviews.findOrCreateSession({
+  async function at(head: string): Promise<ReviewSessionRecord> {
+    return (await reviews.findOrCreateSession({
     userId: alice, owner: 'acme', repo: 'widgets', kind: 'pr', prNumber: 4, prMeta: null,
     baseSha: 'a'.repeat(40), headSha: head.repeat(40),
   })).session;
-  const reviewed = async (head: string) => {
+  }
+  
+async function reviewed(head: string): Promise<ReviewSessionRecord> {
     const reviewedSession = await at(head);
     await reviews.startReview(alice, reviewedSession.id, '');
     await reviews.finishReview(alice, reviewedSession.id);
     return reviewedSession;
-  };
-  const updateFrom = async (id: string) => (await reviews.getSession(alice, id))?.updateFromSha;
+  }
+  
+async function updateFrom(id: string): Promise<string | null | undefined> {
+    return (await reviews.getSession(alice, id))?.updateFromSha;
+  }
 
   it('marks the moved threads as carried to the new head, and records the head of the finished review', async () => {
     const first = await reviewed('1');

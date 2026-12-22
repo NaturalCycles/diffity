@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback, useRef, useImperativeHandle, forwardRef } from 'react';
-import type { DiffFile } from '../../../shared/parser';
+import type { DiffFile } from '../../../shared/parser/index.js';
 import {
   buildFileTree,
   collapseSingleChildDirs,
@@ -7,8 +7,8 @@ import {
   filterTree,
   filterTreeToPaths,
   collectAllDirPaths,
-} from '../../lib/file-tree';
-import { FileTreeItem } from './file-tree-item';
+} from '../../lib/file-tree.js';
+import { FileTreeItem } from './file-tree-item.js';
 
 interface FileTreeProps {
   files: DiffFile[];
@@ -106,11 +106,7 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileT
     <div className="flex-1 overflow-y-auto py-1">
       {displayTree.length === 0 ? (
         <div className="px-4 py-6 text-center text-xs text-text-muted">
-          {search
-            ? 'No matching files'
-            : commentedFilesOnly
-              ? 'No files with open comments'
-              : 'No files'}
+          {emptyMessage(search, commentedFilesOnly)}
         </div>
       ) : (
         displayTree.map(node => (
@@ -130,3 +126,10 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileT
     </div>
   );
 });
+
+function emptyMessage(search: string, commentedFilesOnly: boolean): string {
+  if (search) {
+    return 'No matching files';
+  }
+  return commentedFilesOnly ? 'No files with open comments' : 'No files';
+}

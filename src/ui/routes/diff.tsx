@@ -1,10 +1,10 @@
 import { useRouteError } from "react-router";
-import type { Route } from "./+types/diff";
-import { queryClient } from "../lib/query-client";
-import { diffOptions } from "../queries/diff";
-import { repoInfoOptions } from "../queries/info";
-import { DiffPage } from "../components/diff/diff-page";
-import { ErrorPage } from "../components/error-page";
+import type { Route } from "./+types/diff.js";
+import { queryClient } from "../lib/query-client.js";
+import { diffOptions } from "../queries/diff.js";
+import { repoInfoOptions } from "../queries/info.js";
+import { DiffPage } from "../components/diff/diff-page.js";
+import { ErrorPage } from "../components/error-page.js";
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   const url = new URL(request.url);
@@ -19,7 +19,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   return { theme, view };
 }
 
-export default function DiffRoute({ loaderData }: Route.ComponentProps) {
+export default function DiffRoute() {
   return <DiffPage />;
 }
 
@@ -30,7 +30,7 @@ export function ErrorBoundary() {
     <ErrorPage
       error={error}
       actions={[
-        { label: "Reload page", primary: true, onClick: () => window.location.reload() },
+        { label: "Reload page", primary: true, onClick: () => globalThis.location.reload() },
       ]}
     />
   );

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import type { DiffFile, DiffLine } from '../../shared/parser';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { DiffFile, DiffLine } from '../../shared/parser/index.js';
 import {
   buildEntryKey,
   evictOldest,
@@ -9,7 +9,7 @@ import {
   loadViewedFiles,
   reconcileViewed,
   saveViewedFiles,
-} from './viewed-storage';
+} from './viewed-storage.js';
 
 function makeLine(type: DiffLine['type'], content: string, oldLineNumber: number | null, newLineNumber: number | null): DiffLine {
   return { type, content, oldLineNumber, newLineNumber };
@@ -56,7 +56,7 @@ describe('hashString', () => {
   });
 
   it('handles the empty string', () => {
-    expect(typeof hashString('')).toBe('string');
+    expect(hashString('')).toBeTypeOf('string');
   });
 });
 
@@ -182,13 +182,13 @@ describe('evictOldest', () => {
 describe('localStorage round-trip', () => {
   beforeEach(() => {
     const store = new Map<string, string>();
-    // vitest runs these in the node environment, so stand up a minimal localStorage.
-    (globalThis as { localStorage?: unknown }).localStorage = {
+    // A fresh store per test; jsdom's own localStorage would carry entries over between tests.
+    vi.stubGlobal('localStorage', {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => void store.set(key, value),
       removeItem: (key: string) => void store.delete(key),
       clear: () => store.clear(),
-    };
+    });
   });
 
   it('returns an empty map when nothing is stored', () => {

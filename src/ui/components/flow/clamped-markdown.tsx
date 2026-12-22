@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { CLAMPED_HEIGHT, exceedsClamp } from '../../lib/clamp';
-import { cn } from '../../lib/cn';
-import { MarkdownContent } from '../layout/markdown-content';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+import { CLAMPED_HEIGHT, exceedsClamp } from '../../lib/clamp.js';
+import { cn } from '../../lib/cn.js';
+import { MarkdownContent } from '../layout/markdown-content.js';
 
 /** The last line fades out, so a cut-off comment does not read as one that ends there. */
 const FADE = 'linear-gradient(to bottom, black 70%, transparent)';
@@ -57,6 +58,7 @@ function useExceedsClamp(ref: RefObject<HTMLElement | null>): boolean {
     if (!element) {
       return;
     }
+    // oxlint-disable-next-line func-style -- an arrow keeps the narrowing of `element` above
     const measure = () => setExceeds(exceedsClamp(element));
     measure();
     if (typeof ResizeObserver === 'undefined') {

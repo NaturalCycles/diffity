@@ -1,6 +1,6 @@
-import { cn } from '../../lib/cn';
-import { PlusIcon } from '../icons/plus-icon';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { cn } from '../../lib/cn.js';
+import { PlusIcon } from '../icons/plus-icon.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface CommentLineNumberProps {
   lineNumber: number | null;

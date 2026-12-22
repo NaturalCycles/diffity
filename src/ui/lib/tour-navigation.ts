@@ -16,7 +16,7 @@ export function nextTourStep(stepIndex: number, total: number): number | null {
   return stepIndex + 1;
 }
 
-export function prevTourStep(stepIndex: number, total: number): number | null {
+export function prevTourStep(stepIndex: number, _total: number): number | null {
   if (stepIndex <= 0) {
     return null;
   }

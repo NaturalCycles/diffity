@@ -1,4 +1,4 @@
-import type { DiffFile, DiffHunk, DiffLine } from '../../shared/parser';
+import type { DiffFile, DiffHunk, DiffLine } from '../../shared/parser/index.js';
 
 /** A file with this many changed lines or fewer is shown in place in the brief rather than in the diff. */
 export const IN_PLACE_LINE_LIMIT = 40;
@@ -18,13 +18,17 @@ export function opensInPlace(file: DiffFile | undefined): boolean {
  * the lines is outside the hunks.
  */
 export function changeLines(hunks: DiffHunk[], startLine: number, endLine: number): DiffLine[] | null {
-  const inRange = (number: number | null) => number !== null && number >= startLine && number <= endLine;
-  const lines: DiffLine[] = [];
+  function inRange(number: number | null) {
+    return number !== null && number >= startLine && number <= endLine;
+  }
+  
+const lines: DiffLine[] = [];
   const seen = new Set<number>();
   for (const hunk of hunks) {
     let last = hunk.newStart - 1;
     let index = 0;
-    const take = (line: DiffLine) => {
+    
+function take(line: DiffLine) {
       if (line.newLineNumber !== null) {
         last = line.newLineNumber;
         seen.add(line.newLineNumber);
@@ -32,8 +36,9 @@ export function changeLines(hunks: DiffHunk[], startLine: number, endLine: numbe
       if (inRange(line.newLineNumber)) {
         lines.push(line);
       }
-    };
-    while (index < hunk.lines.length) {
+    }
+    
+while (index < hunk.lines.length) {
       if (hunk.lines[index].type !== 'delete') {
         take(hunk.lines[index++]);
         continue;

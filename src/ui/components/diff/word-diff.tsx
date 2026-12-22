@@ -1,5 +1,5 @@
-import type { DiffLine } from '../../../shared/parser';
-import type { SyntaxToken } from '../../lib/syntax-token';
+import type { DiffLine } from '../../../shared/parser/index.js';
+import type { SyntaxToken } from '../../lib/syntax-token.js';
 
 interface WordDiffProps {
   line: DiffLine;

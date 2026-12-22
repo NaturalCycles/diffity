@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CHANGELOG, firstVisitSeenId, newestId, unreadCount, type ChangelogEntry } from './changelog.js';
+import { CHANGELOG, firstVisitSeenId, newestId, unreadCount } from './changelog.js';
+import type { ChangelogEntry } from './changelog.js';
 
 describe('the changelog', () => {
   it('lists unique ids, newest first, with dates that never go forward', () => {

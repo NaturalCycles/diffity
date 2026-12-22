@@ -4,22 +4,10 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  connectAgent,
-  fakeUiDir,
-  login,
-  makeFixture,
-  pkcePair,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type FakeRepo,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { connectAgent, fakeUiDir, login, makeFixture, pkcePair, removeDir, startFakeGitHub, startTestServer, tempDir, requestUrl } from './test/helpers.js';
+import type { FakeGitHub, FakeRepo, Fixture, TestServer } from './test/helpers.js';
 import type { LookupFunction } from 'node:net';
+import type { LookupAddress } from 'node:dns';
 import { isPublicAddress, publicLookup } from './outbound.js';
 import { RepoPolicy } from './repo-policy.js';
 
@@ -65,7 +53,7 @@ beforeAll(async () => {
   ]);
   dataDir = tempDir('security');
   const routineFetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    fired.push({ url: String(input), init });
+    fired.push({ url: requestUrl(input), init });
     return fireAnswer();
   }) as typeof fetch;
   server = await startTestServer(
@@ -168,7 +156,7 @@ describe('agents on Settings', () => {
     expect(disconnected.status).toBe(303);
     expect(disconnected.headers.get('location')).toBe('/settings?saved=connected-agents#connected-agents');
     expect(await mcpStatus(agent.accessToken)).toBe(401);
-    expect((await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId })).json.error)
+    expect((await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId })).json['error'])
       .toBe('invalid_grant');
 
     const revoked = await form('/settings/automation-tokens/revoke', { name: 'nightly routine' });
@@ -203,8 +191,8 @@ describe('agent credentials after the sign-in rule changes', () => {
       expect(await mcpStatus(agent.accessToken)).toBe(401);
       expect(await mcpStatus(automation.token)).toBe(401);
       const refreshed = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
-      expect(refreshed.json.error).toBe('invalid_grant');
-      expect(refreshed.json.error_description).toContain('may no longer sign in');
+      expect(refreshed.json['error']).toBe('invalid_grant');
+      expect(refreshed.json['error_description']).toContain('may no longer sign in');
       expect(await mcpStatus((await connectAgent(server.base, aliceCookie, 'Second Alice Agent')).accessToken)).toBe(200);
     } finally {
       server.config.allowedEmails.length = 0;
@@ -216,9 +204,9 @@ describe('agent credentials after the sign-in rule changes', () => {
     const fresh = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
     expect(fresh.status).toBe(200);
     await server.db.query('UPDATE oauth_tokens SET approved_at = approved_at - $2 WHERE client_id = $1', [agent.clientId, 181 * 24 * 3600]);
-    const old = await token({ grant_type: 'refresh_token', refresh_token: fresh.json.refresh_token as string, client_id: agent.clientId });
-    expect(old.json.error).toBe('invalid_grant');
-    expect(old.json.error_description).toContain('connect again to approve it');
+    const old = await token({ grant_type: 'refresh_token', refresh_token: fresh.json['refresh_token'] as string, client_id: agent.clientId });
+    expect(old.json['error']).toBe('invalid_grant');
+    expect(old.json['error_description']).toContain('connect again to approve it');
   });
 
   it('should revoke every token of a connection whose used refresh token is presented again', async () => {
@@ -227,18 +215,18 @@ describe('agent credentials after the sign-in rule changes', () => {
     expect(first.status).toBe(200);
     await server.db.query('UPDATE oauth_tokens SET used_at = used_at - 60 WHERE used_at IS NOT NULL');
     const replay = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
-    expect(replay.json.error).toBe('invalid_grant');
-    expect(await mcpStatus(first.json.access_token as string)).toBe(401);
-    const next = await token({ grant_type: 'refresh_token', refresh_token: first.json.refresh_token as string, client_id: agent.clientId });
-    expect(next.json.error).toBe('invalid_grant');
+    expect(replay.json['error']).toBe('invalid_grant');
+    expect(await mcpStatus(first.json['access_token'] as string)).toBe(401);
+    const next = await token({ grant_type: 'refresh_token', refresh_token: first.json['refresh_token'] as string, client_id: agent.clientId });
+    expect(next.json['error']).toBe('invalid_grant');
   });
 
   it('should refuse a refresh token used again at once and keep the connection', async () => {
     const agent = await connectAgent(server.base, aliceCookie, 'Two Processes');
     const first = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
     const again = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
-    expect(again.json.error).toBe('invalid_grant');
-    expect(await mcpStatus(first.json.access_token as string)).not.toBe(401);
+    expect(again.json['error']).toBe('invalid_grant');
+    expect(await mcpStatus(first.json['access_token'] as string)).not.toBe(401);
   });
 });
 
@@ -251,7 +239,7 @@ describe('revoking beside a refresh', () => {
     ]);
     expect(await mcpStatus(agent.accessToken)).toBe(401);
     if (refresh.status === 200) {
-      expect(await mcpStatus(refresh.json.access_token as string)).toBe(401);
+      expect(await mcpStatus(refresh.json['access_token'] as string)).toBe(401);
     }
   });
 });
@@ -369,9 +357,13 @@ describe('public addresses', () => {
 });
 
 describe('the lookup of an outbound connection', () => {
-  const resolveTo = (address: string): LookupFunction => (_hostname, _options, callback) => callback(null, address, 4);
-  const lookedUp = (lookup: LookupFunction) =>
-    new Promise<string>(resolve => lookup('routine.example', {}, (err, address) => resolve(err ? err.message : String(address))));
+  function resolveTo(address: string): LookupFunction {
+    return (_hostname, _options, callback) => callback(null, address, 4);
+  }
+  
+ async function lookedUp(lookup: LookupFunction): Promise<string> {
+    return new Promise<string>(resolve => lookup('routine.example', {}, (err, address) => resolve(err ? err.message : addressText(address))));
+  }
 
   it('should fail when the host resolves to a private address', async () => {
     expect(await lookedUp(publicLookup(resolveTo('10.0.0.5')))).toBe('routine.example resolves to 10.0.0.5, which is not a public address');
@@ -434,7 +426,7 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
 async function ok<T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
   const result = await call(client, name, args);
   if (result.isError) {
-    throw new Error(`${name} failed: ${result.content[0]?.text}`);
+    throw new TypeError(`${name} failed: ${result.content[0]?.text}`);
   }
   return JSON.parse(result.content[0]?.text ?? '') as T;
 }
@@ -454,7 +446,7 @@ async function mcpStatus(bearer: string): Promise<number> {
   return res.status;
 }
 
-function form(path: string, fields: Record<string, string>, cookie = aliceCookie, site = 'same-origin'): Promise<Response> {
+ async function form(path: string, fields: Record<string, string>, cookie = aliceCookie, site = 'same-origin'): Promise<Response> {
   return fetch(`${server.base}${path}`, {
     method: 'POST',
     redirect: 'manual',
@@ -472,7 +464,7 @@ async function token(body: Record<string, string>): Promise<{ status: number; js
   return { status: res.status, json: (await res.json()) as Record<string, unknown> };
 }
 
-function registerClient(redirectUri: string): Promise<Response> {
+ async function registerClient(redirectUri: string): Promise<Response> {
   return fetch(`${server.base}/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -493,4 +485,8 @@ async function consentPage(redirectUri: string, clientName: string): Promise<str
   })}`, { headers: { cookie: aliceCookie } });
   expect(page.status).toBe(200);
   return page.text();
+}
+
+function addressText(address: string | LookupAddress[]): string {
+  return typeof address === 'string' ? address : address.map(entry => entry.address).join(',');
 }

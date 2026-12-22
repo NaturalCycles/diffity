@@ -1,16 +1,16 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { parseDiff } from '../../../shared/parser';
-import type { CommentThread, DiffResponse, RepoInfoResponse, ReviewRequestResponse, ReviewRun, ReviewState } from '../../../shared/api';
-import { makeThread, makeComment } from '../../test/wire';
+import { parseDiff } from '../../../shared/parser/index.js';
+import type { CommentThread, DiffResponse, RepoInfoResponse, ReviewRequestResponse, ReviewRun, ReviewState } from '../../../shared/api/index.js';
+import { makeThread, makeComment, requestUrl } from '../../test/wire.js';
+import { DiffPage } from './diff-page.js';
 
-vi.mock('../../hooks/use-highlighter', () => ({
+vi.mock('../../hooks/use-highlighter.js', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
 }));
 
-import { DiffPage } from './diff-page';
 
 const RAW_DIFF = `diff --git a/src/greeter.ts b/src/greeter.ts
 index 1111111..2222222 100644
@@ -60,15 +60,15 @@ let threads: CommentThread[];
 let posted: string[];
 let queryClient: QueryClient;
 
-function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = requestUrl(input);
   const { pathname } = new URL(url, 'http://localhost');
   const method = (init?.method ?? 'GET').toUpperCase();
   if (pathname === '/api/review-request' && method === 'POST') {
     posted.push(pathname);
     const queued: ReviewRun = { ...run('queued'), queuedAt: new Date().toISOString(), startedAt: info.review?.startedAt ?? null, doneAt: info.review?.doneAt ?? null };
     info = { ...info, review: queued };
-    return Promise.resolve(Response.json({ ...queued, sessionId: 's1' } satisfies ReviewRequestResponse));
+    return Response.json({ ...queued, sessionId: 's1' } satisfies ReviewRequestResponse);
   }
   const answers: Record<string, unknown> = {
     '/api/info': info,
@@ -78,9 +78,9 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     '/api/live/status': { listening: true, lastPollAt: new Date().toISOString(), working: 0, calledAt: null, callFailedAt: null, routine: false },
   };
   if (!(pathname in answers)) {
-    return Promise.resolve(Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 }));
+    return Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 });
   }
-  return Promise.resolve(Response.json(answers[pathname]));
+  return Response.json(answers[pathname]);
 }
 
 class InertResizeObserver {
@@ -89,22 +89,14 @@ class InertResizeObserver {
   disconnect() {}
 }
 
-beforeAll(() => {
+beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InertResizeObserver);
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1200);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     width: 1200, height: 800, top: 0, left: 0, bottom: 800, right: 1200, x: 0, y: 0,
     toJSON: () => ({}),
-  } as DOMRect);
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
-
-beforeEach(() => {
+  });
   posted = [];
   threads = [agentFinding];
   info = infoWith({ ...run('done'), startedAt: '2026-12-10T09:00:00.000Z', doneAt: '2026-12-10T10:00:00.000Z' });
@@ -114,6 +106,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient?.clear();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function mountPage(url: string) {
@@ -152,7 +149,7 @@ describe.each(['flow', 'diff'] as const)('a reviewed session in the %s', mode =>
     if (mode === 'flow') {
       expect(await screen.findByTestId('review-waiting')).toBeTruthy();
     } else {
-      await waitFor(() => expect(screen.getByTestId('review-banner').dataset.state).toBe('queued'));
+      await waitFor(() => expect(screen.getByTestId('review-banner').dataset['state']).toBe('queued'));
     }
     openMenu();
     expect(screen.queryByRole('button', { name: REVIEW_AGAIN })).toBeNull();
@@ -178,7 +175,7 @@ describe('an unreviewed session', () => {
     mountPage('/diff?mode=diff');
     await loaded();
 
-    expect(screen.getByTestId('review-banner').dataset.state).toBe('none');
+    expect(screen.getByTestId('review-banner').dataset['state']).toBe('none');
     openMenu();
     expect(screen.queryByRole('button', { name: REVIEW_AGAIN })).toBeNull();
     expect(screen.queryByTestId('review-next-step')).toBeNull();

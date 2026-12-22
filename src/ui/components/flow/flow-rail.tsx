@@ -1,12 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import type { FlowItem, FlowItemKind } from '../../lib/flow-items';
-import type { FlowScreen } from '../../hooks/use-flow';
-import { cn } from '../../lib/cn';
-import { ChangeBadge } from './change-badge';
-import { moveSection } from '../../lib/flow-section-order';
-import { GripVerticalIcon } from '../icons/grip-vertical-icon';
-import { menuItemClass } from '../layout/options-menu';
-import { SeverityChip } from './severity-chip';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { DragEvent, KeyboardEvent } from 'react';
+import type { FlowItem, FlowItemKind } from '../../lib/flow-items.js';
+import type { FlowScreen } from '../../hooks/use-flow.js';
+import { cn } from '../../lib/cn.js';
+import { ChangeBadge } from './change-badge.js';
+import { moveSection } from '../../lib/flow-section-order.js';
+import { GripVerticalIcon } from '../icons/grip-vertical-icon.js';
+import { menuItemClass } from '../layout/options-menu.js';
+import { SeverityChip } from './severity-chip.js';
 
 interface FlowRailProps {
   items: FlowItem[];
@@ -37,6 +38,8 @@ const headingClass = 'px-2.5 pt-4 pb-2 text-xs font-semibold uppercase tracking-
 /** A click that ends a drag in some browsers comes this soon after it, and must not open the menu. */
 const CLICK_AFTER_DRAG_MS = 300;
 
+const ARROW_STEPS: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowDown: 1 };
+
 /** The flow's parts and items; on a narrow screen it sits above the item rather than beside it. */
 export function FlowRail(props: FlowRailProps) {
   const { items, screen, currentKey, decided, onPr, changes, onSelect, sectionOrder, onReorder } = props;
@@ -59,7 +62,7 @@ export function FlowRail(props: FlowRailProps) {
     }
   }, [sectionOrder]);
 
-  const move = (kind: FlowItemKind, to: number): boolean => {
+  function move(kind: FlowItemKind, to: number): boolean {
     const from = shown.indexOf(kind);
     if (from === -1 || to === from || to < 0 || to >= shown.length) {
       return false;
@@ -67,70 +70,70 @@ export function FlowRail(props: FlowRailProps) {
     onReorder(moveSection(sectionOrder, shown, kind, to));
     setAnnouncement(`${SECTION_TITLES[kind]} moved to position ${to + 1} of ${shown.length}`);
     return true;
-  };
+  }
 
-  const moveByOne = (kind: FlowItemKind, step: -1 | 1) => {
+  function moveByOne(kind: FlowItemKind, step: -1 | 1) {
     if (move(kind, shown.indexOf(kind) + step)) {
       refocus.current = kind;
     }
-  };
+  }
 
-  const closeMenu = (kind: FlowItemKind) => {
+  function closeMenu(kind: FlowItemKind) {
     setMenuFor(null);
     handles.current.get(kind)?.focus();
-  };
+  }
 
-  const onHandleClick = (kind: FlowItemKind) => {
+  function onHandleClick(kind: FlowItemKind) {
     if (performance.now() - dragEndedAt.current < CLICK_AFTER_DRAG_MS) {
       return;
     }
     setMenuFor(open => (open === kind ? null : kind));
-  };
+  }
 
-  const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, kind: FlowItemKind) => {
-    const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+  function onHandleKeyDown(event: KeyboardEvent<HTMLButtonElement>, kind: FlowItemKind) {
+    const step = ARROW_STEPS[event.key] ?? 0;
     if (step === 0) {
       return;
     }
     event.preventDefault();
     moveByOne(kind, step);
-  };
+  }
 
-  const endDrag = () => {
+  function endDrag() {
     dragEndedAt.current = performance.now();
     setDragging(null);
     setDropOn(null);
-  };
+  }
 
-  const onDragStart = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+  function onDragStart(event: DragEvent<HTMLDivElement>, kind: FlowItemKind) {
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', SECTION_TITLES[kind]);
     setMenuFor(null);
     setDragging(kind);
-  };
+  }
 
-  const onDragOver = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+  function onDragOver(event: DragEvent<HTMLDivElement>, kind: FlowItemKind) {
     if (dragging === null) {
       return;
     }
     event.preventDefault();
     setDropOn(kind);
-  };
+  }
 
-  const onDragLeave = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+  function onDragLeave(event: DragEvent<HTMLDivElement>, kind: FlowItemKind) {
     if (dropOn === kind && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setDropOn(null);
     }
-  };
+  }
 
-  const onDrop = (event: DragEvent<HTMLDivElement>, kind: FlowItemKind) => {
+  function onDrop(event: DragEvent<HTMLDivElement>, kind: FlowItemKind) {
     if (dragging === null) {
       return;
     }
     event.preventDefault();
     move(dragging, shown.indexOf(kind));
     endDrag();
-  };
+  }
 
   return (
     <nav aria-label="Review steps" className="flex flex-col gap-0.5 w-full lg:w-64 shrink-0">
@@ -156,9 +159,10 @@ export function FlowRail(props: FlowRailProps) {
         const inSection = items.filter(item => item.kind === kind);
         const title = SECTION_TITLES[kind];
         // A dropped section takes the place of the one it is dropped on, so the line is on the side it arrives from.
-        const line = dragging !== null && dragging !== kind && dropOn === kind
-          ? (shown.indexOf(dragging) > shown.indexOf(kind) ? 'top' : 'bottom')
-          : null;
+        let line: 'top' | 'bottom' | null = null;
+        if (dragging !== null && dragging !== kind && dropOn === kind) {
+          line = shown.indexOf(dragging) > shown.indexOf(kind) ? 'top' : 'bottom';
+        }
         return (
           <div
             key={kind}
@@ -310,19 +314,21 @@ function SectionMenu(props: SectionMenuProps) {
   }, []);
 
   useEffect(() => {
-    const onMouseDown = (event: MouseEvent) => {
+    function onMouseDown(event: MouseEvent) {
       const target = event.target as Node;
       if (!menuRef.current?.contains(target) && !handle?.contains(target)) {
         onClose(false);
       }
-    };
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+    }
+    
+function onKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose(true);
       }
-    };
-    document.addEventListener('mousedown', onMouseDown);
+    }
+    
+document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('mousedown', onMouseDown);
@@ -365,6 +371,7 @@ function focusNextItem(event: KeyboardEvent<HTMLDivElement>): void {
   if (items.length === 0) {
     return;
   }
+  // oxlint-disable-next-line unicorn/prefer-array-index-of -- `activeElement` is an Element or null, not a button
   const at = items.findIndex(item => item === document.activeElement);
   const step = event.key === 'ArrowDown' ? 1 : -1;
   items[(at + step + items.length) % items.length]?.focus();

@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Config } from '../config.js';
-import { migrate, openPglite, type Db } from '../db.js';
-import { startServer, type RunningServer, type ServerOverrides } from '../server.js';
+import { migrate, openPglite } from '../db.js';
+import type { Db } from '../db.js';
+import { startServer } from '../server.js';
+import type { RunningServer, ServerOverrides } from '../server.js';
 
 const GIT_ENV = {
   ...process.env,
@@ -52,7 +55,7 @@ export interface Fixture {
   orphan: string;
   remoteUrl: (owner: string, repo: string) => string;
   /** Moves refs/pull/1/head to another commit, as a push to the pull request would. */
-  pushPull(sha: string): void;
+  pushPull: (sha: string) => void;
 }
 
 /**
@@ -211,7 +214,7 @@ export interface FakeGitHub {
   installationTokenTtlMs: number;
   /** The bearer of each `POST .../reviews`, in order. */
   reviewTokens: (string | null)[];
-  close(): Promise<void>;
+  close: () => Promise<void>;
 }
 
 /**
@@ -245,20 +248,23 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', chunk => chunks.push(chunk));
+    // oxlint-disable-next-line complexity -- the fake GitHub API answers every route in one handler
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
       const url = new URL(req.url ?? '/', 'http://fake');
       fake.requests.push(`${req.method} ${url.pathname}`);
       const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? null;
-      const send = (status: number, body: unknown) => {
+      
+function send(status: number, body: unknown): void {
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(body));
-      };
-      const page = <T>(items: T[]) => {
+      }
+      
+function page<T>(items: T[]): T[] {
         const size = Number(url.searchParams.get('per_page') ?? 30);
         const index = Number(url.searchParams.get('page') ?? 1);
         return items.slice((index - 1) * size, index * size);
-      };
+      }
 
       if (url.pathname === '/login/oauth/access_token' && req.method === 'POST') {
         send(200, fake.tokenEndpoint(new URLSearchParams(raw)));
@@ -524,7 +530,7 @@ export async function startTestServer(
 }
 
 /** The public URL has to name the port before the server listens on it. */
-function freePort(): Promise<number> {
+ async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once('error', reject);
@@ -611,4 +617,20 @@ export async function connectAgent(
   });
   const tokens = (await token.json()) as { access_token: string; refresh_token: string };
   return { clientId: client.client_id, accessToken: tokens.access_token, refreshToken: tokens.refresh_token, verifier };
+}
+
+/** The URL a stubbed `fetch` was called with, whichever form the caller passed. */
+export function requestUrl(input: string | URL | Request): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  return input.url;
+}
+
+/** The body a stubbed `fetch` was sent, when it is text; the code under test sends JSON text. */
+export function bodyText(init: RequestInit | undefined): string {
+  return typeof init?.body === 'string' ? init.body : '';
 }

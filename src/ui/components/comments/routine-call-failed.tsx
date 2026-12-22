@@ -1,4 +1,4 @@
-import { appBase } from '../../lib/base';
+import { appBase } from '../../lib/base.js';
 
 /** That diffity could not call the user's routine, where to fix it, and, given `onRetry`, a way to call it again. */
 export function RoutineCallFailed(props: { onRetry?: () => void }) {

@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { GitHubDialog } from './github-dialog';
-import type { GitHubDetails } from '../../lib/api';
-import type { CommentThread } from '../comments/types';
-import { makeComment, makeThread } from '../../test/wire';
-import { isSubmittable, threadToPayload } from '../../lib/review-submission';
+import { GitHubDialog } from './github-dialog.js';
+import type { GitHubDetails } from '../../lib/api.js';
+import type { CommentThread } from '../comments/types.js';
+import { makeComment, makeThread } from '../../test/wire.js';
+import { isSubmittable, threadToPayload } from '../../lib/review-submission.js';
 
 const details: GitHubDetails = {
   prNumber: 14378,
@@ -33,8 +33,8 @@ function renderDialog(threads: CommentThread[]) {
       details={details}
       threads={threads}
       sessionId="s1"
-      onPulled={vi.fn()}
-      onClose={vi.fn()}
+      onPulled={vi.fn<() => void>()}
+      onClose={vi.fn<() => void>()}
     />,
   );
 }
@@ -57,7 +57,7 @@ describe('a finding already sent to the forge', () => {
   it('is not selected, so submitting again is a deliberate act', () => {
     renderDialog([thread('t1', 'P2: already sent', '2026-08-21 16:01:10')]);
 
-    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
     expect(boxes.every(box => !box.checked)).toBe(true);
     // Nothing selected and no summary, so a plain comment review has nothing to say.
     expect(submitButton().disabled).toBe(true);
@@ -66,7 +66,7 @@ describe('a finding already sent to the forge', () => {
   it('leaves an unsent finding selected', () => {
     renderDialog([thread('t1', 'P2: not sent', null)]);
 
-    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
     expect(boxes.some(box => box.checked)).toBe(true);
     expect(submitButton().disabled).toBe(false);
   });

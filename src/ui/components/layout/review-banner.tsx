@@ -1,9 +1,9 @@
-import type { ReviewRun } from '../../lib/api';
-import { canAskForReview, offersReviewRequest, reviewStatus } from '../../lib/review-status';
-import { Spinner } from '../icons/spinner';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
-import { appBase } from '../../lib/base';
-import { sessionFlowUrl } from '../../lib/review-link';
+import type { ReviewRun } from '../../lib/api.js';
+import { canAskForReview, offersReviewRequest, reviewStatus } from '../../lib/review-status.js';
+import { Spinner } from '../icons/spinner.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
+import { appBase } from '../../lib/base.js';
+import { sessionFlowUrl } from '../../lib/review-link.js';
 
 interface ReviewBannerProps {
   review: ReviewRun;
@@ -43,8 +43,9 @@ export function ReviewBanner(props: ReviewBannerProps) {
   const readOnly = useReadOnly();
   const canRequest = canAskForReview(agentListening, agentReachable) && !!onRequestReview;
   const status = reviewStatus(review, { findings, agentCalled, ready, callFailed });
-  const requestButton = (label: string) => (
-    <button
+  
+function requestButton(label: string) {
+    return <button
       type="button"
       onClick={onRequestReview}
       disabled={readOnly}
@@ -52,8 +53,8 @@ export function ReviewBanner(props: ReviewBannerProps) {
       className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
     >
       {label}
-    </button>
-  );
+    </button>;
+  }
 
   if ((review.state === 'queued' || review.state === 'stale') && callFailed && status) {
     return (

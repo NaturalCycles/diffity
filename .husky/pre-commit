@@ -1,0 +1,4 @@
+[ -n "$CI" ] && exit 0
+set -e
+
+dev-lib lint-staged

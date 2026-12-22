@@ -1,6 +1,6 @@
-import type { DiffFile } from '../../shared/parser';
-import type { FileGroup } from '../../shared/api';
-import type { Finding } from './findings';
+import type { DiffFile } from '../../shared/parser/index.js';
+import type { FileGroup } from '../../shared/api/index.js';
+import type { Finding } from './findings.js';
 
 export const OTHER_GROUP = 'Other';
 export const TESTS_GROUP = 'Tests';

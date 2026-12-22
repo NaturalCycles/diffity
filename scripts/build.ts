@@ -1,14 +1,13 @@
 import { build } from 'esbuild';
 import { copyFileSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(import.meta.dirname, '..');
 const distDir = join(root, 'dist');
 const uiSource = join(root, 'build/ui/client');
 const { version: packageVersion } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
 // The deploy passes the commit, so every deploy has its own version and open pages notice it.
-const commit = process.env.DIFFITY_COMMIT?.trim() ?? '';
+const commit = process.env['DIFFITY_COMMIT']?.trim() ?? '';
 if (commit && !/^[0-9a-f]{7,40}$/.test(commit)) {
   throw new Error(`DIFFITY_COMMIT must be a git commit sha, not ${JSON.stringify(commit)}`);
 }

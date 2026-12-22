@@ -1,4 +1,5 @@
-import { GENERAL_THREAD_FILE_PATH, type CommentThread, type ThreadStatus } from '../../shared/api';
+import { GENERAL_THREAD_FILE_PATH } from '../../shared/api/index.js';
+import type { CommentThread, ThreadStatus } from '../../shared/api/index.js';
 
 /**
  * Where a finding stands with the pull request: `local` is still to be posted, `posted` went out
@@ -50,8 +51,12 @@ export function buildFindings(
       detail,
     });
   }
-  const placeOf = (finding: Finding) => fileOrder.get(finding.thread.filePath) ?? filePaths.length;
-  return findings.sort((a, b) =>
+  
+function placeOf(finding: Finding) {
+    return fileOrder.get(finding.thread.filePath) ?? filePaths.length;
+  }
+  
+return findings.sort((a, b) =>
     a.rank - b.rank || placeOf(a) - placeOf(b) || a.thread.startLine - b.thread.startLine);
 }
 
@@ -59,7 +64,7 @@ export function originOf(thread: CommentThread): FindingOrigin {
   if (thread.submittedAt) {
     return 'posted';
   }
-  return thread.githubCommentId != null ? 'github' : 'local';
+  return thread.githubCommentId == null ? 'local' : 'github';
 }
 
 /** An open finding an agent wrote, here or brought in from GitHub. */
@@ -99,7 +104,7 @@ export function findingBody(thread: CommentThread): string | null {
  */
 export function parseSeverity(body: string, severities: string[]): { severity: string | null; text: string } {
   for (const severity of severities) {
-    const label = severity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const label = severity.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
     const prefix = new RegExp(`^\\s*(?:\\*\\*)?\\[?${label}\\]?(?:\\*\\*)?(?=[\\s:\u2013\u2014-]|$)\\s*[:\u2013\u2014-]?\\s*(?:\\*\\*)?\\s*`, 'i');
     const match = prefix.exec(body);
     if (match) {

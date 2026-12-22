@@ -1,4 +1,4 @@
-import type { FlowItemKind } from './flow-items';
+import type { FlowItemKind } from './flow-items.js';
 
 /**
  * The order of the flow's sections until the reader chooses another: what the change does, and the

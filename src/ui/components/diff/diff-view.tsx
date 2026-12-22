@@ -1,20 +1,23 @@
 import { useMemo, useRef, useState, useCallback, useImperativeHandle, useEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import type { ParsedDiff } from '../../../shared/parser';
-import { FileBlock, LARGE_DIFF_LINE_THRESHOLD } from './file-block';
-import { OrphanedThreads } from '../comments/orphaned-threads';
-import { threadsWithoutFile } from '../../lib/threads-without-file';
-import { GeneralComments } from '../comments/general-comments';
-import { useHighlighter } from '../../hooks/use-highlighter';
-import { type ViewMode, getFilePath } from '../../lib/diff-utils';
-import type { TourFocusRange, TourMark } from '../../lib/tour-marks';
-import { isScrolledPastFileTop } from '../../lib/collapse-anchor';
-import type { CommentThread, LineSelection } from '../comments/types';
-import type { CommentActions } from '../../hooks/use-comment-actions';
+import type { ParsedDiff } from '../../../shared/parser/index.js';
+import { FileBlock, LARGE_DIFF_LINE_THRESHOLD } from './file-block.js';
+import { OrphanedThreads } from '../comments/orphaned-threads.js';
+import { threadsWithoutFile } from '../../lib/threads-without-file.js';
+import { GeneralComments } from '../comments/general-comments.js';
+import { useHighlighter } from '../../hooks/use-highlighter.js';
+import { getFilePath } from '../../lib/diff-utils.js';
+import type { ViewMode } from '../../lib/diff-utils.js';
+import type { TourFocusRange, TourMark } from '../../lib/tour-marks.js';
+import { isScrolledPastFileTop } from '../../lib/collapse-anchor.js';
+import type { CommentThread, LineSelection } from '../comments/types.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
 
 function flashThreadElement(element: Element) {
   element.dispatchEvent(new CustomEvent('diffity:focus-thread', { bubbles: false }));
   element.classList.remove('flash-thread');
+  // Reading offsetWidth forces a reflow, which restarts the flash animation
+  // oxlint-disable-next-line typescript/no-meaningless-void-operator
   void (element as HTMLElement).offsetWidth;
   element.classList.add('flash-thread');
 }
@@ -115,7 +118,7 @@ export function DiffView(props: DiffViewProps) {
     let disposed = false;
     const scrollEl = scrollElementRef.current;
 
-    const doScroll = () => {
+    function doScroll() {
       const element = document.querySelector(selector);
       if (!element) {
         return false;
@@ -127,7 +130,7 @@ export function DiffView(props: DiffViewProps) {
         }
       });
       return true;
-    };
+    }
 
     if (doScroll()) {
       return () => { disposed = true; };
@@ -170,7 +173,7 @@ export function DiffView(props: DiffViewProps) {
   useImperativeHandle(handle, () => ({
     scrollToFile: (path: string) => {
       const index = diff.files.findIndex((f) => getFilePath(f) === path);
-      if (index >= 0) {
+      if (index !== -1) {
         scrollTargetRef.current = path;
         setHighlightedFile(path);
         virtualizer.scrollToIndex(index, { align: 'start' });
@@ -190,7 +193,7 @@ export function DiffView(props: DiffViewProps) {
     },
     scrollFileToTop: (filePath: string) => {
       const index = diff.files.findIndex((f) => getFilePath(f) === filePath);
-      if (index < 0) {
+      if (index === -1) {
         return;
       }
       scrollTargetRef.current = filePath;
@@ -199,7 +202,7 @@ export function DiffView(props: DiffViewProps) {
     },
     scrollToLine: (filePath: string, line: number) => {
       const index = diff.files.findIndex((f) => getFilePath(f) === filePath);
-      if (index < 0) {
+      if (index === -1) {
         return;
       }
       scrollTargetRef.current = filePath;
@@ -227,7 +230,7 @@ export function DiffView(props: DiffViewProps) {
       }
 
       const index = diff.files.findIndex((f) => getFilePath(f) === filePath);
-      if (index >= 0) {
+      if (index !== -1) {
         scrollTargetRef.current = filePath;
         virtualizer.scrollToIndex(index, { align: 'start' });
         setPendingThreadScroll(threadId);

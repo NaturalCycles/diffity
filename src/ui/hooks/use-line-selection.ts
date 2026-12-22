@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import type { CommentSide, LineSelection } from '../components/comments/types';
+import type { CommentSide, LineSelection } from '../components/comments/types.js';
 
 interface UseLineSelectionOptions {
   filePath: string;
@@ -61,8 +61,7 @@ export function useLineSelection(options: UseLineSelectionOptions): UseLineSelec
     // and one side: a range spanning both sides of a diff is not a thing that can be commented on.
     if (
       shiftKey &&
-      pendingSelection &&
-      pendingSelection.filePath === filePath &&
+      pendingSelection?.filePath === filePath &&
       pendingSelection.side === side
     ) {
       onSelectionComplete({
@@ -95,7 +94,7 @@ export function useLineSelection(options: UseLineSelectionOptions): UseLineSelec
   }, []);
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    function handleMouseMove(e: MouseEvent) {
       if (!isDragging.current) {
         return;
       }
@@ -113,9 +112,9 @@ export function useLineSelection(options: UseLineSelectionOptions): UseLineSelec
           return { ...prev, currentLine: lineNum };
         });
       }
-    };
+    }
 
-    const handleMouseUp = () => {
+    function handleMouseUp() {
       const state = selectionRef.current;
       if (!isDragging.current || !state) {
         isDragging.current = false;
@@ -133,13 +132,13 @@ export function useLineSelection(options: UseLineSelectionOptions): UseLineSelec
         endLine,
       });
       setSelectionState(null);
-    };
+    }
 
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    globalThis.addEventListener('mousemove', handleMouseMove);
+    globalThis.addEventListener('mouseup', handleMouseUp);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      globalThis.removeEventListener('mousemove', handleMouseMove);
+      globalThis.removeEventListener('mouseup', handleMouseUp);
     };
   }, [filePath, onSelectionComplete]);
 

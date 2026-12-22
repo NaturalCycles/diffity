@@ -1,19 +1,19 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, waitFor, within, act, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { parseDiff } from '../../../shared/parser';
+import { parseDiff } from '../../../shared/parser/index.js';
 import type {
   CommentThread, DiffResponse, GitHubDetails, LiveStatusResponse, RepoInfoResponse, ReviewRun, ReviewState, Tour,
-} from '../../../shared/api';
-import { forgetAutoPulls } from '../../hooks/use-auto-pull';
-import { makeComment, makeThread } from '../../test/wire';
+} from '../../../shared/api/index.js';
+import { forgetAutoPulls } from '../../hooks/use-auto-pull.js';
+import { makeComment, makeThread, requestUrl } from '../../test/wire.js';
+import { DiffPage } from './diff-page.js';
 
-vi.mock('../../hooks/use-highlighter', () => ({
+vi.mock('../../hooks/use-highlighter.js', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
 }));
 
-import { DiffPage } from './diff-page';
 
 const RAW_DIFF = `diff --git a/src/greeter.ts b/src/greeter.ts
 index 1111111..2222222 100644
@@ -73,8 +73,8 @@ function run(state: ReviewState): ReviewRun {
   return { state, queuedAt: new Date().toISOString(), startedAt: null, doneAt: null, note: '' };
 }
 
-function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = requestUrl(input);
   const { pathname } = new URL(url, 'http://localhost');
   if (pathname === '/api/review-request' && init?.method === 'POST') {
     review = run('queued');
@@ -105,12 +105,12 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     '/api/github/pull-comments': { pulled: 0, resolved: 0, skipped: 0, resolutionUnavailable: false, unmapped: 0 },
   };
   if (!(pathname in answers)) {
-    return Promise.resolve(new Response(JSON.stringify({ error: `unstubbed: ${pathname}` }), { status: 404 }));
+    return Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 });
   }
-  return Promise.resolve(new Response(JSON.stringify(answers[pathname]), {
+  return Response.json(answers[pathname], {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
-  }));
+  });
 }
 
 class InertResizeObserver {
@@ -119,7 +119,7 @@ class InertResizeObserver {
   disconnect() {}
 }
 
-beforeAll(() => {
+beforeEach(() => {
   vi.stubGlobal('fetch', stubbedFetch);
   vi.stubGlobal('ResizeObserver', InertResizeObserver);
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800);
@@ -127,15 +127,7 @@ beforeAll(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     width: 1200, height: 800, top: 0, left: 0, bottom: 800, right: 1200, x: 0, y: 0,
     toJSON: () => ({}),
-  } as DOMRect);
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
-
-beforeEach(() => {
+  });
   review = run('queued');
   threads = [];
   tours = [];
@@ -149,6 +141,11 @@ afterEach(() => {
   queryClient?.clear();
   localStorage.clear();
   forgetAutoPulls();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function mountPage(url = '/diff') {
@@ -200,7 +197,7 @@ describe('the review page while the agent reviews', () => {
     mountPage('/diff?mode=diff');
 
     await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
-    expect(screen.getByTestId('review-banner').dataset.state).toBe('queued');
+    expect(screen.getByTestId('review-banner').dataset['state']).toBe('queued');
     expect(await screen.findByRole('button', { name: /Pull request/ })).toBeTruthy();
     expect(screen.queryByTestId('review-waiting')).toBeNull();
   });
@@ -212,7 +209,7 @@ describe('the review page while the agent reviews', () => {
 
     await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
     expect(screen.queryByTestId('review-waiting')).toBeNull();
-    expect(screen.getByTestId('review-banner').dataset.state).toBe('queued');
+    expect(screen.getByTestId('review-banner').dataset['state']).toBe('queued');
     expect(localStorage.getItem('diffity:mode:s1')).toBe('diff');
   });
 
@@ -335,13 +332,13 @@ describe('the review page while the agent reviews', () => {
   it('waits in Diff mode for the reader to open the finished review, which shows its brief', async () => {
     review = run('reviewing');
     mountPage('/diff?mode=diff');
-    await waitFor(() => expect(screen.getByTestId('review-banner').dataset.state).toBe('reviewing'), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByTestId('review-banner').dataset['state']).toBe('reviewing'), { timeout: 4000 });
 
     tours = [walkthrough];
     review = { ...run('done'), doneAt: new Date().toISOString() };
     await refetchInfo();
 
-    await waitFor(() => expect(screen.getByTestId('review-banner').dataset.state).toBe('ready'));
+    await waitFor(() => expect(screen.getByTestId('review-banner').dataset['state']).toBe('ready'));
     expect(document.body.textContent).toContain('hello, reviewer');
     fireEvent.click(screen.getByRole('button', { name: 'Open the review' }));
 

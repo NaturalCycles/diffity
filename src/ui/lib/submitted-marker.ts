@@ -5,8 +5,11 @@ function clockTime(date: Date): string {
 }
 
 function daysApart(from: Date, to: Date): number {
-  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  return Math.round((startOf(to) - startOf(from)) / 86_400_000);
+  function startOf(d: Date) {
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  }
+  
+return Math.round((startOf(to) - startOf(from)) / 86_400_000);
 }
 
 /**

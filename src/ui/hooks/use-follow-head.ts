@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import type { MovedOn } from '../lib/api';
-import { advanceAndGo } from '../lib/session-head';
-import { readPageState, safeToLeave } from '../lib/sign-in';
+import type { MovedOn } from '../lib/api.js';
+import { advanceAndGo } from '../lib/session-head.js';
+import { readPageState, safeToLeave } from '../lib/sign-in.js';
 
 /** A review for the pull request held by the page, which a move to a newer head must not lose. */
 export interface FollowedReview {
@@ -61,8 +61,11 @@ export function useFollowHead(
   }, [sessionId]);
 
   const followIfUnattended = useCallback(() => {
-    const unattended = () => !reviewingNow.current && safeToLeave(readPageState()) && !postDialogOpen();
-    if (!movedOn || !unattended()) {
+    function unattended() {
+      return !reviewingNow.current && safeToLeave(readPageState()) && !postDialogOpen();
+    }
+    
+if (!movedOn || !unattended()) {
       return;
     }
     void update(unattended);

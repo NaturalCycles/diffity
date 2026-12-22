@@ -1,18 +1,19 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import pg, { type PoolConfig } from 'pg';
+import pg from 'pg';
+import type { PoolConfig } from 'pg';
 import { PGlite, types as pgliteTypes } from '@electric-sql/pglite';
 
 export interface Queryable {
-  query<T>(sql: string, params?: unknown[]): Promise<T[]>;
-  one<T>(sql: string, params?: unknown[]): Promise<T | undefined>;
+  query: <T>(sql: string, params?: unknown[]) => Promise<T[]>;
+  one: <T>(sql: string, params?: unknown[]) => Promise<T | undefined>;
   /** Several statements, no parameters: migrations. */
-  exec(sql: string): Promise<void>;
+  exec: (sql: string) => Promise<void>;
 }
 
 export interface Db extends Queryable {
-  transaction<T>(work: (tx: Queryable) => Promise<T>): Promise<T>;
-  close(): Promise<void>;
+  transaction: <T>(work: (tx: Queryable) => Promise<T>) => Promise<T>;
+  close: () => Promise<void>;
 }
 
 export interface Migration {
@@ -355,7 +356,7 @@ export async function migrate(db: Db, migrations: Migration[] = MIGRATIONS): Pro
       try {
         await tx.exec(migration.sql);
       } catch (err) {
-        throw new Error(`Migration ${migration.version} failed: ${err instanceof Error ? err.message : err}`);
+        throw new Error(`Migration ${migration.version} failed: ${err instanceof Error ? err.message : err}`, { cause: err });
       }
       await tx.query('INSERT INTO schema_version (version, applied_at) VALUES ($1, $2)', [
         migration.version,
@@ -439,7 +440,7 @@ export async function openPglite(dataDir?: string): Promise<Db> {
   if (dataDir) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   }
-  const db = await PGlite.create(dataDir, { parsers: { [pgliteTypes.INT8]: (value: string) => Number(value) } });
+  const db = await PGlite.create(dataDir, { parsers: { [pgliteTypes.INT8]: Number } });
   return {
     ...pgliteQueryable(db),
     transaction: work => db.transaction(tx => work(pgliteQueryable(tx))),

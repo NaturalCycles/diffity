@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { Toolbar } from './toolbar';
-import { hasReviewDraft, saveReviewDraft } from '../../lib/session-head';
-import type { GitHubDetails } from '../../lib/api';
-import type { ReviewMode } from '../../lib/review-mode';
+import { Toolbar } from './toolbar.js';
+import { hasReviewDraft, saveReviewDraft } from '../../lib/session-head.js';
+import type { GitHubDetails } from '../../lib/api.js';
+import type { ReviewMode } from '../../lib/review-mode.js';
 
 const details: GitHubDetails = {
   prNumber: 7,

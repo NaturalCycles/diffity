@@ -1,11 +1,11 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { DiffFile, DiffHunk, DiffLine } from '../../../shared/parser';
-import { FileBlock } from './file-block';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import type { CommentThread } from '../comments/types';
-import { makeComment, makeThread } from '../../test/wire';
+import type { DiffFile, DiffHunk, DiffLine } from '../../../shared/parser/index.js';
+import { FileBlock } from './file-block.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import type { CommentThread, LineSelection } from '../comments/types.js';
+import { makeComment, makeThread } from '../../test/wire.js';
 
 function line(type: DiffLine['type'], content: string, num: number): DiffLine {
   return {
@@ -53,15 +53,15 @@ function renderWith(threads: CommentThread[]) {
         file={file}
         viewMode="unified"
         collapsed={false}
-        onToggleCollapse={vi.fn()}
+        onToggleCollapse={vi.fn<(path: string) => void>()}
         reviewed={false}
-        onReviewedChange={vi.fn()}
+        onReviewedChange={vi.fn<(path: string, reviewed: boolean) => void>()}
         threads={threads}
         commentsEnabled
         commentActions={{} as CommentActions}
-        onAddThread={vi.fn()}
+        onAddThread={vi.fn<CommentActions['addThread']>()}
         pendingSelection={null}
-        onPendingSelectionChange={vi.fn()}
+        onPendingSelectionChange={vi.fn<(selection: LineSelection | null) => void>()}
       />
     </QueryClientProvider>,
   );

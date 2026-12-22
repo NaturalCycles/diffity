@@ -1,9 +1,9 @@
-import type { DiffFile } from '../../../shared/parser';
-import { getFilePath } from '../../lib/diff-utils';
-import type { TourFileStop } from '../../lib/tour-order';
-import { CheckIcon } from '../icons/check-icon';
-import { CommentIcon } from '../icons/comment-icon';
-import { LightbulbIcon } from '../icons/lightbulb-icon';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import { getFilePath } from '../../lib/diff-utils.js';
+import type { TourFileStop } from '../../lib/tour-order.js';
+import { CheckIcon } from '../icons/check-icon.js';
+import { CommentIcon } from '../icons/comment-icon.js';
+import { LightbulbIcon } from '../icons/lightbulb-icon.js';
 
 interface ReviewOrderListProps {
   files: DiffFile[];

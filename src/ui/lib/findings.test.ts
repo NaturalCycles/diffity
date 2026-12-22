@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildFindings, countBySeverity, countOwnAgentFindings, findingBody, originOf, parseSeverity, splitTitle } from './findings';
-import { makeComment, makeThread } from '../test/wire';
+import { buildFindings, countBySeverity, countOwnAgentFindings, findingBody, originOf, parseSeverity, splitTitle } from './findings.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
 const SEVERITIES = ['P1', 'P2', 'P3'];
 
@@ -64,8 +64,9 @@ describe('findingBody', () => {
 });
 
 describe('buildFindings', () => {
-  const thread = (id: string, filePath: string, startLine: number, body: string, status: 'open' | 'dismissed' = 'open') =>
-    makeThread({ id, filePath, startLine, endLine: startLine, status, comments: [makeComment({ id: `c-${id}`, body })] });
+  function thread(id: string, filePath: string, startLine: number, body: string, status: 'open' | 'dismissed' = 'open') {
+    return makeThread({ id, filePath, startLine, endLine: startLine, status, comments: [makeComment({ id: `c-${id}`, body })] });
+  }
 
   it('orders by severity, then by the file’s place in the diff, then by line, with unlabelled findings last', () => {
     const findings = buildFindings([
@@ -119,8 +120,11 @@ describe('originOf', () => {
 
 describe('countOwnAgentFindings', () => {
   it('counts the open findings an agent wrote here, and nothing else', () => {
-    const agent = (id: string, overrides = {}) => makeThread({ id, comments: [makeComment({ body: 'P2: x' })], ...overrides });
-    expect(countOwnAgentFindings([
+    function agent(id: string, overrides = {}) {
+      return makeThread({ id, comments: [makeComment({ body: 'P2: x' })], ...overrides });
+    }
+    
+expect(countOwnAgentFindings([
       agent('a'),
       agent('b'),
       agent('from-github', { githubCommentId: 7 }),

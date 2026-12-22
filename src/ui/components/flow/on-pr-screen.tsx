@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import type { DiffFile } from '../../../shared/parser';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import type { DiffTarget } from '../../hooks/use-flow';
-import type { Finding } from '../../lib/findings';
-import { CommentBubble } from '../comments/comment-bubble';
-import { CommentForm } from '../comments/comment-form';
-import { DEFAULT_AUTHOR } from '../comments/types';
-import { CodeExcerpt } from './code-excerpt';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import type { DiffTarget } from '../../hooks/use-flow.js';
+import type { Finding } from '../../lib/findings.js';
+import { CommentBubble } from '../comments/comment-bubble.js';
+import { CommentForm } from '../comments/comment-form.js';
+import { DEFAULT_AUTHOR } from '../comments/types.js';
+import { CodeExcerpt } from './code-excerpt.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface OnPrScreenProps {
   threads: Finding[];
@@ -33,8 +33,12 @@ export function OnPrScreen(props: OnPrScreenProps) {
   const { threads, diffPaths, filesByPath, theme, commentActions, onOpenInDiff } = props;
   const byFile = useMemo(() => {
     const order = new Map(diffPaths.map((path, index) => [path, index]));
-    const placeOf = (path: string) => order.get(path) ?? diffPaths.length;
-    const sorted = [...threads].sort((a, b) =>
+    
+function placeOf(path: string) {
+      return order.get(path) ?? diffPaths.length;
+    }
+    
+const sorted = [...threads].sort((a, b) =>
       placeOf(a.thread.filePath) - placeOf(b.thread.filePath)
       || a.thread.filePath.localeCompare(b.thread.filePath)
       || a.thread.startLine - b.thread.startLine);
@@ -84,12 +88,19 @@ function ThreadBlock(props: ThreadBlockProps) {
   const [showCode, setShowCode] = useState(false);
   const [asking, setAsking] = useState(false);
   const lines = thread.startLine === thread.endLine ? `${thread.startLine}` : `${thread.startLine}-${thread.endLine}`;
-  const openInDiff = () => onOpenInDiff({ filePath: thread.filePath, line: thread.startLine, threadId: thread.id });
-  const replied = (saved: Promise<void>) => saved.then(() => setAsking(false), (err: unknown) => {
+  
+function openInDiff() {
+    return onOpenInDiff({ filePath: thread.filePath, line: thread.startLine, threadId: thread.id });
+  }
+  
+ async function replied(saved: Promise<void>) {
+    return saved.then(() => setAsking(false), (err: unknown) => {
     toast.error('Could not save the reply', { description: err instanceof Error ? err.message : 'Unknown error' });
     throw err;
   });
-  const readOnly = useReadOnly();
+  }
+  
+const readOnly = useReadOnly();
   const action = 'text-text-secondary hover:text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 
   return (

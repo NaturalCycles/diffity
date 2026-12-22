@@ -1,10 +1,11 @@
-import type { ReviewUpdate, TourStep } from '../../../shared/api';
-import type { Finding } from '../../lib/findings';
-import { isUnchanged, type FlowChanges } from '../../lib/flow-changes';
-import { findingKey } from '../../lib/flow-items';
-import { ChangeBadge } from './change-badge';
-import { FlowButton } from './flow-button';
-import { SeverityChip } from './severity-chip';
+import type { ReviewUpdate, TourStep } from '../../../shared/api/index.js';
+import type { Finding } from '../../lib/findings.js';
+import { isUnchanged } from '../../lib/flow-changes.js';
+import type { FlowChanges } from '../../lib/flow-changes.js';
+import { findingKey } from '../../lib/flow-items.js';
+import { ChangeBadge } from './change-badge.js';
+import { FlowButton } from './flow-button.js';
+import { SeverityChip } from './severity-chip.js';
 
 interface ChangesScreenProps {
   update: ReviewUpdate;

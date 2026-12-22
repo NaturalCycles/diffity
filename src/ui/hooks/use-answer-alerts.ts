@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CommentThread } from '../components/comments/types';
-import {
-  addAlerts,
-  answeredThreads,
-  dropSeenAlerts,
-  toAlert,
-  type AnswerAlert,
-} from '../lib/answer-alerts';
+import type { CommentThread } from '../components/comments/types.js';
+import { addAlerts, answeredThreads, dropSeenAlerts, toAlert } from '../lib/answer-alerts.js';
+import type { AnswerAlert } from '../lib/answer-alerts.js';
 
 /**
  * How often a waiting alert is checked against the screen. The reader can reach the answer without
@@ -52,15 +47,17 @@ export function useAnswerAlerts(
     }
 
     let frame = 0;
-    const check = () => {
+    
+function check() {
       frame = 0;
       if (!tabHidden()) {
         setAlerts(prev => dropSeenAlerts(prev, isOnScreen));
       }
-    };
-    const schedule = () => {
+    }
+    
+function schedule() {
       frame ||= requestAnimationFrame(check);
-    };
+    }
 
     document.addEventListener('scroll', schedule, { capture: true, passive: true });
     document.addEventListener('visibilitychange', schedule);

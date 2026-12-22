@@ -5,37 +5,40 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { parseDiff } from '../../../shared/parser';
-import type { CommentThread, DiffResponse, GitHubDetails, PostedReview, RepoInfoResponse, Tour, TourStep } from '../../../shared/api';
-import { makeComment, makeThread } from '../../test/wire';
+import { parseDiff } from '../../../shared/parser/index.js';
+import type { CommentThread, DiffResponse, GitHubDetails, PostedReview, PostedReviewEvent, RepoInfoResponse, ReviewResult, Tour, TourStep } from '../../../shared/api/index.js';
+import { makeComment, makeThread, requestUrl, bodyText } from '../../test/wire.js';
+import { FlowPage } from './flow-page.js';
+import { useCommentActions } from '../../hooks/use-comment-actions.js';
+import { useFlowReview } from '../../hooks/use-flow-review.js';
+import type { ReviewMode } from '../../lib/review-mode.js';
+import { AgentReachableContext } from '../../lib/agent-listening.js';
+import { ReadOnlyContext } from '../../lib/read-only.js';
+import { saveDecided } from '../../lib/flow-progress.js';
+import { hasReviewDraft, saveReviewDraft } from '../../lib/session-head.js';
+import type { DiffTarget } from '../../hooks/use-flow.js';
+import type * as ClampModule from '../../lib/clamp.js';
+import type * as BaseModule from '../../lib/base.js';
 
 // Shiki loads a wasm highlighter in an effect; the excerpt renders plain tokens while it is null.
-vi.mock('../../hooks/use-highlighter', () => ({
+vi.mock('../../hooks/use-highlighter.js', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
 }));
 
 // jsdom lays nothing out, so a test says which comments are taller than the post screen's clamp.
 const clamp = vi.hoisted(() => ({ exceeds: (_content: HTMLElement): boolean => false }));
-vi.mock('../../lib/clamp', async importOriginal => ({
-  ...await importOriginal<typeof import('../../lib/clamp')>(),
+vi.mock('../../lib/clamp.js', async importOriginal => ({
+  ...await importOriginal<typeof ClampModule>(),
   exceedsClamp: (content: HTMLElement) => clamp.exceeds(content),
 }));
 
 // The hosted server serves each session under its own path; a test sets one where it needs to.
 const served = vi.hoisted(() => ({ base: '' }));
-vi.mock('../../lib/base', async importOriginal => ({
-  ...await importOriginal<typeof import('../../lib/base')>(),
+vi.mock('../../lib/base.js', async importOriginal => ({
+  ...await importOriginal<typeof BaseModule>(),
   appBase: () => served.base,
 }));
 
-import { FlowPage } from './flow-page';
-import { useCommentActions } from '../../hooks/use-comment-actions';
-import { useFlowReview } from '../../hooks/use-flow-review';
-import type { ReviewMode } from '../../lib/review-mode';
-import { AgentReachableContext } from '../../lib/agent-listening';
-import { ReadOnlyContext } from '../../lib/read-only';
-import { saveDecided } from '../../lib/flow-progress';
-import { hasReviewDraft, saveReviewDraft } from '../../lib/session-head';
 
 const RAW_DIFF = `diff --git a/src/core.ts b/src/core.ts
 index 1111111..2222222 100644
@@ -118,21 +121,25 @@ let queryClient: QueryClient;
 /** Answers a request in place of the stub, for a test that needs a write to fail or wait. */
 let answer: ((method: string, path: string) => Promise<Response> | undefined) | null;
 
-function failure(status = 500): Promise<Response> {
-  return Promise.resolve(new Response(JSON.stringify({ error: 'The server is down' }), { status, headers: { 'Content-Type': 'application/json' } }));
+ async function failure(status = 500): Promise<Response> {
+  return Response.json({ error: 'The server is down' }, { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = requestUrl(input);
   const { pathname } = new URL(url, 'http://localhost');
   const method = (init?.method ?? 'GET').toUpperCase();
-  requests.push({ method, path: pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+  requests.push({ method, path: pathname, body: init?.body ? JSON.parse(bodyText(init)) : null });
   const answered = answer?.(method, pathname);
   if (answered) {
     return answered;
   }
-  const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-  if (pathname.startsWith('/api/file/') && pathname.includes('view.ts')) {
+  
+ async function json(value: unknown) {
+    return Response.json(value, { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  
+if (pathname.startsWith('/api/file/') && pathname.includes('view.ts')) {
     return json({ path: pathname, content: ['export const view = 1;', 'const x = 1;', 'const y = 2;'] });
   }
   if (pathname.startsWith('/api/file/')) {
@@ -181,7 +188,7 @@ function Harness(props: HarnessProps) {
   const [mode, setMode] = useState<ReviewMode | null>(props.mode === undefined ? 'flow' : props.mode);
   setPageMode = setMode;
   const flowReview = useFlowReview({
-    details: props.details ?? null, threads: props.threads, sessionId: 's1', reviewInProgress: false, mode, onPosted: vi.fn(),
+    details: props.details ?? null, threads: props.threads, sessionId: 's1', reviewInProgress: false, mode, onPosted: vi.fn<(result: ReviewResult, event: PostedReviewEvent) => void>(),
   });
   if (mode !== 'flow') {
     return null;
@@ -208,8 +215,8 @@ function Harness(props: HarnessProps) {
       reviewInProgress={false}
       leaving={props.leaving ?? false}
       pullNote={null}
-      onOpenInDiff={vi.fn()}
-      onOpenDiff={props.onOpenDiff ?? vi.fn()}
+      onOpenInDiff={vi.fn<(target: DiffTarget) => void>()}
+      onOpenDiff={props.onOpenDiff ?? vi.fn<() => void>()}
       onRequestReview={props.onRequestReview}
       flowReview={flowReview}
     />
@@ -497,6 +504,7 @@ describe('the findings', () => {
 
   it('saves an edit once when Keep is pressed again while it saves', async () => {
     const user = userEvent.setup({ delay: null });
+    // oxlint-disable-next-line func-style -- reassigned once the real function exists
     let release = () => {};
     const held = new Promise<Response>(resolve => {
       release = () => resolve(new Response(null, { status: 204 }));
@@ -681,11 +689,11 @@ describe('the order of the sections', () => {
   }];
 
   function sections(): string[] {
-    return screen.getAllByTestId(/^flow-section-/).map(section => section.dataset.testid?.replace('flow-section-', '') ?? '');
+    return screen.getAllByTestId(/^flow-section-/).map(section => section.dataset['testid']?.replace('flow-section-', '') ?? '');
   }
 
   function dataTransfer() {
-    return { setData: vi.fn(), effectAllowed: 'all', dropEffect: 'none' };
+    return { setData: vi.fn<(format: string, data: string) => void>(), effectAllowed: 'all', dropEffect: 'none' };
   }
 
   it('moves a section with the arrow keys on its handle, keeps the focus on it, and says where it went', async () => {
@@ -707,7 +715,7 @@ describe('the order of the sections', () => {
     expect(sections()).toEqual(['interface', 'decision', 'finding']);
 
     expect(localStorage.getItem('diffity-flow-section-order')).toBe('["interface","decision","finding"]');
-    await waitFor(() => expect(requests.filter(request => request.method === 'PATCH' && request.path === '/api/preferences').at(-1)?.body)
+    await waitFor(() => expect(requests.findLast(request => request.method === 'PATCH' && request.path === '/api/preferences')?.body)
       .toEqual({ flowSectionOrder: ['interface', 'decision', 'finding'] }));
     expect(screen.getAllByText(/^Step \d$/).map(element => element.parentElement?.textContent)).toEqual([
       expect.stringContaining('1 interface change'), expect.stringContaining('1 decision'), expect.stringContaining('2 findings'),
@@ -723,8 +731,8 @@ describe('the order of the sections', () => {
     await user.click(handle);
     expect(handle.getAttribute('aria-expanded')).toBe('true');
     const menu = within(screen.getByRole('menu', { name: 'Move Decisions' }));
-    expect((menu.getByRole('menuitem', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((menu.getByRole('menuitem', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(menu.getByRole<HTMLButtonElement>('menuitem', { name: 'Move up' }).disabled).toBe(true);
+    expect(menu.getByRole<HTMLButtonElement>('menuitem', { name: 'Move down' }).disabled).toBe(false);
     expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Move down' }));
 
     await user.click(menu.getByRole('menuitem', { name: 'Move down' }));
@@ -735,8 +743,8 @@ describe('the order of the sections', () => {
 
     await user.click(rail().getByRole('button', { name: 'Reorder Findings' }));
     const last = within(screen.getByRole('menu', { name: 'Move Findings' }));
-    expect((last.getByRole('menuitem', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(false);
-    expect((last.getByRole('menuitem', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(last.getByRole<HTMLButtonElement>('menuitem', { name: 'Move up' }).disabled).toBe(false);
+    expect(last.getByRole<HTMLButtonElement>('menuitem', { name: 'Move down' }).disabled).toBe(true);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(rail().getByRole('button', { name: 'Reorder Findings' }));
@@ -928,8 +936,8 @@ describe('the brief before an agent has reviewed the change', () => {
 
   it('offers to ask the agent diffity can reach, and the plain diff', async () => {
     const user = userEvent.setup({ delay: null });
-    const onRequestReview = vi.fn();
-    const onOpenDiff = vi.fn();
+    const onRequestReview = vi.fn<() => void>();
+    const onOpenDiff = vi.fn<() => void>();
     mount({ threads: [], infoExtra: { review: none }, onRequestReview, onOpenDiff });
 
     const next = within(screen.getByTestId('review-next-step'));
@@ -940,7 +948,7 @@ describe('the brief before an agent has reviewed the change', () => {
   });
 
   it('says how to get a review when no agent can be asked', () => {
-    mount({ threads: [], agentReachable: false, infoExtra: { review: none }, onRequestReview: vi.fn() });
+    mount({ threads: [], agentReachable: false, infoExtra: { review: none }, onRequestReview: vi.fn<() => void>() });
 
     const next = screen.getByTestId('review-next-step');
     expect(within(next).queryByRole('button', { name: 'Ask your agent to review' })).toBeNull();
@@ -951,8 +959,8 @@ describe('the brief before an agent has reviewed the change', () => {
   it('names the session to review when it has no pull request and the server hosts it', () => {
     served.base = '/s/s1';
     try {
-      mount({ threads: [], agentReachable: false, infoExtra: { review: none }, onRequestReview: vi.fn() });
-      expect(screen.getByTestId('review-next-step').textContent).toContain(`“Review ${window.location.origin}/s/s1/diff?mode=flow with diffity”`);
+      mount({ threads: [], agentReachable: false, infoExtra: { review: none }, onRequestReview: vi.fn<() => void>() });
+      expect(screen.getByTestId('review-next-step').textContent).toContain(`“Review ${globalThis.location.origin}/s/s1/diff?mode=flow with diffity”`);
     } finally {
       served.base = '';
     }
@@ -1166,14 +1174,18 @@ describe('threads already on the pull request', () => {
     prNumber: 7, prTitle: 'Make run return more', prUrl: 'https://github.com/acme/widgets/pull/7', prCreatedAt: '2026-12-01T00:00:00Z',
     headSha: 'abc', commentCount: 3, prAuthor: 'Octo-Author', viewerDidAuthor: false, prBody: '', reviews: [],
   };
-  const fromGitHub = (id: string, filePath: string, line: number, body: string, author: string): CommentThread => ({
+  
+function fromGitHub(id: string, filePath: string, line: number, body: string, author: string): CommentThread {
+    return {
     ...makeThread({
       id, sessionId: 's1', filePath, startLine: line, endLine: line,
       comments: [makeComment({ id: `c-${id}`, body, author: { name: author, type: 'user' } })],
     }),
     githubCommentId: 100,
-  });
-  const copilot = fromGitHub('copilot', 'src/view.ts', 2, 'P2: Copilot says the flag never turns off. Consider a toggle.', 'Copilot');
+  };
+  }
+  
+const copilot = fromGitHub('copilot', 'src/view.ts', 2, 'P2: Copilot says the flag never turns off. Consider a toggle.', 'Copilot');
   const plain = fromGitHub('plain', 'src/view.ts', 3, 'Nice change.', 'reviewer');
   const authorsReply = fromGitHub('reply', 'src/core.ts', 3, 'Fixed in the next commit.', 'octo-author');
   const posted = { ...finding('posted', 'src/core.ts', 1, 'P3: Mine, sent already.'), submittedAt: '2026-12-02T00:00:00Z' };
@@ -1348,17 +1360,17 @@ describe('posting from the last screen', () => {
   };
   const MOVED = 'def7654321';
 
-  function posted(): Promise<Response> {
-    return Promise.resolve(Response.json({
+   async function posted(): Promise<Response> {
+    return Response.json({
       submitted: 2, submittedThreadIds: [], commentIds: [], skipped: 0, failed: 0, errors: [], commitSha: details.headSha,
-    }));
+    });
   }
 
-  function movedOn(): Promise<Response> {
-    return Promise.resolve(Response.json(
+   async function movedOn(): Promise<Response> {
+    return Response.json(
       { error: 'The pull request has moved on', code: 'moved_on', headSha: MOVED, sessionHeadSha: details.headSha },
       { status: 409 },
-    ));
+    );
   }
 
   /** The reviews sent to the pull request, in order. */
@@ -1440,7 +1452,12 @@ describe('posting from the last screen', () => {
 
   it('asks first when the pull request moved on, and posts to the reviewed commit when told to', async () => {
     let refuse = true;
-    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? (refuse ? movedOn() : posted()) : undefined);
+    answer = (method, path) => {
+      if (method !== 'POST' || path !== '/api/github/create-review') {
+        return undefined;
+      }
+      return refuse ? movedOn() : posted();
+    };
     const user = userEvent.setup({ delay: null });
     mount({ threads, details }, '/diff?mode=flow&at=post');
 
@@ -1480,7 +1497,7 @@ describe('posting from the last screen', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noreferrer');
     expect(link.className).toContain('bg-button');
-    expect(note.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(comesBefore(note, screen.getByRole('heading', { level: 1 }))).toBe(true);
   });
 
   it('checks a comment the reader wrote, although they did not decide it', () => {
@@ -1556,13 +1573,13 @@ describe('posting from the last screen', () => {
     await user.click(screen.getByRole('button', { name: 'Write a summary' }));
     await user.type(screen.getByRole('textbox', { name: 'Summary' }), 'Needs a second look.');
 
-    const expectKept = () => {
+    function expectKept() {
       expect(current()).toBe('Post');
       expect(reviewType().getByRole('button', { name: 'Request changes' }).getAttribute('aria-pressed')).toBe('true');
       expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/core.ts:1' }).checked).toBe(false);
       expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Needs a second look.');
       expect(screen.getByRole('button', { name: 'Request changes with 1 comment' })).toBeTruthy();
-    };
+    }
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(current()).not.toBe('Post');
@@ -1663,11 +1680,11 @@ describe('continuing the review on GitHub', () => {
   let tab: { opener: unknown; location: { href: string }; close: ReturnType<typeof vi.fn> };
   let open: ReturnType<typeof vi.fn>;
 
-  function started(): Promise<Response> {
-    return Promise.resolve(Response.json({
+   async function started(): Promise<Response> {
+    return Response.json({
       submitted: 2, submittedThreadIds: ['minor', 'major'], commentIds: [], skipped: 0, failed: 0, errors: [],
       accepted: true, reviewUrl: files, commitSha: details.headSha,
-    }));
+    });
   }
 
   function sent(): { event: string; body: string; comments: { threadId: string }[] }[] {
@@ -1683,8 +1700,8 @@ describe('continuing the review on GitHub', () => {
   beforeEach(() => {
     answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? started() : undefined);
     saveDecided('s1', ['finding:minor', 'finding:major']);
-    tab = { opener: window, location: { href: 'about:blank' }, close: vi.fn() };
-    open = vi.fn(() => tab);
+    tab = { opener: globalThis, location: { href: 'about:blank' }, close: vi.fn<() => void>() };
+    open = vi.fn<() => typeof tab>(() => tab);
     vi.stubGlobal('open', open);
   });
 
@@ -1698,7 +1715,7 @@ describe('continuing the review on GitHub', () => {
     expect(continueButton().title).toBe('Add these comments to a review on GitHub without submitting it, and open the pull request there to finish.');
     expect(screen.getByText('You choose Comment, Approve or Request changes on GitHub.')).toBeTruthy();
     const post = screen.getByRole('button', { name: 'Post 2 comments' });
-    expect(post.compareDocumentPosition(continueButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(comesBefore(post, continueButton())).toBe(true);
 
     await user.click(screen.getByRole('checkbox', { name: 'Include src/core.ts:1' }));
     await user.click(screen.getByRole('checkbox', { name: 'Include src/view.ts:2' }));
@@ -1771,14 +1788,18 @@ describe('continuing the review on GitHub', () => {
 
   it('asks first when the pull request moved on, and continues on GitHub with the reviewed commit when told to', async () => {
     let refuse = true;
-    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review'
-      ? (refuse
-        ? Promise.resolve(Response.json(
-          { error: 'The pull request has moved on', code: 'moved_on', headSha: 'def7654321', sessionHeadSha: details.headSha },
-          { status: 409 },
-        ))
-        : started())
-      : undefined);
+    answer = (method, path) => {
+      if (method !== 'POST' || path !== '/api/github/create-review') {
+        return undefined;
+      }
+      if (!refuse) {
+        return started();
+      }
+      return Promise.resolve(Response.json(
+        { error: 'The pull request has moved on', code: 'moved_on', headSha: 'def7654321', sessionHeadSha: details.headSha },
+        { status: 409 },
+      ));
+    };
     const user = userEvent.setup({ delay: null });
     mount({ threads, details }, '/diff?mode=flow&at=post');
 
@@ -1873,13 +1894,13 @@ describe('a link to the session in the posted review', () => {
   const LABEL = 'Add a link to this review in diffity';
 
   function linkLine(): string {
-    return `Walkthrough and discussion in diffity: ${window.location.origin}/s/s1/diff?mode=flow`;
+    return `Walkthrough and discussion in diffity: ${globalThis.location.origin}/s/s1/diff?mode=flow`;
   }
 
-  function posted(): Promise<Response> {
-    return Promise.resolve(Response.json({
+   async function posted(): Promise<Response> {
+    return Response.json({
       submitted: 2, submittedThreadIds: [], commentIds: [], skipped: 0, failed: 0, errors: [], commitSha: details.headSha,
-    }));
+    });
   }
 
   function sentBodies(): string[] {
@@ -1909,12 +1930,17 @@ describe('a link to the session in the posted review', () => {
   it('lets a review with no comments and no summary be posted once the link is added', async () => {
     const user = userEvent.setup({ delay: null });
     mount({ threads: [], details }, '/diff?mode=flow&at=post');
-    const post = () => screen.getAllByRole<HTMLButtonElement>('button', { name: /^Post/ }).at(-1);
-    expect(post()?.disabled).toBe(true);
+    
+function post() {
+      const buttons = screen.getAllByRole<HTMLButtonElement>('button', { name: /^Post/ });
+      return buttons[buttons.length - 1];
+    }
+    
+expect(post().disabled).toBe(true);
 
     await user.click(screen.getByRole('checkbox', { name: LABEL }));
-    await waitFor(() => expect(post()?.disabled).toBe(false));
-    await user.click(post() as HTMLButtonElement);
+    await waitFor(() => expect(post().disabled).toBe(false));
+    await user.click(post());
     await waitFor(() => expect(sentBodies()).toEqual([linkLine()]));
   });
 
@@ -1961,7 +1987,12 @@ describe('a link to the session in the posted review', () => {
 
   it('adds the link once when the reader posts again after a failure', async () => {
     let fail = true;
-    answer = (method, path) => (method === 'POST' && path === '/api/github/create-review' ? (fail ? failure() : posted()) : undefined);
+    answer = (method, path) => {
+      if (method !== 'POST' || path !== '/api/github/create-review') {
+        return undefined;
+      }
+      return fail ? failure() : posted();
+    };
     const user = userEvent.setup({ delay: null });
     mount({ threads, details }, '/diff?mode=flow&at=post');
 
@@ -2113,7 +2144,7 @@ describe('the comments on the post screen', () => {
   });
 
   it('clamps a long comment behind a toggle that does not change whether it is posted', async () => {
-    clamp.exceeds = content => !!content.textContent?.includes('Consider also');
+    clamp.exceeds = content => (content.textContent ?? '').includes('Consider also');
     const user = userEvent.setup({ delay: null });
     mount({ threads: [long, short] }, '/diff?mode=flow&at=post');
 
@@ -2166,4 +2197,10 @@ describe('the comment editor of a finding', () => {
 /** The question form's own button: it comes before the card's button that opened the form, which shares its name. */
 function sendToAgent(): HTMLElement {
   return screen.getAllByRole('button', { name: 'Ask the agent' })[0];
+}
+
+/** Whether `node` comes before `other` in the document. */
+function comesBefore(node: Node, other: Node): boolean {
+  // oxlint-disable-next-line no-bitwise -- compareDocumentPosition answers with a bit mask
+  return (node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }

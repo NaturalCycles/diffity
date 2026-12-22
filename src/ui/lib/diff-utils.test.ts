@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { DiffFile } from '../../shared/parser';
-import { getAutoCollapsedPaths } from './diff-utils';
+import type { DiffFile } from '../../shared/parser/index.js';
+import { getAutoCollapsedPaths } from './diff-utils.js';
 
 function makeFile(path: string, status: DiffFile['status'] = 'modified'): DiffFile {
   return {

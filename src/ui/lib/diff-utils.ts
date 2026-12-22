@@ -1,5 +1,5 @@
-import type { DiffFile, DiffHunk } from '../../shared/parser';
-import type { CommentSide } from '../components/comments/types';
+import type { DiffFile, DiffHunk } from '../../shared/parser/index.js';
+import type { CommentSide } from '../components/comments/types.js';
 
 export type ViewMode = 'unified' | 'split';
 
@@ -12,12 +12,15 @@ export function getFilePath(file: DiffFile): string {
 
 export function getLineBg(type: string): string {
   switch (type) {
-    case 'add':
+    case 'add': {
       return 'bg-diff-add-bg';
-    case 'delete':
+    }
+    case 'delete': {
       return 'bg-diff-del-bg';
-    default:
+    }
+    default: {
       return 'bg-bg';
+    }
   }
 }
 
@@ -166,13 +169,17 @@ export function extractLinesFromExpandedLines(
 
 export function getStatusColor(status: string): string {
   switch (status) {
-    case 'added':
+    case 'added': {
       return 'bg-added/15 text-added';
-    case 'deleted':
+    }
+    case 'deleted': {
       return 'bg-deleted/15 text-deleted';
-    case 'renamed':
+    }
+    case 'renamed': {
       return 'bg-renamed/15 text-renamed';
-    default:
+    }
+    default: {
       return 'bg-modified/15 text-modified';
+    }
   }
 }

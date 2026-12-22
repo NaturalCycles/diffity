@@ -1,6 +1,6 @@
-import type { CommentSide, CommentThread, Tour, TourStep } from '../../shared/api';
-import type { Finding } from './findings';
-import { DEFAULT_SECTION_ORDER } from './flow-section-order';
+import type { CommentSide, CommentThread, Tour, TourStep } from '../../shared/api/index.js';
+import type { Finding } from './findings.js';
+import { DEFAULT_SECTION_ORDER } from './flow-section-order.js';
 
 export type FlowItemKind = 'finding' | 'decision' | 'interface';
 

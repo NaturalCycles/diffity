@@ -1,23 +1,24 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { parseDiff } from './index.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const fixture = (name: string) =>
-  readFileSync(resolve(__dirname, './fixtures', name), 'utf-8');
+const __dirname = import.meta.dirname;
+
+function fixture(name: string): string {
+  return readFileSync(resolve(__dirname, './fixtures', name), 'utf8');
+}
 
 describe('word diff integration', () => {
   it('attaches word diff to paired delete+add lines', () => {
     const result = parseDiff(fixture('single-file-deletions.diff'));
     const hunk = result.files[0].hunks[0];
 
-    const delLines = hunk.lines.filter(l => l.type === 'delete');
-    const addLines = hunk.lines.filter(l => l.type === 'add');
+    const delLine = hunk.lines.find(l => l.type === 'delete');
+    const addLine = hunk.lines.find(l => l.type === 'add');
 
-    expect(delLines[0].wordDiff).toBeDefined();
-    expect(addLines[0].wordDiff).toBeDefined();
+    expect(delLine?.wordDiff).toBeDefined();
+    expect(addLine?.wordDiff).toBeDefined();
   });
 
   it('does not attach word diff to pure additions', () => {

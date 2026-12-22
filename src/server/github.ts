@@ -3,7 +3,7 @@ import type { Users } from './users.js';
 
 /** Whose GitHub credentials act for a user. */
 export interface GitHubAccess {
-  tokenFor(userId: string): Promise<string | null>;
+  tokenFor: (userId: string) => Promise<string | null>;
 }
 
 /** A token the user pasted on the settings page, for a server without the GitHub App. */
@@ -204,7 +204,7 @@ export class GitHubApi {
       'User-Agent': 'diffity-server',
     };
     if (token) {
-      headers.Authorization = `Bearer ${token}`;
+      headers['Authorization'] = `Bearer ${token}`;
     }
     if (init.body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -324,14 +324,14 @@ export class GitHubApi {
     }
   }
 
-  viewerLogin(token: string): Promise<string | null> {
+   async viewerLogin(token: string): Promise<string | null> {
     let login = this.logins.get(token);
     if (!login) {
       if (this.logins.size > 1000) {
         this.logins.clear();
       }
       login = this.json<{ login?: string }>(token, '/user').then(user => user.login ?? null, () => null);
-      login.then(value => {
+      void login.then(value => {
         if (value === null) {
           this.logins.delete(token);
         }
@@ -342,7 +342,7 @@ export class GitHubApi {
   }
 
   /** Open pull requests waiting for the token's own review, most recently updated first. */
-  reviewRequests(token: string): Promise<ReviewRequest[]> {
+   async reviewRequests(token: string): Promise<ReviewRequest[]> {
     return this.searchPulls(token, REVIEW_REQUESTS_QUERY);
   }
 
@@ -463,11 +463,11 @@ export class GitHubApi {
     try {
       const review = await this.json<{ state?: string; html_url?: string }>(token, `${repoPath(owner, repo)}/pulls/${prNumber}/reviews/${reviewId}`);
       return { state: review.state ?? 'COMMENTED', htmlUrl: review.html_url ?? null };
-    } catch (e) {
-      if (e instanceof GitHubApiError && e.status === 404) {
+    } catch (err) {
+      if (err instanceof GitHubApiError && err.status === 404) {
         return null;
       }
-      throw e;
+      throw err;
     }
   }
 
@@ -515,8 +515,8 @@ export class GitHubApi {
           side: node.diffSide === 'LEFT' ? 'old' as const : 'new' as const,
           endLine: node.line ?? node.originalLine ?? null,
           body: first.body,
-          isResolved: !!node.isResolved,
-          firstCommentId: first.fullDatabaseId != null ? Number(first.fullDatabaseId) : null,
+          isResolved: node.isResolved,
+          firstCommentId: first.fullDatabaseId == null ? null : Number(first.fullDatabaseId),
         }];
       });
     } catch {

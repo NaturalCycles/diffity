@@ -1,11 +1,12 @@
-import type { DiffHunk, DiffLine as DiffLineType } from '../../../shared/parser';
-import type { SyntaxToken } from '../../lib/syntax-token';
-import type { CommentThread as CommentThreadType, CommentAuthor, CommentSide, LineSelection, LineRenderProps } from '../comments/types';
-import type { TourMark } from '../../lib/tour-marks';
-import { DiffLine } from './diff-line';
-import { HunkHeader, type ExpandControls } from './hunk-header';
-import { CommentThread } from '../comments/comment-thread';
-import { CommentFormRow } from '../comments/comment-form-row';
+import type { DiffHunk, DiffLine as DiffLineType } from '../../../shared/parser/index.js';
+import type { SyntaxToken } from '../../lib/syntax-token.js';
+import type { AddThread, CommentThread as CommentThreadType, CommentAuthor, CommentSide, LineSelection, LineRenderProps } from '../comments/types.js';
+import type { TourMark } from '../../lib/tour-marks.js';
+import { DiffLine } from './diff-line.js';
+import { HunkHeader } from './hunk-header.js';
+import type { ExpandControls } from './hunk-header.js';
+import { CommentThread } from '../comments/comment-thread.js';
+import { CommentFormRow } from '../comments/comment-form-row.js';
 
 interface HunkBlockProps {
   hunk: DiffHunk;
@@ -25,7 +26,7 @@ interface HunkBlockProps {
   onLineMouseDown?: (line: number, side: CommentSide, shiftKey?: boolean) => void;
   onLineMouseEnter?: (line: number, side: CommentSide) => void;
   onCommentClick?: (line: number, side: CommentSide) => void;
-  onAddThread?: (filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, ask?: boolean) => void;
+  onAddThread?: AddThread;
   onReply?: (threadId: string, body: string, author: CommentAuthor, ask?: boolean) => void;
   onResolve?: (threadId: string) => void;
   onUnresolve?: (threadId: string) => void;
@@ -50,27 +51,25 @@ export function renderLineWithComments(
   const side: CommentSide = line.type === 'delete' ? 'old' : 'new';
   const activeLine = side === 'old' ? line.oldLineNumber : line.newLineNumber;
   const num = activeLine;
-  const key = num !== null ? `${expanded ? 'exp-' : ''}${line.type}-${num}` : `line-${index}`;
-  const syntaxKey = num !== null ? `${line.type}-${num}` : '';
+  const key = num === null ? `line-${index}` : `${expanded ? 'exp-' : ''}${line.type}-${num}`;
+  const syntaxKey = num === null ? '' : `${line.type}-${num}`;
   const tokens = syntaxMap?.get(syntaxKey);
 
-  const result: React.ReactNode[] = [];
-
-  result.push(
+  const result: React.ReactNode[] = [
     <DiffLine
       key={key}
       line={line}
       syntaxTokens={tokens}
       expanded={expanded}
-      isSelected={activeLine !== null ? props.isLineSelected?.(activeLine, side) : false}
+      isSelected={activeLine === null ? false : props.isLineSelected?.(activeLine, side)}
       onLineMouseDown={props.onLineMouseDown}
       onLineMouseEnter={props.onLineMouseEnter}
       onCommentClick={props.onCommentClick}
       tourMarks={props.tourMarks}
       activeStepIndex={props.activeStepIndex}
       onTourMarkClick={props.onTourMarkClick}
-    />
-  );
+    />,
+  ];
 
   if (activeLine !== null && props.threads) {
     const lineThreads = props.threads.filter(t => t.endLine === activeLine && t.side === side);
@@ -93,7 +92,7 @@ export function renderLineWithComments(
     }
   }
 
-  if (activeLine !== null && props.pendingSelection && props.pendingSelection.endLine === activeLine && props.pendingSelection.side === side && props.filePath && props.currentAuthor && props.onAddThread && props.onCancelPending) {
+  if (activeLine !== null && props.pendingSelection?.endLine === activeLine && props.pendingSelection.side === side && props.filePath && props.currentAuthor && props.onAddThread && props.onCancelPending) {
     result.push(
       <CommentFormRow
         key="pending-comment"

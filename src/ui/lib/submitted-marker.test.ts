@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { submittedLabel, localResolveNotice } from './submitted-marker';
+import { submittedLabel, localResolveNotice } from './submitted-marker.js';
 
 const now = new Date(2026, 7, 25, 18, 4);
 

@@ -15,7 +15,7 @@ let promptTemplate: string | undefined;
 
 /** The prompt the user's routine runs, for this server. Beside the module: the build copies it into dist. */
 export function routinePrompt(publicUrl: URL): string {
-  promptTemplate ??= readFileSync(new URL('./routine-prompt.md', import.meta.url), 'utf-8');
+  promptTemplate ??= readFileSync(new URL('./routine-prompt.md', import.meta.url), 'utf8');
   return promptTemplate.replaceAll('{{mcpUrl}}', new URL('/mcp', publicUrl).href);
 }
 

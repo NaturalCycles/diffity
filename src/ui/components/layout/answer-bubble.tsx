@@ -1,6 +1,7 @@
-import { alertLabel, type AnswerAlert } from '../../lib/answer-alerts';
-import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
-import { XIcon } from '../icons/x-icon';
+import { alertLabel } from '../../lib/answer-alerts.js';
+import type { AnswerAlert } from '../../lib/answer-alerts.js';
+import { GENERAL_THREAD_FILE_PATH } from '../comments/types.js';
+import { XIcon } from '../icons/x-icon.js';
 
 interface AnswerBubbleProps {
   alerts: AnswerAlert[];

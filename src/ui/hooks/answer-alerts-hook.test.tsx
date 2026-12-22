@@ -1,11 +1,13 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useAnswerAlerts } from './use-answer-alerts';
-import type { Comment, CommentThread } from '../components/comments/types';
-import { makeComment, makeThread } from '../test/wire';
+import { useAnswerAlerts } from './use-answer-alerts.js';
+import type { Comment, CommentThread } from '../components/comments/types.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
-const question = (ask: Comment['ask']) =>
-  makeComment({ id: 'q', author: { name: 'You', type: 'user' }, kind: 'aside', ask });
+function question(ask: Comment['ask']) {
+  return makeComment({ id: 'q', author: { name: 'You', type: 'user' }, kind: 'aside', ask });
+}
+
 const asked = [makeThread({ comments: [question('pending')] })];
 const answered = [makeThread({ comments: [question('answered')] })];
 
@@ -19,8 +21,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function setup(onScreen: { value: boolean }) {
-  const isOnScreen = () => onScreen.value;
-  return renderHook(
+  function isOnScreen() {
+    return onScreen.value;
+  }
+  
+return renderHook(
     (props: { threads: CommentThread[] | undefined }) => useAnswerAlerts(props.threads, isOnScreen),
     { initialProps: { threads: asked } },
   );
@@ -49,8 +54,11 @@ describe('useAnswerAlerts', () => {
   });
 
   it('does not alert for answers already there when the page loaded', () => {
-    const onScreen = () => false;
-    const { result } = renderHook(() => useAnswerAlerts(answered, onScreen));
+    function onScreen() {
+      return false;
+    }
+    
+const { result } = renderHook(() => useAnswerAlerts(answered, onScreen));
 
     expect(result.current.alerts).toEqual([]);
   });
@@ -125,8 +133,12 @@ describe('useAnswerAlerts', () => {
       makeThread({ id: 'a', comments: [question('answered')] }),
       makeThread({ id: 'b', comments: [question('answered')] }),
     ];
-    const onScreen = () => false;
-    const { result, rerender } = renderHook(
+    
+function onScreen() {
+      return false;
+    }
+    
+const { result, rerender } = renderHook(
       (props: { threads: CommentThread[] }) => useAnswerAlerts(props.threads, onScreen),
       { initialProps: { threads: before } },
     );

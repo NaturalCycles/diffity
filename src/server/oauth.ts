@@ -101,8 +101,11 @@ const REPLAY_LEEWAY_SECONDS = 10;
 const UNUSED_CLIENT_TTL_SECONDS = 30 * DAY_SECONDS;
 
 function sameResource(a: string, b: string): boolean {
-  const strip = (value: string) => new URL(value).href.replace(/#.*$/, '').replace(/\/$/, '');
-  try {
+  function strip(value: string): string {
+    return new URL(value).href.replace(/#.*$/, '').replace(/\/$/, '');
+  }
+  
+try {
     return strip(a) === strip(b);
   } catch {
     return false;
@@ -273,7 +276,7 @@ export class OAuthProvider implements OAuthServerProvider {
     }
     await this.assertUserAllowed(row.user_id);
     const granted = row.scopes ? row.scopes.split(' ') : [];
-    if (scopes && scopes.some(scope => !granted.includes(scope))) {
+    if (scopes?.some(scope => !granted.includes(scope))) {
       throw new InvalidGrantError('A refresh cannot widen the scopes that were granted');
     }
     if (resource && row.resource && !sameResource(resource.href, row.resource)) {
@@ -307,7 +310,7 @@ export class OAuthProvider implements OAuthServerProvider {
    * Issuing tokens to a client and revoking them take turns, so a revocation cannot miss tokens that a request
    * beside it is about to issue.
    */
-  private withClientLock<T>(clientId: string, work: (tx: Queryable) => Promise<T>): Promise<T> {
+  private  async withClientLock<T>(clientId: string, work: (tx: Queryable) => Promise<T>): Promise<T> {
     return this.db.transaction(async tx => {
       await tx.query('SELECT 1 FROM oauth_clients WHERE client_id = $1 FOR UPDATE', [clientId]);
       return work(tx);
@@ -320,6 +323,7 @@ export class OAuthProvider implements OAuthServerProvider {
     }
   }
 
+  // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
   private async issueTokens(tx: Queryable, clientId: string, userId: string, scopes: string, resource: string | null, grant: Grant): Promise<OAuthTokens> {
     const accessToken = randomToken();
     const refreshToken = randomToken();
@@ -379,7 +383,7 @@ export class OAuthProvider implements OAuthServerProvider {
         clientId: row.client_id,
         name,
         redirectTargets: [...new Set(uris.map(redirectTarget))],
-        approvedAt: Number(row.approved_at),
+        approvedAt: row.approved_at,
         lastRefreshAt: Math.floor(Date.parse(row.refreshed_at) / 1000),
       };
     });

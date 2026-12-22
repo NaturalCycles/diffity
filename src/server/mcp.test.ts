@@ -2,21 +2,10 @@ import { generateKeyPairSync } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  connectAgent,
-  fakeUiDir,
-  git,
-  login,
-  makeFixture,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { connectAgent, fakeUiDir, git, login, makeFixture, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, Fixture, TestServer } from './test/helpers.js';
 import { reviewPromptMethod, reviewSteps, reviewUpdateSteps, serverInstructions } from './method.js';
+import type { FileGroup } from '../shared/api/index.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -47,7 +36,7 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
 async function ok<T = Record<string, unknown>>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
   const result = await call(client, name, args);
   if (result.isError) {
-    throw new Error(`${name} failed: ${result.content[0]?.text}`);
+    throw new TypeError(`${name} failed: ${result.content[0]?.text}`);
   }
   const textContent = result.content[0]?.text ?? '';
   try {
@@ -277,7 +266,10 @@ describe('the walkthrough and groups', () => {
     const aliceId = (await server.users.findOrCreate('alice@example.com')).id;
     const created = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
     const session = created.session;
-    const groupsOf = async () => (await server.service.reviews.getSession(aliceId, session))?.fileGroups;
+    
+async function groupsOf(): Promise<FileGroup[] | null | undefined> {
+      return (await server.service.reviews.getSession(aliceId, session))?.fileGroups;
+    }
 
     expect(await ok(alice, 'set_groups', { session, groups: [{ title: 'Widget', files: ['src.ts', 'added.ts'] }] }))
       .toEqual({ groups: 1, files: 2 });
@@ -300,8 +292,14 @@ describe('the walkthrough and groups', () => {
     const aliceId = (await server.users.findOrCreate('alice@example.com')).id;
     const created = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 });
     const session = created.session;
-    const groupsOf = async () => (await server.service.reviews.getSession(aliceId, session))?.fileGroups;
-    const group = (extra: object) => ({ session, groups: [{ title: 'Widget', files: ['src.ts', 'added.ts'], ...extra }] });
+    
+async function groupsOf(): Promise<FileGroup[] | null | undefined> {
+      return (await server.service.reviews.getSession(aliceId, session))?.fileGroups;
+    }
+    
+function group(extra: Record<string, unknown>): { session: string; groups: { title: string; files: string[]; }[]; } {
+      return { session, groups: [{ title: 'Widget', files: ['src.ts', 'added.ts'], ...extra }] };
+    }
 
     await ok(alice, 'set_groups', group({ note: '  Callers only switch to the new name.  ', example: { file: 'src.ts', line: 10 } }));
     expect(await groupsOf()).toEqual([{
@@ -472,9 +470,9 @@ describe('automation tokens', () => {
       expect((await ok<{ session: string }[]>(alice, 'list_sessions', {})).map(s => s.session)).toContain(created.session);
       expect((await ok<{ session: string }[]>(bob, 'list_sessions', {})).map(s => s.session)).not.toContain(created.session);
       const finding = await ok<{ thread: string }>(routine, 'comment', { session: created.session, file: 'added.ts', line: 1, body: 'From the routine' });
-      const [thread] = (await ok<{ id: string; comments: { author: { name: string; type: string } }[] }[]>(alice, 'list_comments', { session: created.session }))
-        .filter(t => t.id === finding.thread);
-      expect(thread.comments[0].author).toEqual({ name: 'routine', type: 'agent' });
+      const thread = (await ok<{ id: string; comments: { author: { name: string; type: string } }[] }[]>(alice, 'list_comments', { session: created.session }))
+        .find(t => t.id === finding.thread);
+      expect(thread?.comments[0].author).toEqual({ name: 'routine', type: 'agent' });
       expect((await ok<{ lastUsedAt: string | null }[]>(alice, 'automation_tokens', {}))[0].lastUsedAt).not.toBeNull();
 
       await ok(alice, 'automation_token_revoke', { name: 'routine' });
@@ -617,7 +615,7 @@ describe('post_review', () => {
     const { session } = await ok<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', pr: 1 });
     expect(await failed(alice, 'post_review', { session, event: 'APPROVE' })).toContain('Input validation error');
     const tool = (await alice.listTools()).tools.find(t => t.name === 'post_review')!;
-    expect((tool.inputSchema.properties as Record<string, { enum?: string[] }>).event.enum).toEqual(['COMMENT', 'REQUEST_CHANGES']);
+    expect((tool.inputSchema.properties as Record<string, { enum?: string[] }>)['event'].enum).toEqual(['COMMENT', 'REQUEST_CHANGES']);
   });
 
   describe('on a server with the App key', () => {
@@ -626,7 +624,7 @@ describe('post_review', () => {
     let routine: Client;
 
     beforeAll(async () => {
-      const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+      const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' });
       github.installations['acme/widgets'] = 7;
       botDir = tempDir('mcp-bot');
       botServer = await startTestServer(
@@ -657,7 +655,7 @@ describe('post_review', () => {
       const before = github.postedReviews.length;
       const posted = await ok<{ posted: number; skipped: number; url: string }>(routine, 'post_review', { session, event: 'COMMENT' });
       expect(posted).toEqual({ posted: 1, skipped: 0, url: expect.stringContaining('#pullrequestreview-') });
-      expect(github.postedReviews.length).toBe(before + 1);
+      expect(github.postedReviews).toHaveLength(before + 1);
       expect(github.postedReviews.at(-1)).toEqual({
         commit_id: fixture.head1,
         event: 'COMMENT',
@@ -670,7 +668,7 @@ describe('post_review', () => {
 
       expect(await ok(routine, 'post_review', { session, event: 'COMMENT' })).toEqual({ posted: 0, skipped: 1, url: null });
       expect(await ok(routine, 'post_review', { session, event: 'REQUEST_CHANGES' })).toEqual({ posted: 0, skipped: 1, url: null });
-      expect(github.postedReviews.length).toBe(before + 1);
+      expect(github.postedReviews).toHaveLength(before + 1);
     });
 
     it('skips a finding the App already left in the same words on the same line', async () => {
@@ -685,7 +683,7 @@ describe('post_review', () => {
       const result = await ok<{ posted: number; skipped: number; url: string | null }>(routine, 'post_review', { session, event: 'COMMENT' });
       expect(result).toMatchObject({ posted: 0, url: null });
       expect(result.skipped).toBeGreaterThanOrEqual(2);
-      expect(github.postedReviews.length).toBe(before);
+      expect(github.postedReviews).toHaveLength(before);
       await ok(routine, 'dismiss', { id: again.thread });
     });
 
@@ -699,7 +697,7 @@ describe('post_review', () => {
         ok<{ url: string | null }>(routine, 'post_review', { session, event: 'COMMENT' }),
         ok<{ url: string | null }>(routine, 'post_review', { session, event: 'COMMENT' }),
       ]);
-      expect(github.postedReviews.length).toBe(before + 1);
+      expect(github.postedReviews).toHaveLength(before + 1);
       expect(github.postedReviews.at(-1)?.body).toContain('Posted once.');
       expect(results.filter(result => result.url !== null)).toHaveLength(1);
     });

@@ -1,11 +1,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { DiffFile, DiffHunk, DiffLine } from '../../../shared/parser';
-import { FileBlock } from './file-block';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import { TOUR_NOT_STARTED } from '../../lib/tour-navigation';
-import type { TourMark } from '../../lib/tour-marks';
+import type { DiffFile, DiffHunk, DiffLine } from '../../../shared/parser/index.js';
+import { FileBlock } from './file-block.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import { TOUR_NOT_STARTED } from '../../lib/tour-navigation.js';
+import type { TourMark } from '../../lib/tour-marks.js';
+import type { LineSelection } from '../comments/types.js';
 
 function line(type: DiffLine['type'], content: string, num: number): DiffLine {
   return {
@@ -49,7 +50,7 @@ function renderWithMarks(
   target: DiffFile,
   marks: TourMark[],
   activeStepIndex = TOUR_NOT_STARTED,
-  onTourMarkClick = vi.fn(),
+  onTourMarkClick = vi.fn<(stepIndex: number) => void>(),
   viewMode: 'unified' | 'split' = 'unified',
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -59,15 +60,15 @@ function renderWithMarks(
         file={target}
         viewMode={viewMode}
         collapsed={false}
-        onToggleCollapse={vi.fn()}
+        onToggleCollapse={vi.fn<(path: string) => void>()}
         reviewed={false}
-        onReviewedChange={vi.fn()}
+        onReviewedChange={vi.fn<(path: string, reviewed: boolean) => void>()}
         threads={[]}
         commentsEnabled={false}
         commentActions={commentActions}
-        onAddThread={vi.fn()}
+        onAddThread={vi.fn<CommentActions['addThread']>()}
         pendingSelection={null}
-        onPendingSelectionChange={vi.fn()}
+        onPendingSelectionChange={vi.fn<(selection: LineSelection | null) => void>()}
         focusRanges={marks.map(m => ({ startLine: m.startLine, endLine: m.endLine, stepIndex: m.stepIndex }))}
         tourMarks={marks}
         activeStepIndex={activeStepIndex}
@@ -195,7 +196,7 @@ describe('FileBlock walkthrough notes', () => {
   });
 
   it('opens over the old side in split view, so it never covers the code under review', () => {
-    renderWithMarks(file('src/a.ts', [threeLines]), noted, TOUR_NOT_STARTED, vi.fn(), 'split');
+    renderWithMarks(file('src/a.ts', [threeLines]), noted, TOUR_NOT_STARTED, vi.fn<(stepIndex: number) => void>(), 'split');
 
     fireEvent.mouseEnter(screen.getByRole('button', { name: /walkthrough stop 3/i }));
 
@@ -212,7 +213,7 @@ describe('FileBlock walkthrough notes', () => {
   });
 
   it('marks the stop in split view too', () => {
-    renderWithMarks(file('src/a.ts', [threeLines]), noted, TOUR_NOT_STARTED, vi.fn(), 'split');
+    renderWithMarks(file('src/a.ts', [threeLines]), noted, TOUR_NOT_STARTED, vi.fn<(stepIndex: number) => void>(), 'split');
 
     expect(screen.getAllByRole('button', { name: /walkthrough stop 3/i })).toHaveLength(1);
   });

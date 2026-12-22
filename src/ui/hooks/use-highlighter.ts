@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { createHighlighter, type Highlighter, type BundledLanguage } from 'shiki';
+import { createHighlighter } from 'shiki';
+import type { Highlighter, BundledLanguage } from 'shiki';
 
 const LANG_MAP: Record<string, BundledLanguage> = {
   ts: 'typescript',
@@ -137,13 +138,11 @@ const ALL_LANGS: BundledLanguage[] = [
 
 let highlighterPromise: Promise<Highlighter> | null = null;
 
-function getHighlighter(): Promise<Highlighter> {
-  if (!highlighterPromise) {
-    highlighterPromise = createHighlighter({
-      themes: ['github-light', 'github-dark'],
-      langs: ALL_LANGS,
-    });
-  }
+ async function getHighlighter(): Promise<Highlighter> {
+  highlighterPromise ||= createHighlighter({
+    themes: ['github-light', 'github-dark'],
+    langs: ALL_LANGS,
+  });
   return highlighterPromise;
 }
 
@@ -155,7 +154,7 @@ export function useHighlighter() {
   const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
 
   useEffect(() => {
-    getHighlighter().then(setHighlighter);
+    void getHighlighter().then(setHighlighter);
   }, []);
 
   const highlight = useCallback((code: string, filePath: string, theme: 'light' | 'dark'): HighlightedTokens[] | null => {

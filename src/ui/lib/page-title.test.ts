@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { pageTitle, type PageTitleInput } from './page-title';
+import { pageTitle } from './page-title.js';
+import type { PageTitleInput } from './page-title.js';
 
 const pullRequest: PageTitleInput = {
   reviewState: 'none',
@@ -44,7 +45,7 @@ describe('the review page title', () => {
     ['posted with no review asked for', { ...pullRequest, postedAt: postedAfter }, `fix: a session follows the head · ${where}`],
     ['review state not known', { ...pullRequest, reviewState: undefined }, `fix: a session follows the head · ${where}`],
     ['pull request details not loaded', { ...pullRequest, prTitle: null, prNumber: null }, 'PR #126 · NaturalCycles/diffity'],
-    ['pull request without any title', { ...pullRequest, prTitle: null, description: '' }, `${where}`],
+    ['pull request without any title', { ...pullRequest, prTitle: null, description: '' }, where],
     ['pull request without any title, done', { ...pullRequest, prTitle: null, description: '', ...done }, `● ${where}`],
     ['no pull request', local, 'Unstaged changes · repo'],
     ['no pull request, reviewing', { ...local, reviewState: 'reviewing' }, '◌ Unstaged changes · repo'],

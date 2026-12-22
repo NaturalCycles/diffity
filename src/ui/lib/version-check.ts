@@ -1,15 +1,13 @@
-import { readPageState, safeToLeave } from './sign-in';
+import { readPageState, safeToLeave } from './sign-in.js';
 
 declare global {
-  interface Window {
-    /** The server version this page was served by; the hosted server writes it with the base. */
-    __DIFFITY_VERSION__?: string;
-  }
+  /** The server version this page was served by; the hosted server writes it with the base. */
+  var __DIFFITY_VERSION__: string | undefined;
 }
 
 const RELOADED_KEY = 'diffity.reloaded-for-version';
 
-let pageVersion = readVersion(typeof window === 'undefined' ? undefined : window.__DIFFITY_VERSION__);
+let pageVersion = readVersion(typeof window === 'undefined' ? undefined : globalThis.__DIFFITY_VERSION__);
 let newVersion: string | null = null;
 const listeners = new Set<() => void>();
 
@@ -93,7 +91,7 @@ function readVersion(value: unknown): string | null {
 
 function sessionStorageOrNull(): Storage | null {
   try {
-    return window.sessionStorage;
+    return globalThis.sessionStorage;
   } catch {
     return null;
   }

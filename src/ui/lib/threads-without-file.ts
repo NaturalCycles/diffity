@@ -1,5 +1,5 @@
-import type { CommentThread } from '../components/comments/types';
-import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types';
+import type { CommentThread } from '../components/comments/types.js';
+import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types.js';
 
 /**
  * Findings whose file is not in the diff at all.

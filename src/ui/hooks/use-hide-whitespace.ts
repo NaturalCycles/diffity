@@ -1,4 +1,4 @@
-import { usePreference } from './use-preference';
+import { usePreference } from './use-preference.js';
 
 /**
  * On by default: whitespace is the formatter's business, so it should not spend a reviewer's

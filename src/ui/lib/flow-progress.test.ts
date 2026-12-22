@@ -1,18 +1,18 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { evictOldest, loadDecided, loadDecidedOrEarlier, onPrReadKey, saveDecided } from './flow-progress';
-import type { Finding } from './findings';
-import { makeComment, makeThread } from '../test/wire';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { evictOldest, loadDecided, loadDecidedOrEarlier, onPrReadKey, saveDecided } from './flow-progress.js';
+import type { Finding } from './findings.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
 describe('flow progress in localStorage', () => {
   let store: Map<string, string>;
 
   beforeEach(() => {
     store = new Map<string, string>();
-    (globalThis as { localStorage?: unknown }).localStorage = {
+    vi.stubGlobal('localStorage', {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => void store.set(key, value),
       removeItem: (key: string) => void store.delete(key),
-    };
+    });
   });
 
   it('round-trips the decided items of each session apart', () => {
@@ -73,14 +73,14 @@ describe('flow progress in localStorage', () => {
   });
 
   it('survives storage that throws', () => {
-    (globalThis as { localStorage?: unknown }).localStorage = {
+    vi.stubGlobal('localStorage', {
       getItem: () => {
         throw new Error('denied');
       },
       setItem: () => {
         throw new Error('full');
       },
-    };
+    });
 
     expect(() => saveDecided('s1', ['finding:a'])).not.toThrow();
     expect(loadDecided('s1')).toEqual(new Set());
@@ -89,8 +89,11 @@ describe('flow progress in localStorage', () => {
 
 describe('evictOldest', () => {
   it('keeps the entries with the highest write counter', () => {
-    const entry = (seq: number) => ({ seq, updatedAt: 0, decided: [] });
-    expect(Object.keys(evictOldest({ a: entry(3), b: entry(1), c: entry(2) }, 2)).sort()).toEqual(['a', 'c']);
+    function entry(seq: number) {
+      return { seq, updatedAt: 0, decided: [] };
+    }
+    
+expect(Object.keys(evictOldest({ a: entry(3), b: entry(1), c: entry(2) }, 2)).sort()).toEqual(['a', 'c']);
   });
 });
 

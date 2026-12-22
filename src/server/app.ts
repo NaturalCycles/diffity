@@ -1,33 +1,37 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { AuthorizationParams } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { GENERAL_THREAD_FILE_PATH, type LiveStatusResponse, type ReviewState } from '../shared/api/index.js';
-import { isAllowedEmail, type Config } from './config.js';
-import { MAX_CLEANUP_DAYS, WEB_SESSION_MAX_AGE_SECONDS, cleanupDaysFromForm, type Users, type User, type UserSettings, type WebSessions } from './users.js';
-import {
-  hashPresentedClientSecret,
-  redirectTargetKind,
-  type ConnectedClient,
-  type OAuthProvider,
-  type RedirectTargetKind,
-} from './oauth.js';
+import { GENERAL_THREAD_FILE_PATH } from '../shared/api/index.js';
+import type { LiveStatusResponse, ReviewState } from '../shared/api/index.js';
+import { isAllowedEmail } from './config.js';
+import type { Config } from './config.js';
+import { MAX_CLEANUP_DAYS, WEB_SESSION_MAX_AGE_SECONDS, cleanupDaysFromForm } from './users.js';
+import type { Users, User, UserSettings, WebSessions } from './users.js';
+import { hashPresentedClientSecret, redirectTargetKind } from './oauth.js';
+import type { ConnectedClient, OAuthProvider, RedirectTargetKind } from './oauth.js';
 import type { AutomationTokenInfo, AutomationTokens } from './automation.js';
-import { ServiceError, describeSession, parseRepoSlug, type ReviewRequestRow, type ReviewService } from './service.js';
+import { ServiceError, describeSession, parseRepoSlug } from './service.js';
+import type { ReviewRequestRow, ReviewService } from './service.js';
 import type { DevLoginProvider, IapLogin } from './login.js';
-import { GitHubConnectError, type GitHubAppAccess } from './github-app.js';
+import { GitHubConnectError } from './github-app.js';
+import type { GitHubAppAccess } from './github-app.js';
 import { createMcpServer } from './mcp.js';
 import { prKey } from './reviews.js';
-import { MAX_WAIT_SECONDS, type Live } from './live.js';
-import { routinePrompt, type Routine } from './routine.js';
+import { MAX_WAIT_SECONDS } from './live.js';
+import type { Live } from './live.js';
+import { routinePrompt } from './routine.js';
+import type { Routine } from './routine.js';
 import { requestReview, requestUpdateIfDue } from './review-request.js';
 import { uiApiRouter } from './ui-api.js';
 import { SECTIONS_SCRIPT, SESSIONS_SCRIPT, SETTINGS_SCRIPT, TRASH_ICON, VERSION_SCRIPT, changelogBody, escapeHtml, page, relativeTime, sessionsStatus } from './html.js';
-import { firstVisitSeenId, newestId, unreadCount, type ChangelogEntry } from './changelog.js';
+import { firstVisitSeenId, newestId, unreadCount } from './changelog.js';
+import type { ChangelogEntry } from './changelog.js';
 import { randomToken } from './crypto.js';
 import { outboundUrlProblem } from './outbound.js';
 import {
@@ -136,36 +140,38 @@ export function createApp(deps: AppDeps): express.Express {
   app.set('trust proxy', config.trustProxy);
 
   // Read per request, so a UI rebuild shows without restarting the server.
-  const indexHtml = (): string | null => {
+  function indexHtml(): string | null {
     const file = deps.uiDir ? join(deps.uiDir, 'index.html') : null;
-    return file && existsSync(file) ? readFileSync(file, 'utf-8') : null;
-  };
+    return file && existsSync(file) ? readFileSync(file, 'utf8') : null;
+  }
 
-  const cookieToken = (req: Request): string | undefined => parseCookies(req.headers.cookie)[SESSION_COOKIE];
+  function cookieToken(req: Request): string | undefined {
+    return parseCookies(req.headers.cookie)[SESSION_COOKIE];
+  }
 
-  const userFor = async (req: Request): Promise<User | null> => {
+  async function userFor(req: Request): Promise<User | null> {
     if (deps.iap) {
       const identity = await deps.iap.identify(req);
       return identity ? users.findOrCreate(identity.email, identity.name) : null;
     }
     const userId = await webSessions.userFor(cookieToken(req));
     return userId ? users.get(userId) : null;
-  };
+  }
 
   /** The changelog entry the user has seen, from `settings` when the caller already read them. */
-  const changelogSeen = async (user: User, settings?: UserSettings): Promise<number> => {
+  async function changelogSeen(user: User, settings?: UserSettings): Promise<number> {
     const stored = (settings ?? await users.settings(user.id)).changelogSeenId;
     return stored ?? users.changelogSeen(user.id, firstVisitSeenId(deps.changelog, Date.now()));
-  };
+  }
 
-  const sendPage = async (
+  // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
+  async function sendPage(
     res: Response,
     status: number,
     title: string,
     body: string,
     user: User | null,
-    options: { formTargets?: string[]; selfScripts?: boolean; settings?: UserSettings; changelogUnread?: number } = {},
-  ): Promise<void> => {
+    options: { formTargets?: string[]; selfScripts?: boolean; settings?: UserSettings; changelogUnread?: number } = {},): Promise<void> {
     const changelogUnread = options.changelogUnread
       ?? (user ? unreadCount(deps.changelog, await changelogSeen(user, options.settings)) : 0);
     res.status(status)
@@ -173,16 +179,16 @@ export function createApp(deps: AppDeps): express.Express {
       .set('Cache-Control', 'no-store')
       .type('html')
       .send(page({ title, body, user, version: deps.version, changelogUnread }));
-  };
+  }
 
   /** Behind IAP a request without a valid assertion did not come through IAP, so there is nowhere to send it. */
-  const notSignedIn = async (res: Response, next: string): Promise<void> => {
+  async function notSignedIn(res: Response, next: string): Promise<void> {
     if (deps.iap) {
       await sendPage(res, 401, 'Not signed in', '<h1>Not signed in</h1><p>This request carried no valid Google sign-in.</p>', null);
       return;
     }
     res.redirect(302, `/login?next=${encodeURIComponent(next)}`);
-  };
+  }
 
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
@@ -305,7 +311,7 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   app.post('/mcp', bearer, express.json({ limit: '12mb' }), async (req, res) => {
-    const userId = req.auth?.extra?.userId;
+    const userId = req.auth?.extra?.['userId'];
     const owner = typeof userId === 'string' ? await users.get(userId) : null;
     if (typeof userId !== 'string' || !owner) {
       res.status(401).json({ error: 'The token belongs to no user' });
@@ -316,8 +322,8 @@ export function createApp(deps: AppDeps): express.Express {
       res.status(401).json({ error: 'The token belongs to a user who may no longer sign in to this server' });
       return;
     }
-    const automationName = req.auth!.extra!.automation === true ? String(req.auth!.extra!.automationName) : null;
-    const sessionScope = typeof req.auth!.extra!.sessionScope === 'string' ? req.auth!.extra!.sessionScope : undefined;
+    const automationName = req.auth!.extra!['automation'] === true ? String(req.auth!.extra!['automationName']) : null;
+    const sessionScope = typeof req.auth!.extra!['sessionScope'] === 'string' ? req.auth!.extra!['sessionScope'] : undefined;
     const server = createMcpServer({
       service,
       live,
@@ -360,7 +366,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.get('/live/await', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
-    const sessionId = typeof req.query.session === 'string' && req.query.session ? req.query.session : null;
+    const sessionId = typeof req.query['session'] === 'string' && req.query['session'] ? req.query['session'] : null;
     const userId = token ? await live.verifyToken(token, sessionId) : null;
     if (!userId) {
       res.status(401).json({
@@ -370,7 +376,7 @@ export function createApp(deps: AppDeps): express.Express {
       });
       return;
     }
-    const asked = Number(req.query.wait ?? MAX_WAIT_SECONDS);
+    const asked = Number(req.query['wait'] ?? MAX_WAIT_SECONDS);
     const wait = Number.isFinite(asked) ? Math.min(Math.max(asked, 0), MAX_WAIT_SECONDS) : MAX_WAIT_SECONDS;
     const listener = { userId, sessionId };
     await live.recordPoll(listener);
@@ -428,7 +434,7 @@ export function createApp(deps: AppDeps): express.Express {
   const forms = express.urlencoded({ extended: false, limit: '64kb' });
 
   app.get('/login', async (req, res) => {
-    const next = safeNext(req.query.next);
+    const next = safeNext(req.query['next']);
     if (await userFor(req)) {
       res.redirect(302, next);
       return;
@@ -494,24 +500,25 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   /** `next` is the session page to return to once a token is saved. */
-  const gitHubSection = async (user: User, next: string | null): Promise<string> => {
+  async function gitHubSection(user: User, next: string | null): Promise<string> {
     if (deps.githubApp) {
       const login = await deps.githubApp.connectedLogin(user.id);
       const install = deps.githubApp.installUrl
         ? `<p class="muted">The app can only read repositories it is installed on. <a href="${escapeHtml(deps.githubApp.installUrl)}">Install it</a> on more.</p>`
         : '';
-      return login !== null
-        ? `<p>Connected as <strong>${escapeHtml(login || 'a GitHub user')}</strong>.</p>
-           <form method="post" action="/github/disconnect"><button type="submit">Disconnect</button></form>${install}`
-        : `<p>Not connected: only public repositories can be reviewed.</p>
-           <p><a href="/github/connect">Connect GitHub</a></p>${install}`;
+      return login === null
+        ? `<p>Not connected: only public repositories can be reviewed.</p>
+           <p><a href="/github/connect">Connect GitHub</a></p>${install}`
+        : `<p>Connected as <strong>${escapeHtml(login || 'a GitHub user')}</strong>.</p>
+           <form method="post" action="/github/disconnect"><button type="submit">Disconnect</button></form>${install}`;
     }
     const own = (await users.gitHubToken(user.id)) !== null;
-    const status = own
-      ? `Your own token is set${user.githubLogin ? ` (${user.githubLogin})` : ''}.`
-      : deps.gitHubTokenFallback
-        ? 'No token of your own; this server’s development token is used.'
-        : 'No token set: only public repositories can be reviewed.';
+    let status = 'No token set: only public repositories can be reviewed.';
+    if (own) {
+      status = `Your own token is set${user.githubLogin ? ` (${user.githubLogin})` : ''}.`;
+    } else if (deps.gitHubTokenFallback) {
+      status = 'No token of your own; this server’s development token is used.';
+    }
     return `
       <p>${escapeHtml(status)} Every session is checked against GitHub with this token before anything is fetched.</p>
       <form method="post" action="/settings/github-token">
@@ -520,7 +527,7 @@ export function createApp(deps: AppDeps): express.Express {
         <button type="submit">Save</button>
       </form>
       ${own ? '<form method="post" action="/settings/github-token"><input type="hidden" name="clear" value="1"><button type="submit">Remove my token</button></form>' : ''}`;
-  };
+  }
 
   app.get('/settings', async (req, res) => {
     const user = await userFor(req);
@@ -529,8 +536,8 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     await sendSettings(res, user, {
-      next: sessionPageNext(req.query.next),
-      notice: typeof req.query.saved === 'string' ? { kind: 'saved', text: 'Saved.', section: savedSection(req.query.saved) } : null,
+      next: sessionPageNext(req.query['next']),
+      notice: typeof req.query['saved'] === 'string' ? { kind: 'saved', text: 'Saved.', section: savedSection(req.query['saved']) } : null,
     });
   });
 
@@ -538,11 +545,10 @@ export function createApp(deps: AppDeps): express.Express {
    * The Settings page, with a notice above it: that a save went through, or why one did not. `status` is
    * the answer's HTTP status, for a save that was refused.
    */
-  const sendSettings = async (
+  async function sendSettings(
     res: Response,
     user: User,
-    { next = null, notice = null, status = 200 }: { next?: string | null; notice?: SettingsNotice | null; status?: number },
-  ): Promise<void> => {
+    { next = null, notice = null, status = 200 }: { next?: string | null; notice?: SettingsNotice | null; status?: number },): Promise<void> {
     const [settings, routineSettings, pullRepos, connectedClients, automationTokens] = await Promise.all([
       users.settings(user.id),
       users.routineSettings(user.id),
@@ -550,11 +556,14 @@ export function createApp(deps: AppDeps): express.Express {
       oauth.connectedClients(user.id),
       deps.automationTokens.list(user.id),
     ]);
-    const noticeIn = (section: SettingsSection | undefined): string =>
-      notice && notice.section === section
+    
+function noticeIn(section: SettingsSection | undefined): string {
+      return notice && notice.section === section
         ? `<p class="${notice.kind === 'saved' ? 'notice' : 'error'}" role="status" id="settings-notice">${escapeHtml(notice.text)}</p>`
         : '';
-    await sendPage(res, status, 'Settings', `
+    }
+    
+await sendPage(res, status, 'Settings', `
       <h1>Settings</h1>
       ${noticeIn(undefined)}
       ${settings.gettingStartedDismissed
@@ -630,7 +639,7 @@ export function createApp(deps: AppDeps): express.Express {
         ? '<form method="post" action="/settings/routine"><input type="hidden" name="clear" value="1"><button type="submit">Remove</button></form>'
         : ''}
       <script src="/settings.js"></script><script src="/version.js"></script>`, user, { selfScripts: true, settings });
-  };
+  }
 
   app.get('/changelog', async (req, res) => {
     const user = await userFor(req);
@@ -812,7 +821,7 @@ export function createApp(deps: AppDeps): express.Express {
       await notSignedIn(res, req.originalUrl);
       return;
     }
-    const next = sessionPageNext(req.query.next);
+    const next = sessionPageNext(req.query['next']);
     if (!deps.githubApp) {
       res.redirect(302, next ? `/settings?next=${encodeURIComponent(next)}` : '/settings');
       return;
@@ -826,8 +835,8 @@ export function createApp(deps: AppDeps): express.Express {
       await notSignedIn(res, '/settings');
       return;
     }
-    const code = typeof req.query.code === 'string' ? req.query.code : '';
-    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const code = typeof req.query['code'] === 'string' ? req.query['code'] : '';
+    const state = typeof req.query['state'] === 'string' ? req.query['state'] : '';
     if (!deps.githubApp || !code || !state) {
       await sendPage(res, 400, 'GitHub', '<p class="error">GitHub did not connect. Try again from <a href="/settings">Settings</a>.</p>', user);
       return;
@@ -853,15 +862,18 @@ export function createApp(deps: AppDeps): express.Express {
     res.redirect(303, '/settings');
   });
 
-  const section = (heading: string, content: string, count?: number): string =>
-    `<details open data-section="${heading}"><summary><h2>${heading}${count === undefined ? '' : ` (${count})`}</h2></summary>${content}</details>`;
+  function section(heading: string, content: string, count?: number): string {
+    return `<details open data-section="${heading}"><summary><h2>${heading}${count === undefined ? '' : ` (${count})`}</h2></summary>${content}</details>`;
+  }
 
   const draftBadge = '<span class="badge">Draft</span>';
 
-  const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
+  function plural(count: number, word: string): string {
+    return `${count} ${word}${count === 1 ? '' : 's'}`;
+  }
 
   /** Who one of the user's own pull requests is waiting on. */
-  const ownStatus = (request: ReviewRequestRow): string => {
+  function ownStatus(request: ReviewRequestRow): string {
     if (!request.requestedReviewers) {
       return '<span class="muted" title="GitHub did not let diffity read its reviews; is the diffity App installed on this repository?">Status unknown</span>';
     }
@@ -886,17 +898,17 @@ export function createApp(deps: AppDeps): express.Express {
       parts.push('<span class="muted">No reviewer requested</span>');
     }
     return parts.join(' ');
-  };
+  }
 
-  const pullsSection = async (
+  // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
+  async function pullsSection(
     heading: string,
     connectFor: string,
     empty: string,
     list: () => Promise<PullsFound | null>,
     reachable: boolean,
     now: number,
-    own = false,
-  ): Promise<{ html: string; fetchedAt: number | null; failed?: true; rows: ReviewRequestRow[] | null }> => {
+    own = false,): Promise<{ html: string; fetchedAt: number | null; failed?: true; rows: ReviewRequestRow[] | null }> {
     let found: PullsFound | null;
     try {
       found = await list();
@@ -936,13 +948,13 @@ export function createApp(deps: AppDeps): express.Express {
       fetchedAt: found.fetchedAt,
       rows: found.rows,
     };
-  };
+  }
 
   /**
    * Everything on the sessions page below its status line. `fetchedAt` is when GitHub was last asked for the
    * oldest list shown, or now when no list came from GitHub.
    */
-  const sessionsBody = async (user: User, { fresh = false } = {}): Promise<{ html: string; fetchedAt: number; failed: boolean; changelogUnread: number }> => {
+  async function sessionsBody(user: User, { fresh = false } = {}): Promise<{ html: string; fetchedAt: number; failed: boolean; changelogUnread: number }> {
     const now = Date.now();
     const status = await live.userStatus(user.id);
     const listening = status.listening;
@@ -974,16 +986,18 @@ export function createApp(deps: AppDeps): express.Express {
           <div class="row-meta">${escapeHtml(`${session.owner}/${session.repo}`)} <span class="sep" aria-hidden="true">·</span> <span class="nowrap">updated ${relativeTime(session.updatedAt, now)}</span></div></td>
         <td class="row-actions"><div class="actions">${deleteSessionMenu(session.id)}</div></td>
       </tr>`).join('');
-    const agent = status.working > 0
-      ? `<p><strong>Agent working on ${status.working} request${status.working === 1 ? '' : 's'}</strong></p>`
-      : listening
-        ? '<p><strong>Agent listening</strong> <span class="muted">· Review hands a pull request to it</span></p>'
-        : '';
+    let agent = '';
+    if (status.working > 0) {
+      agent = `<p><strong>Agent working on ${status.working} request${status.working === 1 ? '' : 's'}</strong></p>`;
+    } else if (listening) {
+      agent = '<p><strong>Agent listening</strong> <span class="muted">· Review hands a pull request to it</span></p>';
+    }
+    const noSessions = settings.gettingStartedDismissed
+      ? '<p>Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.</p>'
+      : '<p class="muted">Your sessions show here once you follow the getting-started steps above.</p>';
     const html = guide + agent + requests.html + own.html + (sessions.length > 0
       ? section('Your review sessions', `<table class="rows"><thead class="sr-only"><tr><th>Session</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`, sessions.length)
-      : section('No review sessions yet', settings.gettingStartedDismissed
-        ? '<p>Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.</p>'
-        : '<p class="muted">Your sessions show here once you follow the getting-started steps above.</p>'));
+      : section('No review sessions yet', noSessions));
     const fetched = [requests.fetchedAt, own.fetchedAt].filter((at): at is number => at !== null);
     return {
       html,
@@ -991,7 +1005,7 @@ export function createApp(deps: AppDeps): express.Express {
       failed: !!(requests.failed || own.failed),
       changelogUnread: unreadCount(deps.changelog, seen),
     };
-  };
+  }
 
   app.get('/', async (req, res) => {
     const user = await userFor(req);
@@ -1000,7 +1014,7 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     const body = await sessionsBody(user);
-    const deleted = req.query.deleted === '1' ? '<p class="notice" role="status">Session deleted.</p>' : '';
+    const deleted = req.query['deleted'] === '1' ? '<p class="notice" role="status">Session deleted.</p>' : '';
     await sendPage(res, 200, 'Sessions', '<h1>Sessions</h1>' + deleted + sessionsStatus(body.fetchedAt, Date.now())
       + `<div id="sessions" data-fetched-at="${new Date(body.fetchedAt).toISOString()}">${body.html}</div>`
       + '<script src="/version.js" data-poll="off"></script><script src="/sections.js"></script><script src="/sessions.js"></script>',
@@ -1014,7 +1028,7 @@ export function createApp(deps: AppDeps): express.Express {
       res.status(401).json({ error: 'Sign in first' });
       return;
     }
-    const body = await sessionsBody(user, { fresh: req.query.fresh === '1' });
+    const body = await sessionsBody(user, { fresh: req.query['fresh'] === '1' });
     // A failed GitHub search is not swapped in over the lists the page already shows.
     res.status(body.failed ? 502 : 200)
       .set('Content-Security-Policy', pageContentSecurityPolicy())
@@ -1052,7 +1066,7 @@ export function createApp(deps: AppDeps): express.Express {
       await notSignedIn(res, '/');
       return;
     }
-    const id = String(req.params.id);
+    const id = String(req.params['id']);
     const session = await reviews.getSession(user.id, id);
     if (!session || session.id !== id) {
       await sendPage(res, 404, 'Not found', '<h1>No such session</h1><p><a href="/">Your sessions</a></p>', user);
@@ -1070,7 +1084,7 @@ export function createApp(deps: AppDeps): express.Express {
       await notSignedIn(res, '/');
       return;
     }
-    const id = String(req.params.id);
+    const id = String(req.params['id']);
     const session = await reviews.getSession(user.id, id);
     if (!session || session.id !== id) {
       await sendPage(res, 404, 'Not found', '<h1>No such session</h1><p><a href="/">Your sessions</a></p>', user);
@@ -1140,12 +1154,12 @@ export function createApp(deps: AppDeps): express.Express {
   }, uiApiRouter({ service, live, routine, users, userFor }));
 
   /** Whether the user has a GitHub token of their own, or the server's development token stands in for one. */
-  const hasGitHubAccess = async (user: User): Promise<boolean> => {
+  async function hasGitHubAccess(user: User): Promise<boolean> {
     if (deps.githubApp) {
       return (await deps.githubApp.connectedLogin(user.id)) !== null;
     }
     return deps.gitHubTokenFallback || (await users.gitHubToken(user.id)) !== null;
-  };
+  }
 
   app.get('/s/:sid{/*rest}', async (req, res) => {
     const user = await userFor(req);
@@ -1177,8 +1191,8 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     // The UI reads its API and router base from this, so one build serves every session.
-    const base = JSON.stringify(`/s/${session.id}`).replaceAll('<', '\\u003c');
-    const version = JSON.stringify(deps.version).replaceAll('<', '\\u003c');
+    const base = JSON.stringify(`/s/${session.id}`).replaceAll('<', String.raw`\u003c`);
+    const version = JSON.stringify(deps.version).replaceAll('<', String.raw`\u003c`);
     const sent = html.replace('<head>', `<head><script>window.__DIFFITY_BASE__=${base};window.__DIFFITY_VERSION__=${version}</script>`);
     res.status(200)
       .set('Content-Security-Policy', uiContentSecurityPolicy(sent))
@@ -1200,9 +1214,8 @@ export function createApp(deps: AppDeps): express.Express {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 500;
     if (!res.headersSent) {
-      res.status(status).json({
-        error: status === 400 ? 'Request body must be valid JSON' : err instanceof Error ? err.message : String(err),
-      });
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(status).json({ error: status === 400 ? 'Request body must be valid JSON' : message });
     }
   });
 
@@ -1228,9 +1241,11 @@ function consentBody(input: {
 }): string {
   const target = new URL(input.redirectUri);
   const shown = target.origin === 'null' ? target.protocol : target.origin;
-  const where = input.kind === 'loopback'
-    ? 'a program on this computer'
-    : input.kind === 'known' ? 'a site this server knows' : 'an address this server does not know';
+  const where = {
+    loopback: 'a program on this computer',
+    known: 'a site this server knows',
+    other: 'an address this server does not know',
+  }[input.kind];
   const name = input.clientName
     ? `<p>Name given by the client, not verified: <strong>${escapeHtml(input.clientName)}</strong></p>`
     : '<p class="muted">The client gave no name.</p>';
@@ -1240,11 +1255,16 @@ function consentBody(input: {
         Anyone can register an agent under any name, so cancel unless you started connecting this agent yourself and
         expected this address.</p></div>`
     : '';
-  const allow = (primary: boolean, label: string) =>
-    `<button type="submit" name="decision" value="allow" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}">${label}</button>`;
-  const cancel = (primary: boolean) =>
-    `<button type="submit" name="decision" value="deny" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}"${primary ? ' autofocus' : ''}>Cancel</button>`;
-  return `
+  
+function allow(primary: boolean, label: string): string {
+    return `<button type="submit" name="decision" value="allow" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}">${label}</button>`;
+  }
+  
+function cancel(primary: boolean): string {
+    return `<button type="submit" name="decision" value="deny" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}"${primary ? ' autofocus' : ''}>Cancel</button>`;
+  }
+  
+return `
       <h1>Connect an agent?</h1>
       <p class="consent-target">Approving sends access to <code>${escapeHtml(shown)}</code> <span class="muted">(${where})</span></p>
       ${name}
@@ -1260,8 +1280,11 @@ function consentBody(input: {
 
 /** What acts as the user on the MCP endpoint without a browser: agents connected through sign-in, and automation tokens. */
 function connectedAgentsSection(clients: ConnectedClient[], tokens: AutomationTokenInfo[], now: number): string {
-  const at = (seconds: number) => relativeTime(new Date(seconds * 1000).toISOString(), now);
-  const clientItems = clients.map(client => `
+  function at(seconds: number): string {
+    return relativeTime(new Date(seconds * 1000).toISOString(), now);
+  }
+  
+const clientItems = clients.map(client => `
         <li><strong>${escapeHtml(client.name ?? 'Unnamed agent')}</strong>
           <span class="muted">· sends access to ${escapeHtml(client.redirectTargets.join(', ') || 'no address')}
             · approved ${at(client.approvedAt)} · last renewed ${at(client.lastRefreshAt)}</span>
@@ -1320,14 +1343,18 @@ function reviewBadge(state: ReviewState, moved: boolean): string {
   switch (state) {
     case 'queued':
     case 'claimed':
-    case 'reviewing':
+    case 'reviewing': {
       return '<span class="badge badge-progress">Reviewing</span>';
-    case 'done':
+    }
+    case 'done': {
       return '<span class="badge badge-done">Reviewed</span>';
-    case 'stale':
+    }
+    case 'stale': {
       return '<span class="badge badge-danger" title="No agent took the review request">Not picked up</span>';
-    case 'none':
+    }
+    case 'none': {
       return '';
+    }
   }
 }
 
@@ -1340,10 +1367,13 @@ function gettingStarted(input: {
   examplePull: string | null;
   mcpUrl: string;
 }): string {
-  const step = (done: boolean, number: number, title: string, body: string): string => `
+  function step(done: boolean, number: number, title: string, body: string): string {
+    return `
       <li${done ? ' class="done"' : ''}><span class="step-mark" aria-hidden="true">${done ? '✓' : number}</span>
         <div><div class="step-title">${title}${done ? '<span class="sr-only"> (done)</span>' : ''}</div><p class="step-body">${body}</p></div></li>`;
-  const example = `Review ${input.examplePull ?? '<pull request URL>'} with diffity`;
+  }
+  
+const example = `Review ${input.examplePull ?? '<pull request URL>'} with diffity`;
   return `<section class="getting-started" aria-labelledby="getting-started">
     <form method="post" action="/getting-started/dismiss"><button type="submit" class="dismiss" aria-label="Dismiss" title="Hide this guide; Settings can show it again">×</button></form>
     <h2 id="getting-started">Getting started</h2>
@@ -1456,8 +1486,8 @@ function hiddenPullsList(hiddenPulls: string[]): string {
 
 /** The pull request a form names by `repo` and `pr`, as `owner/name#number`; null when either is not one. */
 function pullFromForm(body: Record<string, unknown> | undefined): string | null {
-  const repo = typeof body?.repo === 'string' ? body.repo : '';
-  const pr = typeof body?.pr === 'string' ? body.pr : '';
+  const repo = typeof body?.['repo'] === 'string' ? body['repo'] : '';
+  const pr = typeof body?.['pr'] === 'string' ? body['pr'] : '';
   if (!isRepoSlug(repo) || !/^[1-9]\d{0,9}$/.test(pr)) {
     return null;
   }

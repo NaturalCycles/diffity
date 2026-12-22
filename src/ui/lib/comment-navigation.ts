@@ -1,5 +1,5 @@
-import type { CommentSide, CommentThread } from '../components/comments/types';
-import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types';
+import type { CommentThread } from '../components/comments/types.js';
+import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types.js';
 
 export function getUnresolvedFileThreads(threads: CommentThread[]): CommentThread[] {
   return threads.filter(

@@ -3,11 +3,11 @@ import { Links, Meta, Outlet, Scripts, ScrollRestoration, useNavigation, useRout
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import NProgress from "nprogress";
-import { queryClient } from "./lib/query-client";
-import { ErrorPage } from "./components/error-page";
-import { SignedOutBanner } from "./components/layout/signed-out-banner";
-import { NewVersionBar } from "./components/layout/new-version-bar";
-import { pagePath } from "./lib/base";
+import { queryClient } from "./lib/query-client.js";
+import { ErrorPage } from "./components/error-page.js";
+import { SignedOutBanner } from "./components/layout/signed-out-banner.js";
+import { NewVersionBar } from "./components/layout/new-version-bar.js";
+import { pagePath } from "./lib/base.js";
 import "nprogress/nprogress.css";
 import "./styles/app.css";
 
@@ -17,7 +17,7 @@ export function Layout(props: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>
-        <meta charSet="UTF-8" />
+        <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>diffity</title>
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -83,8 +83,8 @@ export function ErrorBoundary() {
     <ErrorPage
       error={error}
       actions={[
-        { label: "Reload page", primary: true, onClick: () => window.location.reload() },
-        { label: "Go to diff view", onClick: () => { window.location.href = pagePath("/diff"); } },
+        { label: "Reload page", primary: true, onClick: () => globalThis.location.reload() },
+        { label: "Go to diff view", onClick: () => { globalThis.location.href = pagePath("/diff"); } },
       ]}
     />
   );

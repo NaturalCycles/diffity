@@ -101,7 +101,9 @@ function liveStatus(
   };
 }
 
-const userKey = (userId: string) => `user:${userId}`;
+function userKey(userId: string): string {
+  return `user:${userId}`;
+}
 
 /**
  * Questions and reviews handed to an agent, and the tokens it waits for them with: on one session,
@@ -126,7 +128,7 @@ export class Live {
     return this.insertToken(userId, sessionId, 'session', now + SESSION_TOKEN_TTL_MS);
   }
 
-  private async insertToken(userId: string, sessionId: string | null, scope: 'wait' | 'session', expiresAt: number) {
+  private async insertToken(userId: string, sessionId: string | null, scope: 'wait' | 'session', expiresAt: number): Promise<{ token: string; expiresAt: number; }> {
     const token = randomToken();
     await this.db.query('INSERT INTO live_tokens (token_hash, user_id, session_id, scope, expires_at) VALUES ($1, $2, $3, $4, $5)', [
       sha256(token),
@@ -248,11 +250,12 @@ export class Live {
   }
 
   private wakeup(key: string, ms: number, signal: AbortSignal): { done: Promise<void>; cancel: () => void } {
-    let cancel = () => {};
+    // oxlint-disable-next-line func-style -- reassigned once the real function exists
+    let cancel = (): void => {};
     const done = new Promise<void>(resolve => {
       const waiters = this.waiters.get(key) ?? new Set();
       this.waiters.set(key, waiters);
-      const finish = () => {
+      const finish = (): void => {
         clearTimeout(timer);
         signal.removeEventListener('abort', finish);
         waiters.delete(finish);
@@ -314,7 +317,7 @@ export class Live {
     const failed = row?.failed ?? null;
     return liveStatus([row?.session_poll, row?.user_poll], row ? await this.working(userId, sessionId, now) : 0, now, {
       calledAt: fired !== null && now - fired < ROUTINE_COOLDOWN_MS ? new Date(fired).toISOString() : null,
-      callFailedAt: failed !== null ? new Date(failed).toISOString() : null,
+      callFailedAt: failed === null ? null : new Date(failed).toISOString(),
     });
   }
 

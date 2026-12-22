@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { ReviewRun } from '../../shared/api';
-import { firstItemKey, nextItemKey, nextToDecideKey, previousItemKey, type FlowItem, type FlowItemKind } from '../lib/flow-items';
-import { loadDecidedOrEarlier, onPrReadKey, saveDecided } from '../lib/flow-progress';
-import { isReviewMode, readStoredMode, resolveMode, writeStoredMode, type ReviewMode } from '../lib/review-mode';
-import { isReviewOutstanding } from '../lib/review-status';
+import type { ReviewRun } from '../../shared/api/index.js';
+import { firstItemKey, nextItemKey, nextToDecideKey, previousItemKey } from '../lib/flow-items.js';
+import type { FlowItem, FlowItemKind } from '../lib/flow-items.js';
+import { loadDecidedOrEarlier, onPrReadKey, saveDecided } from '../lib/flow-progress.js';
+import { isReviewMode, readStoredMode, resolveMode, writeStoredMode } from '../lib/review-mode.js';
+import type { ReviewMode } from '../lib/review-mode.js';
+import { isReviewOutstanding } from '../lib/review-status.js';
 
 /** Where the diff should open when the flow hands the reader over to it. */
 export interface DiffTarget {
@@ -121,16 +123,21 @@ function screenAt(at: string | null): FlowScreen {
 
 function atOf(screen: FlowScreen): string | null {
   switch (screen.kind) {
-    case 'brief':
+    case 'brief': {
       return null;
-    case 'post':
+    }
+    case 'post': {
       return POST_SCREEN;
-    case 'onPr':
+    }
+    case 'onPr': {
       return ON_PR_SCREEN;
-    case 'changes':
+    }
+    case 'changes': {
       return CHANGES_SCREEN;
-    default:
+    }
+    default: {
       return screen.key;
+    }
   }
 }
 

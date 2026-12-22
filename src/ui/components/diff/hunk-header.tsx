@@ -1,8 +1,9 @@
-import type { DiffHunk } from '../../../shared/parser';
-import { ArrowUpIcon } from '../icons/arrow-up-icon';
-import { ArrowDownIcon } from '../icons/arrow-down-icon';
-import { ChevronUpDownIcon } from '../icons/chevron-up-down-icon';
-import { Spinner } from '../icons/spinner';
+import type { ReactNode } from 'react';
+import type { DiffHunk } from '../../../shared/parser/index.js';
+import { ArrowUpIcon } from '../icons/arrow-up-icon.js';
+import { ArrowDownIcon } from '../icons/arrow-down-icon.js';
+import { ChevronUpDownIcon } from '../icons/chevron-up-down-icon.js';
+import { Spinner } from '../icons/spinner.js';
 
 export interface ExpandControls {
   position: 'top' | 'between' | 'bottom';
@@ -28,6 +29,14 @@ export function formatHunkHeader(hunk: DiffHunk): string {
 }
 
 const SMALL_GAP_THRESHOLD = 40;
+
+type ExpandDirection = 'up' | 'down' | 'all';
+
+const DIRECTION_ICONS: Record<ExpandDirection, ReactNode> = {
+  all: <ChevronUpDownIcon />,
+  up: <ArrowUpIcon />,
+  down: <ArrowDownIcon />,
+};
 
 const gutterCell = 'w-[25px] min-w-[25px] bg-diff-hunk-bg border-r border-border-muted p-0';
 const expandBtn = 'flex items-center justify-center w-full h-[18px] cursor-pointer text-diff-hunk-text/70 hover:text-diff-hunk-text transition-colors';
@@ -74,6 +83,12 @@ export function HunkHeader(props: HunkHeaderProps) {
   const isSmallGap = remainingLines <= SMALL_GAP_THRESHOLD;
   const showUp = remainingUp > 0;
   const showDown = remainingDown > 0;
+  let direction: ExpandDirection = 'down';
+  if (isSmallGap) {
+    direction = 'all';
+  } else if (showUp) {
+    direction = 'up';
+  }
 
   if (position === 'top') {
     return (
@@ -99,10 +114,10 @@ export function HunkHeader(props: HunkHeaderProps) {
           <td className={gutterCell}>
             <button
               className={expandBtn}
-              onClick={() => onExpand(isSmallGap ? 'all' : showUp ? 'up' : 'down')}
+              onClick={() => onExpand(direction)}
               title={isSmallGap ? `Expand all ${remainingLines} lines` : `Expand ${Math.min(remainingLines, 20)} lines`}
             >
-              {isSmallGap ? <ChevronUpDownIcon /> : showUp ? <ArrowUpIcon /> : <ArrowDownIcon />}
+              {DIRECTION_ICONS[direction]}
             </button>
           </td>
         )}

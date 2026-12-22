@@ -1,10 +1,11 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { DiffFile, DiffHunk, DiffLine } from '../../../shared/parser';
-import { FileBlock } from './file-block';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import type { TourFocusRange } from '../../lib/tour-marks';
+import type { DiffFile, DiffHunk, DiffLine } from '../../../shared/parser/index.js';
+import { FileBlock } from './file-block.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import type { TourFocusRange } from '../../lib/tour-marks.js';
+import type { LineSelection } from '../comments/types.js';
 
 function line(type: DiffLine['type'], content: string, num: number): DiffLine {
   return {
@@ -51,15 +52,15 @@ function renderFileBlock(target: DiffFile, focusRanges?: TourFocusRange[]) {
       file={target}
       viewMode="unified"
       collapsed={false}
-      onToggleCollapse={vi.fn()}
+      onToggleCollapse={vi.fn<(path: string) => void>()}
       reviewed={false}
-      onReviewedChange={vi.fn()}
+      onReviewedChange={vi.fn<(path: string, reviewed: boolean) => void>()}
       threads={[]}
       commentsEnabled={false}
       commentActions={commentActions}
-      onAddThread={vi.fn()}
+      onAddThread={vi.fn<CommentActions['addThread']>()}
       pendingSelection={null}
-      onPendingSelectionChange={vi.fn()}
+      onPendingSelectionChange={vi.fn<(selection: LineSelection | null) => void>()}
       focusRanges={focusRanges}
     />
     </QueryClientProvider>,
@@ -94,7 +95,7 @@ describe('FileBlock attention', () => {
     renderFileBlock(file('src/a.ts', [workHunk]));
 
     expect(tbodyClasses().some(c => c.includes('opacity-45'))).toBe(false);
-    expect(document.querySelectorAll('tbody[title]').length).toBe(0);
+    expect(document.querySelectorAll('tbody[title]')).toHaveLength(0);
   });
 
   it('does not dim whitespace in a file where indentation is syntax', () => {

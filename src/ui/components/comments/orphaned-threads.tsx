@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { CommentThread as CommentThreadType } from './types';
-import { DEFAULT_AUTHOR, isThreadResolved } from './types';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import { CommentIcon } from '../icons/comment-icon';
-import { ChevronIcon } from '../icons/chevron-icon';
-import { ThreadBadge } from '../ui/thread-badge';
-import { ThreadCard } from './thread-card';
+import type { CommentThread as CommentThreadType } from './types.js';
+import { DEFAULT_AUTHOR, isThreadResolved } from './types.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import { CommentIcon } from '../icons/comment-icon.js';
+import { ChevronIcon } from '../icons/chevron-icon.js';
+import { ThreadBadge } from '../ui/thread-badge.js';
+import { ThreadCard } from './thread-card.js';
 
 interface OrphanedThreadsProps {
   threads: CommentThreadType[];
@@ -35,7 +35,7 @@ export function OrphanedThreads(props: OrphanedThreadsProps) {
         <ChevronIcon expanded={isExpanded} />
         <CommentIcon className="w-3.5 h-3.5" />
         <span>
-          {threads.length} outdated comment{threads.length !== 1 ? 's' : ''}
+          {threads.length} outdated comment{threads.length === 1 ? '' : 's'}
         </span>
         <ThreadBadge variant="outdated" />
       </button>

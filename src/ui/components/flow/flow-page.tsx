@@ -1,43 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { holdUnsavedWork } from '../../lib/sign-in';
-import type { DiffResponse, RepoInfoResponse } from '../../../shared/api';
-import type { CommentThread } from '../comments/types';
-import { DEFAULT_AUTHOR } from '../comments/types';
-import type { GitHubDetails, Tour } from '../../lib/api';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import { useFlow, type DiffTarget, type FlowScreen } from '../../hooks/use-flow';
-import { useFlowSectionOrder } from '../../hooks/use-flow-section-order';
-import { useFlowKeyboard } from '../../hooks/use-keyboard';
-import type { FlowReview } from '../../hooks/use-flow-review';
-import { buildFindings, countBySeverity, type Finding } from '../../lib/findings';
-import { isUnreviewed } from '../../lib/review-status';
-import {
-  asidesAt,
-  asideSteps,
-  buildFlowItems,
-  findingDecidedKey,
-  findingKey,
-  isPrAuthors,
-  isToDecide,
-  positionOf,
-  threadsOnPr,
-  type FlowItem,
-  type FlowSession,
-} from '../../lib/flow-items';
-import { buildChanges } from '../../lib/flow-changes';
-import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress';
-import { resolveFileGroups, summariseGroups } from '../../lib/file-groups';
-import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils';
-import { pickActiveTour } from '../../lib/tour-order';
-import { useReadOnly } from '../../lib/read-only';
-import { Brief } from './brief';
-import { ChangesScreen } from './changes-screen';
-import { FindingCard } from './finding-card';
-import { FlowRail } from './flow-rail';
-import { OnPrScreen } from './on-pr-screen';
-import { PostScreen } from './post-screen';
-import { StepCard } from './step-card';
+import { holdUnsavedWork } from '../../lib/sign-in.js';
+import type { DiffResponse, RepoInfoResponse } from '../../../shared/api/index.js';
+import type { CommentThread } from '../comments/types.js';
+import { DEFAULT_AUTHOR } from '../comments/types.js';
+import type { GitHubDetails, Tour } from '../../lib/api.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import { useFlow } from '../../hooks/use-flow.js';
+import type { DiffTarget, FlowScreen } from '../../hooks/use-flow.js';
+import { useFlowSectionOrder } from '../../hooks/use-flow-section-order.js';
+import { useFlowKeyboard } from '../../hooks/use-keyboard.js';
+import type { FlowReview } from '../../hooks/use-flow-review.js';
+import { buildFindings, countBySeverity } from '../../lib/findings.js';
+import type { Finding } from '../../lib/findings.js';
+import { isUnreviewed } from '../../lib/review-status.js';
+import { asidesAt, asideSteps, buildFlowItems, findingDecidedKey, findingKey, isPrAuthors, isToDecide, positionOf, threadsOnPr } from '../../lib/flow-items.js';
+import type { FlowItem, FlowSession } from '../../lib/flow-items.js';
+import { buildChanges } from '../../lib/flow-changes.js';
+import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress.js';
+import { resolveFileGroups, summariseGroups } from '../../lib/file-groups.js';
+import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js';
+import { pickActiveTour } from '../../lib/tour-order.js';
+import { useReadOnly } from '../../lib/read-only.js';
+import { Brief } from './brief.js';
+import { ChangesScreen } from './changes-screen.js';
+import { FindingCard } from './finding-card.js';
+import { FlowRail } from './flow-rail.js';
+import { OnPrScreen } from './on-pr-screen.js';
+import { PostScreen } from './post-screen.js';
+import { StepCard } from './step-card.js';
 
 interface FlowPageProps {
   diff: DiffResponse;
@@ -80,6 +71,7 @@ const SCREEN_LABELS: Record<FlowScreen['kind'], string> = {
 };
 
 /** The review as a short queue: the brief, then each item with only the code it needs, then posting. */
+// oxlint-disable-next-line complexity -- the page component holds the state its parts share
 export function FlowPage(props: FlowPageProps) {
   const {
     diff, info, sessionId, threads, tours, githubDetails, githubDetailsLoading, theme, commentActions, reviewInProgress, leaving, pullNote, onOpenInDiff,
@@ -433,5 +425,5 @@ export function FlowPage(props: FlowPageProps) {
 
 /** The description up to its first blank line, as one line of text. */
 function firstParagraph(body: string): string {
-  return (body.trim().split(/\r?\n\s*\r?\n/)[0] ?? '').replace(/\s+/g, ' ').trim();
+  return (body.trim().split(/\r?\n\s*\r?\n/)[0] ?? '').replaceAll(/\s+/g, ' ').trim();
 }

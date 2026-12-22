@@ -1,18 +1,20 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import type { ReviewRun, ReviewState } from '../../../shared/api';
+import type { ReviewRun, ReviewState } from '../../../shared/api/index.js';
+import { ReviewBanner } from './review-banner.js';
+import { ARRIVAL_QUERY_KEYS, useHeld, useReviewArrival } from '../../hooks/use-review-arrival.js';
+import { repoInfoOptions } from '../../queries/info.js';
+import { useRequestReview } from '../../hooks/use-info.js';
+import { requestUrl } from '../../test/wire.js';
+import type * as BaseModule from '../../lib/base.js';
 // The hosted server serves each session under its own path; a test sets one where it needs to.
 const served = vi.hoisted(() => ({ base: '' }));
-vi.mock('../../lib/base', async importOriginal => ({
-  ...await importOriginal<typeof import('../../lib/base')>(),
+vi.mock('../../lib/base.js', async importOriginal => ({
+  ...await importOriginal<typeof BaseModule>(),
   appBase: () => served.base,
 }));
 
-import { ReviewBanner } from './review-banner';
-import { ARRIVAL_QUERY_KEYS, useHeld, useReviewArrival } from '../../hooks/use-review-arrival';
-import { repoInfoOptions } from '../../queries/info';
-import { useRequestReview } from '../../hooks/use-info';
 
 afterEach(() => {
   cleanup();
@@ -37,7 +39,7 @@ describe('the review banner', () => {
   it('says the agent picked it up before it starts', () => {
     banner(run('claimed', { queuedAt: new Date().toISOString() }));
     const shown = screen.getByTestId('review-banner');
-    expect(shown.dataset.state).toBe('claimed');
+    expect(shown.dataset['state']).toBe('claimed');
     expect(shown.textContent).toContain('Your agent picked this up…');
   });
 
@@ -58,13 +60,16 @@ describe('the review banner', () => {
   });
 
   it('offers a first review to a listening agent, and again on a stale one', () => {
-    const onRequestReview = vi.fn();
-    const offered = (review: ReviewRun, agentListening: boolean, unreviewed = true) => render(
+    const onRequestReview = vi.fn<() => void>();
+    
+function offered(review: ReviewRun, agentListening: boolean, unreviewed = true) {
+      return render(
       <ReviewBanner
         review={review} findings={0} ready={false} unreviewed={unreviewed} onOpenReview={() => {}}
         agentListening={agentListening} onRequestReview={onRequestReview}
       />,
     );
+    }
 
     offered(run('none'), true);
     fireEvent.click(screen.getByRole('button', { name: 'Ask your agent to review' }));
@@ -87,10 +92,13 @@ describe('the review banner', () => {
   });
 
   it('shows no request on a session that holds a review, so the review does not look outdated', () => {
-    const onRequestReview = vi.fn();
-    const reviewed = (review: ReviewRun) => render(
+    const onRequestReview = vi.fn<() => void>();
+    
+function reviewed(review: ReviewRun) {
+      return render(
       <ReviewBanner review={review} findings={2} ready={false} unreviewed={false} onOpenReview={() => {}} agentListening agentReachable onRequestReview={onRequestReview} />,
     );
+    }
 
     reviewed(run('done'));
     expect(screen.queryByTestId('review-banner')).toBeNull();
@@ -101,7 +109,7 @@ describe('the review banner', () => {
   });
 
   it('offers an update of a review carried from an older head', () => {
-    const onRequestReview = vi.fn();
+    const onRequestReview = vi.fn<() => void>();
     render(
       <ReviewBanner
         review={run('none', { update: { previousHead: 'a'.repeat(40) } })}
@@ -122,7 +130,7 @@ describe('the review banner', () => {
   });
 
   it('offers a review with nobody listening when diffity has a routine to call, and says the routine is called', () => {
-    const onRequestReview = vi.fn();
+    const onRequestReview = vi.fn<() => void>();
     render(<ReviewBanner review={run('none')} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentReachable onRequestReview={onRequestReview} />);
     expect(screen.getByTestId('review-banner').textContent).toContain('Diffity calls your routine when you ask.');
     expect(screen.getByTestId('review-banner').textContent).not.toContain('An agent is listening');
@@ -137,13 +145,13 @@ describe('the review banner', () => {
 
   it('says a failed routine call, what to check on Settings, and offers to ask again', () => {
     served.base = '/s/s1';
-    const onRequestReview = vi.fn();
+    const onRequestReview = vi.fn<() => void>();
     for (const state of ['queued', 'stale'] as const) {
       render(
         <ReviewBanner review={run(state)} findings={0} ready={false} unreviewed onOpenReview={() => {}} agentReachable callFailed onRequestReview={onRequestReview} />,
       );
       const shown = screen.getByRole('alert');
-      expect(shown.dataset.state).toBe('call-failed');
+      expect(shown.dataset['state']).toBe('call-failed');
       expect(shown.textContent).toContain('Diffity could not call your routine');
       expect(shown.textContent).toContain('Check the fire URL and key');
       expect(within(shown).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings#call-agent');
@@ -199,16 +207,17 @@ describe('a review arriving on an open page', () => {
   it('keeps the reading order until the reader opens the review, which refetches what the review changed', () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
-    const page = (review: ReviewRun, order: string) => (
-      <QueryClientProvider client={client}>
+    
+function page(review: ReviewRun, order: string) {
+      return <QueryClientProvider client={client}>
         <Harness review={review} order={order} />
-      </QueryClientProvider>
-    );
+      </QueryClientProvider>;
+    }
 
     const { rerender } = render(page(run('queued'), 'diff order'));
-    expect(screen.getByTestId('review-banner').dataset.state).toBe('queued');
+    expect(screen.getByTestId('review-banner').dataset['state']).toBe('queued');
     rerender(page(run('reviewing'), 'reading order'));
-    expect(screen.getByTestId('review-banner').dataset.state).toBe('reviewing');
+    expect(screen.getByTestId('review-banner').dataset['state']).toBe('reviewing');
     rerender(page(run('done'), 'reading order'));
     expect(screen.getByTestId('order').textContent).toBe('diff order');
 
@@ -243,7 +252,7 @@ describe('asking for a review from the page', () => {
   it('posts the request and shows the review queued', async () => {
     const posted: string[] = [];
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.endsWith('/api/review-request')) {
         posted.push(init?.method ?? 'GET');
         return Response.json(run('queued', { queuedAt: new Date().toISOString() }));
@@ -258,7 +267,7 @@ describe('asking for a review from the page', () => {
     );
 
     fireEvent.click(await screen.findByRole('button', { name: 'Ask your agent to review' }));
-    await waitFor(() => expect(screen.getByTestId('review-banner').dataset.state).toBe('queued'));
+    await waitFor(() => expect(screen.getByTestId('review-banner').dataset['state']).toBe('queued'));
     expect(posted).toEqual(['POST']);
     client.clear();
   });
@@ -267,8 +276,12 @@ describe('asking for a review from the page', () => {
 describe('the info poll', () => {
   it('runs every 3 s while a review is queued, taken or under way, and every 30 s otherwise', () => {
     const interval = repoInfoOptions().refetchInterval as (query: { state: { data: unknown } }) => number;
-    const pollFor = (state: ReviewState) => interval({ state: { data: { review: run(state) } } });
-    expect(pollFor('queued')).toBe(3000);
+    
+function pollFor(state: ReviewState) {
+      return interval({ state: { data: { review: run(state) } } });
+    }
+    
+expect(pollFor('queued')).toBe(3000);
     expect(pollFor('claimed')).toBe(3000);
     expect(pollFor('reviewing')).toBe(3000);
     expect(pollFor('done')).toBe(30_000);

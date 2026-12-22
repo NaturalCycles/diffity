@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useContext } from 'react';
-import { AgentCallFailedContext, AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
-import { RoutineCallFailed } from './routine-call-failed';
+import { AgentCallFailedContext, AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
+import { RoutineCallFailed } from './routine-call-failed.js';
 
 /** With a promise, the text stays until it resolves, and stays for another try when it rejects. */
 type Send = (body: string) => void | Promise<void>;
@@ -28,10 +28,7 @@ export function CommentForm(props: CommentFormProps) {
   const reachable = useContext(AgentReachableContext) || listening;
   const callFailed = useContext(AgentCallFailedContext).failed;
   const readOnly = useReadOnly();
-  const askNote = readOnly ? READ_ONLY_TITLE
-    : !reachable ? 'No agent is listening on this review, and no routine is set up to call one.'
-      : listening ? null
-        : called ? 'Agent called, starting…' : 'Diffity calls your routine to answer.';
+  const askNote = askNoteFor(readOnly, reachable, listening, called);
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -42,7 +39,7 @@ export function CommentForm(props: CommentFormProps) {
     }
   }, [autoFocus]);
 
-  const send = (to: Send) => {
+  function send(to: Send) {
     const trimmed = body.trim();
     if (!trimmed || sending || readOnly) {
       return;
@@ -56,16 +53,17 @@ export function CommentForm(props: CommentFormProps) {
     saved
       .then(() => setBody(current => (current.trim() === trimmed ? '' : current)), () => {})
       .finally(() => setSending(false));
-  };
-  const handleSubmit = () => {
+  }
+  
+function handleSubmit() {
     if (onSubmit) {
       send(onSubmit);
     } else if (onAsk && reachable) {
       send(onAsk);
     }
-  };
+  }
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       handleSubmit();
@@ -75,7 +73,14 @@ export function CommentForm(props: CommentFormProps) {
       e.preventDefault();
       onCancel();
     }
-  };
+  }
+
+  let askSlot = <div className="flex-1" />;
+  if (onAsk && callFailed && !readOnly) {
+    askSlot = <div className="flex-1 min-w-0 px-1.5"><RoutineCallFailed /></div>;
+  } else if (onAsk && askNote) {
+    askSlot = <span className="flex-1 min-w-0 px-1.5 text-xs text-text-secondary" data-testid="ask-note">{askNote}</span>;
+  }
 
   return (
     <div className="rounded-lg overflow-hidden bg-bg-tertiary pt-2">
@@ -98,11 +103,7 @@ export function CommentForm(props: CommentFormProps) {
         />
       </div>
       <div className="flex flex-wrap items-center gap-2 px-1.5 pb-1.5">
-        {onAsk && callFailed && !readOnly
-          ? <div className="flex-1 min-w-0 px-1.5"><RoutineCallFailed /></div>
-          : onAsk && askNote
-            ? <span className="flex-1 min-w-0 px-1.5 text-xs text-text-secondary" data-testid="ask-note">{askNote}</span>
-            : <div className="flex-1" />}
+        {askSlot}
         <button
           onClick={onCancel}
           className="px-3 py-1.5 text-xs font-medium rounded-md text-text-secondary hover:bg-hover transition-colors cursor-pointer"
@@ -132,4 +133,17 @@ export function CommentForm(props: CommentFormProps) {
       </div>
     </div>
   );
+}
+
+function askNoteFor(readOnly: boolean, reachable: boolean, listening: boolean, called: boolean): string | null {
+  if (readOnly) {
+    return READ_ONLY_TITLE;
+  }
+  if (!reachable) {
+    return 'No agent is listening on this review, and no routine is set up to call one.';
+  }
+  if (listening) {
+    return null;
+  }
+  return called ? 'Agent called, starting…' : 'Diffity calls your routine to answer.';
 }

@@ -1,7 +1,8 @@
 import { lookup as lookupCallback } from 'node:dns';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
-import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { BlockList, isIP } from 'node:net';
+import type { LookupFunction } from 'node:net';
 
 /**
  * Addresses a call to a user's URL must not reach: this machine, private networks, link-local
@@ -47,7 +48,7 @@ for (const [network, prefix] of [
  * checked in the lookup the connection itself uses, and a redirect is returned, not followed. The response
  * carries the status only.
  */
-export function fetchPublic(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
+export async function fetchPublic(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
   return new Promise((resolve, reject) => {
     const req = request(
       input instanceof Request ? input.url : input,

@@ -1,32 +1,34 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { DiffHunk } from '../../../shared/parser';
-import type { DiffFile, DiffLine as DiffLineType } from '../../../shared/parser';
-import type { SyntaxToken } from '../../lib/syntax-token';
-import type { HighlightedTokens } from '../../hooks/use-highlighter';
-import type { CommentSide, LineSelection } from '../comments/types';
-import { type ViewMode, getFilePath, extractLinesFromDiff, extractLinesFromExpandedLines } from '../../lib/diff-utils';
-import { classifyHunk, rangesIntersectingHunk, MECHANICAL_LABELS } from '../../lib/hunk-attention';
-import { anchorLineInHunks, type TourFocusRange, type TourMark } from '../../lib/tour-marks';
-import { computeGaps, createContextLines, getExpandRange, gapForLine, canAutoExpand, type ExpandableGap } from '../../lib/context-expansion';
-import { fileContentOptions } from '../../queries/file';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import type { CommentThread } from '../comments/types';
-import { GENERAL_THREAD_FILE_PATH, DEFAULT_AUTHOR } from '../comments/types';
-import { useLineSelection } from '../../hooks/use-line-selection';
-import { useCopy } from '../../hooks/use-copy';
-import { CopyIcon } from '../icons/copy-icon';
-import { CheckIcon } from '../icons/check-icon';
-import { CommentIcon } from '../icons/comment-icon';
-import { DiffStats } from './diff-stats';
-import { Badge } from '../ui/badge';
-import { IconButton } from '../ui/icon-button';
-import { StatusBadge } from '../ui/status-badge';
-import { HunkWithGap } from './hunk-with-gap';
-import { OrphanedThreads } from '../comments/orphaned-threads';
-import { ThreadBadge } from '../ui/thread-badge';
-import { buildExpansionSyntaxMap, renderExpansionRows } from './render-expansion-rows';
-import { ExpandRow } from './expand-row';
+import type { DiffHunk,DiffFile,DiffLine as DiffLineType } from '../../../shared/parser/index.js';
+import type { SyntaxToken } from '../../lib/syntax-token.js';
+import type { HighlightedTokens } from '../../hooks/use-highlighter.js';
+import type { CommentAuthor, CommentSide, LineSelection,CommentThread } from '../comments/types.js';
+import { getFilePath, extractLinesFromDiff, extractLinesFromExpandedLines } from '../../lib/diff-utils.js';
+import type { ViewMode } from '../../lib/diff-utils.js';
+import { classifyHunk, rangesIntersectingHunk, MECHANICAL_LABELS } from '../../lib/hunk-attention.js';
+import type { MechanicalReason } from '../../lib/hunk-attention.js';
+import { anchorLineInHunks } from '../../lib/tour-marks.js';
+import type { TourFocusRange, TourMark } from '../../lib/tour-marks.js';
+import { computeGaps, createContextLines, getExpandRange, gapForLine, canAutoExpand } from '../../lib/context-expansion.js';
+import type { ExpandableGap } from '../../lib/context-expansion.js';
+import { fileContentOptions } from '../../queries/file.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import { GENERAL_THREAD_FILE_PATH, DEFAULT_AUTHOR } from '../comments/types.js';
+import { useLineSelection } from '../../hooks/use-line-selection.js';
+import { useCopy } from '../../hooks/use-copy.js';
+import { CopyIcon } from '../icons/copy-icon.js';
+import { CheckIcon } from '../icons/check-icon.js';
+import { CommentIcon } from '../icons/comment-icon.js';
+import { DiffStats } from './diff-stats.js';
+import { Badge } from '../ui/badge.js';
+import { IconButton } from '../ui/icon-button.js';
+import { StatusBadge } from '../ui/status-badge.js';
+import { HunkWithGap } from './hunk-with-gap.js';
+import { OrphanedThreads } from '../comments/orphaned-threads.js';
+import { ThreadBadge } from '../ui/thread-badge.js';
+import { buildExpansionSyntaxMap, renderExpansionRows } from './render-expansion-rows.js';
+import { ExpandRow } from './expand-row.js';
 
 export const LARGE_DIFF_LINE_THRESHOLD = 200;
 
@@ -96,7 +98,7 @@ export function FileBlock(props: FileBlockProps) {
 
   const { copied: pathCopied, copy: copyPath } = useCopy();
 
-  const { addReply, resolveThread, unresolveThread, dismissThread, editComment, deleteComment, deleteThread } = commentActions;
+  const { addReply, resolveThread, unresolveThread, editComment, deleteComment, deleteThread } = commentActions;
 
   const allExpandedLines = useMemo(() => {
     const lines: DiffLineType[] = [];
@@ -114,13 +116,13 @@ export function FileBlock(props: FileBlockProps) {
     return extractLinesFromExpandedLines(allExpandedLines, side, startLine, endLine);
   }, [file.hunks, allExpandedLines]);
 
-  const addThread = useCallback((fp: string, side: CommentSide, startLine: number, endLine: number, body: string, author: import('../comments/types').CommentAuthor, ask?: boolean) => {
+  // oxlint-disable max-params -- positional parameters predate the rule; an options object is a separate change
+  const addThread = useCallback((fp: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, ask?: boolean) => {
     let anchorContent = extractLinesFromDiff(file.hunks, side, startLine, endLine);
-    if (!anchorContent) {
-      anchorContent = extractLinesFromExpandedLines(allExpandedLines, side, startLine, endLine);
-    }
-    rawAddThread(fp, side, startLine, endLine, body, author, anchorContent || undefined, ask);
+    anchorContent ||= extractLinesFromExpandedLines(allExpandedLines, side, startLine, endLine);
+    void rawAddThread(fp, side, startLine, endLine, body, author, anchorContent || undefined, ask);
   }, [rawAddThread, file.hunks, allExpandedLines]);
+  // oxlint-enable max-params
 
   const allFileThreads = useMemo(() => {
     return allThreads.filter(t => t.filePath === filePath && t.filePath !== GENERAL_THREAD_FILE_PATH);
@@ -128,7 +130,8 @@ export function FileBlock(props: FileBlockProps) {
 
   const { anchoredThreads: fileThreads, orphanedThreads } = useMemo(() => {
     const diffLineNumbers = new Set<string>();
-    const addLines = (lines: DiffLineType[]) => {
+    
+function addLines(lines: DiffLineType[]) {
       for (const line of lines) {
         if (line.oldLineNumber !== null) {
           diffLineNumbers.add(`old:${line.oldLineNumber}`);
@@ -137,8 +140,9 @@ export function FileBlock(props: FileBlockProps) {
           diffLineNumbers.add(`new:${line.newLineNumber}`);
         }
       }
-    };
-    for (const hunk of file.hunks) {
+    }
+    
+for (const hunk of file.hunks) {
       addLines(hunk.lines);
     }
     addLines(allExpandedLines);
@@ -175,7 +179,7 @@ export function FileBlock(props: FileBlockProps) {
     onPendingSelectionChange(selection);
   }, [onPendingSelectionChange, commentsEnabled]);
 
-  const filePendingSelection = pendingSelection && pendingSelection.filePath === filePath ? pendingSelection : null;
+  const filePendingSelection = pendingSelection?.filePath === filePath ? pendingSelection : null;
 
   const { isLineInSelection, handleLineMouseDown, handleLineMouseEnter } = useLineSelection({
     filePath,
@@ -202,7 +206,7 @@ export function FileBlock(props: FileBlockProps) {
     if (isLineInSelection(line, side)) {
       return true;
     }
-    if (pendingSelection && pendingSelection.filePath === filePath && pendingSelection.side === side) {
+    if (pendingSelection?.filePath === filePath && pendingSelection.side === side) {
       return line >= pendingSelection.startLine && line <= pendingSelection.endLine;
     }
     for (const thread of fileThreads) {
@@ -234,6 +238,7 @@ export function FileBlock(props: FileBlockProps) {
     let index = 0;
     const CHUNK_SIZE = 50;
 
+    // oxlint-disable-next-line func-style -- an arrow keeps the narrowing of `highlightLine` above
     const processChunk = () => {
       if (cancelled) {
         return;
@@ -419,7 +424,7 @@ export function FileBlock(props: FileBlockProps) {
           onClick={() => onToggleCollapse(filePath)}
           title={collapsed ? 'Expand' : 'Collapse'}
         >
-          {collapsed ? '\u25b6' : '\u25bc'}
+          {collapsed ? '\u25B6' : '\u25BC'}
         </IconButton>
         <button
           className="font-mono text-xs truncate text-left cursor-pointer hover:text-accent transition-colors"
@@ -487,6 +492,7 @@ export function FileBlock(props: FileBlockProps) {
       </div>
       {!collapsed && (
         <div>
+          {/* oxlint-disable no-nested-ternary -- one branch per kind of file body */}
           {file.isBinary ? (
             <div className="p-4 text-center text-text-muted italic">Binary file not shown</div>
           ) : file.hunks.length === 0 ? (
@@ -532,13 +538,7 @@ export function FileBlock(props: FileBlockProps) {
                 const mechanical = hunkAttention[i];
                 const stops = stopsInHunk(hunk);
                 const isCurrentStop = stops.some(stop => stop.stepIndex === activeStepIndex);
-                const attentionClass = isCurrentStop
-                  ? 'bg-accent/15'
-                  : stops.length > 0
-                    ? 'bg-accent/5'
-                    : mechanical
-                      ? 'opacity-45 hover:opacity-100 transition-opacity'
-                      : '';
+                const attentionClass = attentionClassFor(isCurrentStop, stops.length > 0, mechanical);
                 // Only the dimming explains itself on hover. A walkthrough highlight used to as
                 // well, which put a tooltip over the code being read; the lamp's note does it now.
                 const attentionTitle = stops.length === 0 && mechanical
@@ -618,8 +618,22 @@ export function FileBlock(props: FileBlockProps) {
             </div>
             </>
           )}
+          {/* oxlint-enable no-nested-ternary */}
         </div>
       )}
     </div>
   );
+}
+
+function attentionClassFor(isCurrentStop: boolean, hasStops: boolean, mechanical: MechanicalReason | null): string {
+  if (isCurrentStop) {
+    return 'bg-accent/15';
+  }
+  if (hasStops) {
+    return 'bg-accent/5';
+  }
+  if (mechanical) {
+    return 'opacity-45 hover:opacity-100 transition-opacity';
+  }
+  return '';
 }

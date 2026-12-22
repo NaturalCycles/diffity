@@ -4,7 +4,7 @@ import { ConfigError, isAllowedEmail, loadConfig } from './config.js';
 import { decrypt, encrypt, randomToken, safeEqual, sha256 } from './crypto.js';
 
 const key = randomBytes(32).toString('base64');
-const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' });
 const app = { DIFFITY_DATA_DIR: '/d', DIFFITY_GITHUB_APP_CLIENT_ID: 'Iv1.x', DIFFITY_GITHUB_APP_CLIENT_SECRET: 's' };
 
 describe('loadConfig', () => {
@@ -73,16 +73,20 @@ describe('loadConfig', () => {
     });
     expect(behindIap.iapAudience).toBe('/projects/1/global/backendServices/2');
     expect(behindIap.githubApp).toBeNull();
-    const proxy = (value: string) => loadConfig({ DIFFITY_DATA_DIR: '/d', DIFFITY_TRUST_PROXY: value }).trustProxy;
-    expect(proxy('true')).toBe(true);
+    
+function proxy(value: string): string | number | boolean {
+      return loadConfig({ DIFFITY_DATA_DIR: '/d', DIFFITY_TRUST_PROXY: value }).trustProxy;
+    }
+    
+expect(proxy('true')).toBe(true);
     expect(proxy('false')).toBe(false);
     expect(proxy('0')).toBe(false);
     expect(proxy('2')).toBe(2);
     expect(proxy('loopback, 10.0.0.0/8')).toBe('loopback, 10.0.0.0/8');
   });
 
-  it('takes the App private key as one line with literal \\n, and leaves bot posting off without it', () => {
-    const oneLine = pem.trim().replace(/\n/g, '\\n');
+  it(String.raw`takes the App private key as one line with literal \n, and leaves bot posting off without it`, () => {
+    const oneLine = pem.trim().replaceAll('\n', String.raw`\n`);
     expect(oneLine).not.toContain('\n');
     expect(loadConfig({ ...app, DIFFITY_GITHUB_APP_ID: '1', DIFFITY_GITHUB_APP_PRIVATE_KEY: oneLine }).githubApp?.bot)
       .toEqual({ appId: 1, privateKey: pem.trim() });
@@ -169,6 +173,8 @@ describe('crypto', () => {
     expect(decrypt(k, sealed)).toBe('ghp_secret');
     expect(decrypt(randomBytes(32), sealed)).toBeNull();
     const raw = Buffer.from(sealed, 'base64');
+    // Flips one bit of the authentication tag
+    // oxlint-disable-next-line no-bitwise
     raw[raw.length - 1] ^= 1;
     expect(decrypt(k, raw.toString('base64'))).toBeNull();
   });

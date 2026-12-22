@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { autoPullNote, pullOutcome } from './pull-outcome';
+import { autoPullNote, pullOutcome } from './pull-outcome.js';
 
 describe('pullOutcome', () => {
   it('reports what came back', () => {

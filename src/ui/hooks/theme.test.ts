@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveInitialTheme } from './use-theme';
+import { resolveInitialTheme } from './use-theme.js';
 
 describe('resolveInitialTheme', () => {
   it('follows the system when nothing else was chosen', () => {

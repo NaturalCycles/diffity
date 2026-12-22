@@ -1,11 +1,10 @@
-import type { WordDiffSegment, LineDiffType } from './types.js';
+import type { WordDiffSegment } from './types.js';
 
 function tokenize(text: string): string[] {
   const tokens: string[] = [];
   let current = '';
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
+  for (const char of text) {
     const isWordChar = /\w/.test(char);
 
     if (current.length === 0) {

@@ -1,19 +1,10 @@
 import { useCallback, useEffect, useReducer } from 'react';
-import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { UserPreferences } from '../../shared/api';
-import {
-  clearCachedPreference,
-  isCachedPreferenceSynced,
-  markCachedPreferenceSynced,
-  PREFERENCE_NAMES,
-  readCachedPreference,
-  readCachedPreferences,
-  savePreferences,
-  writeCachedPreference,
-  type PreferenceName,
-  type PreferenceValue,
-} from '../lib/preferences';
-import { PREFERENCES_KEY, preferencesOptions } from '../queries/preferences';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import type { UserPreferences } from '../../shared/api/index.js';
+import { clearCachedPreference, isCachedPreferenceSynced, markCachedPreferenceSynced, PREFERENCE_NAMES, readCachedPreference, readCachedPreferences, savePreferences, writeCachedPreference } from '../lib/preferences.js';
+import type { PreferenceName, PreferenceValue } from '../lib/preferences.js';
+import { PREFERENCES_KEY, preferencesOptions } from '../queries/preferences.js';
 
 /**
  * One of the reader's preferences, kept per user on the server, with a copy in this browser that

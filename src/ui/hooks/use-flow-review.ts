@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CommentThread } from '../components/comments/types';
-import type { ReviewResult } from '../../shared/api';
-import type { GitHubDetails, PostedReviewEvent } from '../lib/api';
-import type { ReviewMode } from '../lib/review-mode';
-import { wasSubmitted } from '../lib/review-submission';
-import { holdUnsavedWork } from '../lib/sign-in';
-import { useReviewSubmission, type ReviewSubmission } from './use-review-submission';
+import type { CommentThread } from '../components/comments/types.js';
+import type { ReviewResult } from '../../shared/api/index.js';
+import type { GitHubDetails, PostedReviewEvent } from '../lib/api.js';
+import type { ReviewMode } from '../lib/review-mode.js';
+import { wasSubmitted } from '../lib/review-submission.js';
+import { holdUnsavedWork } from '../lib/sign-in.js';
+import { useReviewSubmission } from './use-review-submission.js';
+import type { ReviewSubmission } from './use-review-submission.js';
 
 interface FlowReviewInput {
   details: GitHubDetails | null;

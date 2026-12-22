@@ -1,23 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import {
-  addAlerts,
-  alertLabel,
-  answeredThreads,
-  dropSeenAlerts,
-  isThreadOnScreen,
-  overlaps,
-  type AnswerAlert,
-} from './answer-alerts';
-import { addBadge, titleWithCount, toHref } from './favicon-badge';
-import type { Comment } from '../components/comments/types';
-import { makeComment, makeThread } from '../test/wire';
+import { addAlerts, alertLabel, answeredThreads, dropSeenAlerts, isThreadOnScreen, overlaps } from './answer-alerts.js';
+import type { AnswerAlert } from './answer-alerts.js';
+import { addBadge, titleWithCount, toHref } from './favicon-badge.js';
+import type { Comment } from '../components/comments/types.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
-const question = (ask: Comment['ask']) =>
-  makeComment({ id: 'q', author: { name: 'You', type: 'user' }, kind: 'aside', body: 'why?', ask });
-const reply = (id = 'r', type: 'agent' | 'user' = 'agent') =>
-  makeComment({ id, author: { name: type === 'agent' ? 'Agent' : 'You', type }, kind: 'aside', body: 'because' });
+function question(ask: Comment['ask']) {
+  return makeComment({ id: 'q', author: { name: 'You', type: 'user' }, kind: 'aside', body: 'why?', ask });
+}
 
-const ids = (threads: { id: string }[]) => threads.map(thread => thread.id);
+function reply(id = 'r', type: 'agent' | 'user' = 'agent') {
+  return makeComment({ id, author: { name: type === 'agent' ? 'Agent' : 'You', type }, kind: 'aside', body: 'because' });
+}
+
+function ids(threads: { id: string }[]) {
+  return threads.map(thread => thread.id);
+}
 
 describe('answeredThreads', () => {
   it('finds a pending question that turned answered', () => {
@@ -87,8 +85,9 @@ describe('answeredThreads', () => {
   });
 });
 
-const alert = (threadId: string, whileHidden = false): AnswerAlert =>
-  ({ threadId, filePath: 'src/a.ts', startLine: 3, whileHidden });
+function alert(threadId: string, whileHidden = false): AnswerAlert {
+  return { threadId, filePath: 'src/a.ts', startLine: 3, whileHidden };
+}
 
 describe('addAlerts', () => {
   it('keeps one entry per thread', () => {
@@ -168,12 +167,17 @@ describe('tab badge text', () => {
 });
 
 describe('isThreadOnScreen', () => {
-  const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+  function rect(top: number, bottom: number) {
+    return { top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) };
+  }
 
   function mountThread(scroller: { top: number; bottom: number }, thread: { top: number; bottom: number }) {
     document.body.innerHTML = '<div id="scroller" style="overflow-y: auto"><main><div data-thread-id="t1"></div></main></div>';
-    const scrollerElement = document.getElementById('scroller') as HTMLElement;
-    const threadElement = document.querySelector('[data-thread-id="t1"]') as HTMLElement;
+    const scrollerElement = document.getElementById('scroller');
+    const threadElement = document.querySelector<HTMLElement>('[data-thread-id="t1"]');
+    if (!scrollerElement || !threadElement) {
+      throw new Error('The fixture did not render');
+    }
     scrollerElement.getBoundingClientRect = () => rect(scroller.top, scroller.bottom);
     threadElement.getBoundingClientRect = () => rect(thread.top, thread.bottom);
   }

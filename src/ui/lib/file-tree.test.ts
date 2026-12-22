@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DiffFile } from '../../shared/parser';
-import { buildFileTree, filterTreeToPaths } from './file-tree';
+import type { DiffFile } from '../../shared/parser/index.js';
+import { buildFileTree, filterTreeToPaths } from './file-tree.js';
 
 function makeFile(path: string): DiffFile {
   return {

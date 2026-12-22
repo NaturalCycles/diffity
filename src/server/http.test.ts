@@ -6,19 +6,8 @@ import type { ReviewSessionRecord } from './reviews.js';
 import { routinePrompt } from './routine.js';
 import { escapeHtml } from './html.js';
 import type { ChangelogEntry } from './changelog.js';
-import {
-  fakeUiDir,
-  git,
-  login,
-  makeFixture,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { fakeUiDir, git, login, makeFixture, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, Fixture, TestServer } from './test/helpers.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -35,7 +24,11 @@ let pr2Head: string;
 let pulls: Record<number, { title: string; baseSha: string; headSha: string }>;
 
 const VERSION = '1.2.3+abc1234';
-const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
+function daysAgo(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
 const CHANGELOG_FIXTURE: ChangelogEntry[] = [
   { id: 4, date: daysAgo(0), title: 'Faster <b>pages</b> & more', text: 'Pages load "faster".' },
   { id: 3, date: daysAgo(3), title: 'Third', text: 'The third change.' },
@@ -61,7 +54,7 @@ async function api(
     ...init,
     headers,
     redirect: 'manual',
-    body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+    body: init.json === undefined ? init.body : JSON.stringify(init.json),
   });
   const text = await res.text();
   let body: unknown = text;
@@ -140,13 +133,16 @@ describe('web pages', () => {
   });
 
   it('refuses an email outside the allowed domain, a cross-site login, and an open redirect', async () => {
-    const post = (email: string, next: string, site = 'same-origin') => fetch(`${server.base}/login`, {
+     async function post(email: string, next: string, site = 'same-origin'): Promise<Response> {
+      return fetch(`${server.base}/login`, {
       method: 'POST',
       redirect: 'manual',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': site },
       body: new URLSearchParams({ email, next }).toString(),
     });
-    expect((await post('eve@evil.io', '/')).status).toBe(403);
+    }
+    
+expect((await post('eve@evil.io', '/')).status).toBe(403);
     expect((await post('alice@example.com', '/', 'cross-site')).status).toBe(403);
     const redirected = await post('alice@example.com', '//evil.io/steal');
     expect(redirected.status).toBe(303);
@@ -167,7 +163,7 @@ describe('web pages', () => {
 
   it('keeps a pasted GitHub token encrypted, and removes it on request', async () => {
     expect((await api('/settings', { cookie: aliceCookie })).body).toContain('No token set');
-    github.logins.ghp_pasted = 'alice';
+    github.logins['ghp_pasted'] = 'alice';
     const save = await api('/settings/github-token', {
       method: 'POST',
       cookie: aliceCookie,
@@ -240,16 +236,20 @@ describe('web pages', () => {
       .toContain('<input type="hidden" name="next" value="/s/abc/diff?mode=flow">');
     expect((await api('/settings?next=%2F%2Fevil.io', { cookie: aliceCookie })).body).not.toContain('name="next"');
 
-    github.logins.ghp_pasted = 'alice';
-    const save = (next: string) => api('/settings/github-token', {
+    github.logins['ghp_pasted'] = 'alice';
+    
+ async function save(next: string): Promise<{ status: number; body: any; headers: Headers; }> {
+      return api('/settings/github-token', {
       method: 'POST',
       cookie: aliceCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token: 'ghp_pasted', next }).toString(),
     });
-    try {
+    }
+    
+try {
       expect((await save('/s/abc/diff?mode=flow&at=finding%3Ax')).headers.get('location')).toBe('/s/abc/diff?mode=flow&at=finding%3Ax');
-      for (const next of ['https://evil.io/s/abc/', '//evil.io/s/abc/', '/\\evil.io/s/', 'not-a-path']) {
+      for (const next of ['https://evil.io/s/abc/', '//evil.io/s/abc/', String.raw`/\evil.io/s/`, 'not-a-path']) {
         expect({ next, location: (await save(next)).headers.get('location') }).toEqual({ next, location: '/settings?saved=github-access#github-access' });
       }
     } finally {
@@ -258,13 +258,16 @@ describe('web pages', () => {
   });
 
   it('keeps the routine’s key encrypted and never shows it, keeps it on a save without one, and removes both on request', async () => {
-    const save = (body: string) => api('/settings/routine', {
+     async function save(body: string): Promise<{ status: number; body: any; headers: Headers; }> {
+      return api('/settings/routine', {
       method: 'POST',
       cookie: aliceCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
     });
-    expect((await api('/settings', { cookie: aliceCookie })).body).toContain('No key yet');
+    }
+    
+expect((await api('/settings', { cookie: aliceCookie })).body).toContain('No key yet');
     const insecure = await save('url=http%3A%2F%2Finsecure.example%2Ffire&key=sk-routine');
     expect(insecure.status).toBe(400);
     expect(insecure.body).toContain('<h1>Settings</h1>');
@@ -331,12 +334,14 @@ describe('web pages', () => {
 });
 
 describe('pull requests awaiting review', () => {
-  const form = (path: string, body: Record<string, string> | [string, string][], cookie: string, headers: Record<string, string> = {}) => api(path, {
+   async function form(path: string, body: Record<string, string> | [string, string][], cookie: string, headers: Record<string, string> = {}): Promise<{ status: number; body: any; headers: Headers; }> {
+    return api(path, {
     method: 'POST',
     cookie,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams(body).toString(),
   });
+  }
 
   it('asks the user to connect GitHub when there is nothing to ask with', async () => {
     const page = await api('/', { cookie: aliceCookie });
@@ -424,9 +429,16 @@ describe('pull requests awaiting review', () => {
       { owner: 'acme', repo: 'widgets', number: 2, title: 'Rename a file', author: 'carol', updatedAt: '2026-10-02T09:00:00Z' },
     ];
     await server.users.setGitHubToken(aliceId, 'alice-token-routine');
-    const userStatus = async () => (await api('/api/live/status', { cookie: aliceCookie })).body;
-    const sessionStatus = async () => (await api(`/s/${session.id}/api/live/status`, { cookie: aliceCookie })).body;
-    try {
+    
+async function userStatus(): Promise<any> {
+      return (await api('/api/live/status', { cookie: aliceCookie })).body;
+    }
+    
+async function sessionStatus(): Promise<any> {
+      return (await api(`/s/${session.id}/api/live/status`, { cookie: aliceCookie })).body;
+    }
+    
+try {
       const without = (await api('/', { cookie: aliceCookie })).body as string;
       expect(without).not.toContain('name="review"');
       expect(without).not.toContain('/review-request"');
@@ -526,12 +538,14 @@ describe('pull requests awaiting review', () => {
     try {
       const page = (await api('/', { cookie: aliceCookie })).body as string;
       const own = page.slice(page.indexOf('Your open pull requests'), page.indexOf('Your review sessions'));
-      const status = (number: number) => {
+      
+function status(number: number): string {
         const row = own.slice(own.indexOf(`acme/widgets#${number}<`));
         const cell = row.slice(0, row.indexOf('</tr>')).split('<td class="row-status">')[1];
         return cell.slice(0, cell.indexOf('</td>'));
-      };
-      expect(status(11)).toBe('Waiting on: you · 2 open threads');
+      }
+      
+expect(status(11)).toBe('Waiting on: you · 2 open threads');
       expect(status(12)).toBe('Waiting on: you · 1 open thread');
       expect(status(13)).toBe('Waiting on: you · 100+ open threads');
       expect(status(14)).toBe('<span title="3 reviews requested: kirill, &lt;juraj&gt;, platform">Waiting on: kirill, &lt;juraj&gt;, …</span>');
@@ -559,15 +573,19 @@ describe('pull requests awaiting review', () => {
     ];
     github.ownPulls['alice-token-body'] = [];
     await server.users.setGitHubToken(aliceId, 'alice-token-body');
-    const fetchedAt = (page: string) => /<div id="sessions" data-fetched-at="([^"]+)">/.exec(page)![1];
-    try {
+    
+function fetchedAt(page: string): string {
+      return /<div id="sessions" data-fetched-at="([^"]+)">/.exec(page)![1];
+    }
+    
+try {
       const searches = github.searches.length;
       const first = (await api('/', { cookie: aliceCookie })).body as string;
       expect(first).toMatch(/<p class="status"><span class="muted" id="sessions-age">Updated just now<\/span>/);
       expect(first).toContain('id="sessions-reload"');
       const at = fetchedAt(first);
       expect(Date.parse(at)).not.toBeNaN();
-      expect(github.searches.length).toBe(searches + 2);
+      expect(github.searches).toHaveLength(searches + 2);
 
       await new Promise(resolve => setTimeout(resolve, 5));
       const body = await api('/sessions/body', { cookie: aliceCookie });
@@ -581,20 +599,20 @@ describe('pull requests awaiting review', () => {
       expect(body.body).not.toContain('<header>');
       expect(body.body).not.toContain('id="sessions"');
       expect(fetchedAt((await api('/', { cookie: aliceCookie })).body)).toBe(at);
-      expect(github.searches.length).toBe(searches + 2);
+      expect(github.searches).toHaveLength(searches + 2);
 
       const soon = await api('/sessions/body?fresh=1', { cookie: aliceCookie });
       expect(soon.headers.get('x-fetched-at')).toBe(at);
-      expect(github.searches.length).toBe(searches + 2);
+      expect(github.searches).toHaveLength(searches + 2);
 
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(Date.parse(at) + 11_000);
       const fresh = await api('/sessions/body?fresh=1', { cookie: aliceCookie });
-      expect(github.searches.length).toBe(searches + 4);
+      expect(github.searches).toHaveLength(searches + 4);
       const later = fresh.headers.get('x-fetched-at')!;
       expect(Date.parse(later)).toBeGreaterThan(Date.parse(at));
       expect(fetchedAt((await api('/', { cookie: aliceCookie })).body)).toBe(later);
-      expect(github.searches.length).toBe(searches + 4);
+      expect(github.searches).toHaveLength(searches + 4);
     } finally {
       vi.useRealTimers();
       await server.users.setGitHubToken(aliceId, null);
@@ -667,14 +685,16 @@ describe('pull requests awaiting review', () => {
       { owner: 'other', repo: 'tools', number: 6, title: 'Also mine', author: 'alice', updatedAt: '2026-10-04T09:15:00Z' },
     ];
     await server.users.setGitHubToken(aliceId, 'alice-token-skip');
-    const sections = async () => {
+    
+async function sections(): Promise<{ review: string; own: string; }> {
       const page = (await api('/', { cookie: aliceCookie })).body as string;
       return {
         review: page.slice(page.indexOf('Awaiting your review'), page.indexOf('Your open pull requests')),
         own: page.slice(page.indexOf('Your open pull requests'), page.indexOf('Your review sessions')),
       };
-    };
-    try {
+    }
+    
+try {
       const before = await sections();
       expect(before.review.match(/<details class="menu"><summary aria-label="More actions" title="More actions">⋯<\/summary>/g)).toHaveLength(3);
       expect(before.own.match(/<details class="menu">/g)).toHaveLength(2);
@@ -736,10 +756,13 @@ describe('pull requests awaiting review', () => {
     ];
     await server.users.setGitHubToken(aliceId, 'alice-token-repos');
     await server.users.setSettings(aliceId, { skipRepos: ['gone/away'], hiddenPulls: ['acme/widgets#2', 'acme/widgets#<3>'] });
-    const checkbox = (key: string, label: string, checked: boolean) =>
-      `<li><label><input type="checkbox" name="repos" value="${key}"${checked ? ' checked' : ''}> ${label}</label>`
+    
+function checkbox(key: string, label: string, checked: boolean): string {
+      return `<li><label><input type="checkbox" name="repos" value="${key}"${checked ? ' checked' : ''}> ${label}</label>`
       + `<input type="hidden" name="knownRepos" value="${key}"></li>`;
-    try {
+    }
+    
+try {
       const page = (await api('/settings', { cookie: aliceCookie })).body as string;
       expect(page).toContain('<h2 id="review-requests">Pull request lists</h2>');
       const settingsForm = page.slice(page.indexOf('action="/settings/review-requests"'), page.indexOf('</form>', page.indexOf('action="/settings/review-requests"')));
@@ -825,15 +848,20 @@ describe('pull requests awaiting review', () => {
     ];
     await server.users.setGitHubToken(ivan, 'ivan-token');
     await server.users.setRoutine(ivan, 'https://api.example/fire', 'sk-routine');
-    const actions = async () => {
+    
+async function actions(): Promise<string> {
       const page = (await api('/', { cookie: ivanCookie })).body as string;
       const row = page.slice(page.indexOf('<td class="row-actions">'));
       return row.slice(0, row.indexOf('</td>'));
-    };
-    const again = `action="/sessions/${ivansSession.id}/review-request"`;
-    const set = (started: string | null, finished: string | null) =>
-      server.db.query('UPDATE sessions SET review_started_at = $1, review_finished_at = $2 WHERE id = $3', [started, finished, ivansSession.id]);
-    try {
+    }
+    
+const again = `action="/sessions/${ivansSession.id}/review-request"`;
+    
+ async function set(started: string | null, finished: string | null): Promise<unknown[]> {
+      return server.db.query('UPDATE sessions SET review_started_at = $1, review_finished_at = $2 WHERE id = $3', [started, finished, ivansSession.id]);
+    }
+    
+try {
       const none = await actions();
       expect(none).not.toContain('class="badge');
       expect(none).toContain('title="Asks your agent to review this session again">Review</button>');
@@ -864,12 +892,14 @@ describe('pull requests awaiting review', () => {
 });
 
 describe('old sessions', () => {
-  const form = (path: string, body: Record<string, string>, cookie: string, headers: Record<string, string> = {}) => api(path, {
+   async function form(path: string, body: Record<string, string>, cookie: string, headers: Record<string, string> = {}): Promise<{ status: number; body: any; headers: Headers; }> {
+    return api(path, {
     method: 'POST',
     cookie,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams(body).toString(),
   });
+  }
 
   it('saves the number of days from Settings, empty or 0 as off, and refuses anything else', async () => {
     const cookie = await login(server.base, 'wendy@example.com');
@@ -941,9 +971,14 @@ describe('old sessions', () => {
 });
 
 describe('the getting-started guide', () => {
-  const post = (path: string, cookie: string, headers: Record<string, string> = {}) => api(path, { method: 'POST', cookie, headers });
-  /** The titles of the steps marked done. */
-  const doneSteps = (page: string) => [...page.matchAll(/<li class="done">[\s\S]*?<div class="step-title">([^<]+)/g)].map(match => match[1]);
+   async function post(path: string, cookie: string, headers: Record<string, string> = {}): Promise<{ status: number; body: any; headers: Headers; }> {
+    return api(path, { method: 'POST', cookie, headers });
+  }
+  
+/** The titles of the steps marked done. */
+  function doneSteps(page: string): string[] {
+    return [...page.matchAll(/<li class="done">[\s\S]*?<div class="step-title">([^<]+)/g)].map(match => match[1]);
+  }
 
   it('is shown to a new user, with no step done', async () => {
     const cookie = await login(server.base, 'jane@example.com');
@@ -967,8 +1002,12 @@ describe('the getting-started guide', () => {
   it('marks each step done as diffity can tell, and uses a waiting pull request as the example', async () => {
     const kate = (await server.users.findOrCreate('kate@example.com')).id;
     const cookie = await login(server.base, 'kate@example.com');
-    const page = async () => (await api('/', { cookie })).body as string;
-    github.reviewRequests['kate-token'] = [
+    
+async function page(): Promise<string> {
+      return (await api('/', { cookie })).body as string;
+    }
+    
+github.reviewRequests['kate-token'] = [
       { owner: 'acme', repo: 'widgets', number: 2, title: 'Rename a file', author: 'carol', updatedAt: '2026-10-02T09:00:00Z' },
     ];
     try {
@@ -1031,10 +1070,16 @@ describe('the getting-started guide', () => {
 });
 
 describe('the changelog', () => {
-  const pill = (count: number) => `<a href="/changelog" id="changelog-link">Changelog<span class="pill" aria-label="${count} new" title="${count} new">${count}</span></a>`;
-  const noPill = '<a href="/changelog" id="changelog-link">Changelog</a>';
-  /** The titles of the entries marked new. */
-  const newEntries = (page: string) => [...page.matchAll(/<li class="new"><div class="entry-title">(.*?)<span class="badge badge-new">New<\/span>/g)].map(match => match[1]);
+  function pill(count: number): string {
+    return `<a href="/changelog" id="changelog-link">Changelog<span class="pill" aria-label="${count} new" title="${count} new">${count}</span></a>`;
+  }
+  
+const noPill = '<a href="/changelog" id="changelog-link">Changelog</a>';
+  
+/** The titles of the entries marked new. */
+  function newEntries(page: string): string[] {
+    return [...page.matchAll(/<li class="new"><div class="entry-title">(.*?)<span class="badge badge-new">New<\/span>/g)].map(match => match[1]);
+  }
 
   it('has a tab after Settings on every page, counting a new user’s entries of the last two weeks only', async () => {
     const cookie = await login(server.base, 'nina@example.com');
@@ -1177,7 +1222,9 @@ describe('a server set up without a sign-in method or a built UI', () => {
 });
 
 describe('the UI API', () => {
-  const base = () => `/s/${session.id}/api`;
+  function base(): string {
+    return `/s/${session.id}/api`;
+  }
 
   it('needs a signed-in owner', async () => {
     expect((await api(`${base()}/info`)).status).toBe(401);
@@ -1187,9 +1234,15 @@ describe('the UI API', () => {
   });
 
   it('keeps each user’s preferences, changing only the ones sent and refusing invalid values', async () => {
-    const prefs = (cookie?: string, sid = session.id) => api(`/s/${sid}/api/preferences`, { cookie });
-    const update = (json: unknown, cookie = aliceCookie) => api(`${base()}/preferences`, { method: 'PATCH', cookie, json });
-    expect((await prefs()).status).toBe(401);
+     async function prefs(cookie?: string, sid = session.id): Promise<{ status: number; body: any; headers: Headers; }> {
+      return api(`/s/${sid}/api/preferences`, { cookie });
+    }
+    
+ async function update(json: unknown, cookie = aliceCookie): Promise<{ status: number; body: any; headers: Headers; }> {
+      return api(`${base()}/preferences`, { method: 'PATCH', cookie, json });
+    }
+    
+expect((await prefs()).status).toBe(401);
     expect((await prefs(aliceCookie)).body).toEqual({});
 
     const saved = await update({ theme: 'dark', flowSectionOrder: ['interface', 'finding', 'decision'], color: 'red' });
@@ -1304,11 +1357,14 @@ describe('the UI API', () => {
   });
 
   it('deletes every thread of the session and nothing else', async () => {
-    const create = (sid: string) => api(`/s/${sid}/api/threads`, {
+     async function create(sid: string): Promise<{ status: number; body: any; headers: Headers; }> {
+      return api(`/s/${sid}/api/threads`, {
       method: 'POST', cookie: aliceCookie,
       json: { sessionId: sid, filePath: 'src.ts', side: 'new', startLine: 1, endLine: 1, body: 'x', author: { name: 'a', type: 'user' } },
     });
-    await create(session.id);
+    }
+    
+await create(session.id);
     await create(prSession.id);
     expect((await api(`${base()}/threads`, { method: 'DELETE', cookie: aliceCookie, json: { sessionId: session.id } })).status).toBe(200);
     expect((await api(`${base()}/threads?session=${session.id}`, { cookie: aliceCookie })).body).toEqual([]);
@@ -1354,11 +1410,14 @@ describe('the UI API', () => {
   });
 
   it('refuses a write from another site', async () => {
-    const forged = (headers: Record<string, string>) => api(`${base()}/threads`, {
+     async function forged(headers: Record<string, string>): Promise<{ status: number; body: any; headers: Headers; }> {
+      return api(`${base()}/threads`, {
       method: 'POST', cookie: aliceCookie, headers,
       json: { sessionId: session.id, filePath: 'src.ts', side: 'new', startLine: 1, endLine: 1, body: 'x', author: { name: 'a', type: 'user' } },
     });
-    expect((await forged({ 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    }
+    
+expect((await forged({ 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
     expect((await forged({ 'Sec-Fetch-Site': 'same-origin', Origin: 'https://evil.example' })).status).toBe(403);
     expect((await forged({ 'Sec-Fetch-Site': 'same-origin', Origin: server.base })).status).toBe(200);
   });

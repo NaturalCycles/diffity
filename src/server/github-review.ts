@@ -44,7 +44,7 @@ export function toReviewPayload(comment: PrComment): ReviewCommentPayload {
 
 /** Line endings and trailing space differ between what was sent and what comes back. */
 function sameWording(one: string, other: string): boolean {
-  return one.replace(/\r\n/g, '\n').trim() === other.replace(/\r\n/g, '\n').trim();
+  return one.replaceAll('\r\n', '\n').trim() === other.replaceAll('\r\n', '\n').trim();
 }
 
 /**

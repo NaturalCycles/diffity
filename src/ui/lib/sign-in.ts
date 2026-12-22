@@ -88,7 +88,7 @@ export function readPageState(doc: Document = document): PageState {
  * An expired IAP sign-in can only be renewed by loading the page again. Does that once per page load, and
  * only when nothing the reader is in the middle of would be lost.
  */
-export function reloadIfSafe(reload: () => void = () => window.location.reload(), state: PageState = readPageState()): boolean {
+export function reloadIfSafe(reload: () => void = () => globalThis.location.reload(), state: PageState = readPageState()): boolean {
   if (!shouldAutoReload(state, reloaded)) {
     return false;
   }

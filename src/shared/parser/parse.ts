@@ -2,8 +2,6 @@ import type {
   DiffFile,
   DiffHunk,
   DiffLine,
-  DiffLineType,
-  FileStatus,
   ParsedDiff,
 } from './types.js';
 import { computeWordDiff } from './word-diff.js';
@@ -210,9 +208,9 @@ export function parseDiff(raw: string): ParsedDiff {
       currentHunk = {
         header: line,
         oldStart: parseInt(hunkMatch[1], 10),
-        oldCount: hunkMatch[2] !== undefined ? parseInt(hunkMatch[2], 10) : 1,
+        oldCount: hunkMatch[2] === undefined ? 1 : parseInt(hunkMatch[2], 10),
         newStart: parseInt(hunkMatch[3], 10),
-        newCount: hunkMatch[4] !== undefined ? parseInt(hunkMatch[4], 10) : 1,
+        newCount: hunkMatch[4] === undefined ? 1 : parseInt(hunkMatch[4], 10),
         context: hunkMatch[5]?.trim() || undefined,
         lines: [],
       };

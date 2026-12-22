@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useLineSelection } from './use-line-selection';
-import type { LineSelection } from '../components/comments/types';
+import { useLineSelection } from './use-line-selection.js';
+import type { LineSelection } from '../components/comments/types.js';
 
 function setup(pendingSelection: LineSelection | null = null) {
-  const onSelectionComplete = vi.fn();
+  const onSelectionComplete = vi.fn<(selection: LineSelection) => void>();
   const hook = renderHook(() =>
     useLineSelection({ filePath: 'src/a.ts', onSelectionComplete, pendingSelection }),
   );

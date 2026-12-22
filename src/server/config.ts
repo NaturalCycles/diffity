@@ -127,10 +127,10 @@ function parseTrustProxy(raw: string | undefined): boolean | number | string {
 }
 
 function parseGitHubApp(env: NodeJS.ProcessEnv): GitHubAppConfig | null {
-  const clientId = env.DIFFITY_GITHUB_APP_CLIENT_ID?.trim();
-  const clientSecret = env.DIFFITY_GITHUB_APP_CLIENT_SECRET?.trim();
+  const clientId = env['DIFFITY_GITHUB_APP_CLIENT_ID']?.trim();
+  const clientSecret = env['DIFFITY_GITHUB_APP_CLIENT_SECRET']?.trim();
   if (!clientId && !clientSecret) {
-    if (env.DIFFITY_GITHUB_APP_ID?.trim() || env.DIFFITY_GITHUB_APP_PRIVATE_KEY?.trim()) {
+    if (env['DIFFITY_GITHUB_APP_ID']?.trim() || env['DIFFITY_GITHUB_APP_PRIVATE_KEY']?.trim()) {
       throw new ConfigError('DIFFITY_GITHUB_APP_ID needs the App configured: DIFFITY_GITHUB_APP_CLIENT_ID and DIFFITY_GITHUB_APP_CLIENT_SECRET');
     }
     return null;
@@ -138,13 +138,13 @@ function parseGitHubApp(env: NodeJS.ProcessEnv): GitHubAppConfig | null {
   if (!clientId || !clientSecret) {
     throw new ConfigError('DIFFITY_GITHUB_APP_CLIENT_ID and DIFFITY_GITHUB_APP_CLIENT_SECRET go together');
   }
-  return { clientId, clientSecret, slug: env.DIFFITY_GITHUB_APP_SLUG?.trim() || null, bot: parseGitHubBot(env) };
+  return { clientId, clientSecret, slug: env['DIFFITY_GITHUB_APP_SLUG']?.trim() || null, bot: parseGitHubBot(env) };
 }
 
 function parseGitHubBot(env: NodeJS.ProcessEnv): GitHubBotConfig | null {
-  const appId = env.DIFFITY_GITHUB_APP_ID?.trim();
+  const appId = env['DIFFITY_GITHUB_APP_ID']?.trim();
   // A secret pasted as one line keeps its line breaks as literal \n.
-  const privateKey = env.DIFFITY_GITHUB_APP_PRIVATE_KEY?.trim().replace(/\\n/g, '\n');
+  const privateKey = env['DIFFITY_GITHUB_APP_PRIVATE_KEY']?.trim().replaceAll(String.raw`\n`, '\n');
   if (!appId && !privateKey) {
     return null;
   }
@@ -163,50 +163,50 @@ function parseGitHubBot(env: NodeJS.ProcessEnv): GitHubBotConfig | null {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const publicUrl = parsePublicUrl(env.DIFFITY_PUBLIC_URL);
-  const dataDir = env.DIFFITY_DATA_DIR?.trim();
+  const publicUrl = parsePublicUrl(env['DIFFITY_PUBLIC_URL']);
+  const dataDir = env['DIFFITY_DATA_DIR']?.trim();
   if (!dataDir) {
     throw new ConfigError('DIFFITY_DATA_DIR is required');
   }
-  const devLogin = flag(env.DIFFITY_DEV_LOGIN);
+  const devLogin = flag(env['DIFFITY_DEV_LOGIN']);
   // The dev login trusts whatever email is typed, so it must never face the internet.
   if (devLogin && !isLoopbackUrl(publicUrl)) {
     throw new ConfigError('DIFFITY_DEV_LOGIN is only allowed when DIFFITY_PUBLIC_URL is localhost');
   }
-  const devGitHubToken = env.DIFFITY_DEV_GITHUB_TOKEN?.trim() || null;
+  const devGitHubToken = env['DIFFITY_DEV_GITHUB_TOKEN']?.trim() || null;
   // Shared by every user, so it would hand one person's repository access to all of them.
   if (devGitHubToken && !isLoopbackUrl(publicUrl)) {
     throw new ConfigError('DIFFITY_DEV_GITHUB_TOKEN is only allowed when DIFFITY_PUBLIC_URL is localhost');
   }
-  const { key, generated } = parseSecretKey(env.DIFFITY_SECRET_KEY, publicUrl);
-  const iapAudience = env.DIFFITY_IAP_AUDIENCE?.trim() || null;
+  const { key, generated } = parseSecretKey(env['DIFFITY_SECRET_KEY'], publicUrl);
+  const iapAudience = env['DIFFITY_IAP_AUDIENCE']?.trim() || null;
   if (iapAudience && devLogin) {
     throw new ConfigError('DIFFITY_IAP_AUDIENCE and DIFFITY_DEV_LOGIN are two sign-in methods; set one');
   }
   // Cloud Run sends traffic to the container's own interface, never to loopback.
-  const defaultBind = env.K_SERVICE || !isLoopbackUrl(publicUrl) ? '0.0.0.0' : '127.0.0.1';
+  const defaultBind = env['K_SERVICE'] || !isLoopbackUrl(publicUrl) ? '0.0.0.0' : '127.0.0.1';
 
   return {
     publicUrl,
-    port: parsePort(env.PORT),
-    bindHost: env.DIFFITY_BIND?.trim() || defaultBind,
+    port: parsePort(env['PORT']),
+    bindHost: env['DIFFITY_BIND']?.trim() || defaultBind,
     dataDir,
     secretKey: key,
     secretKeyGenerated: generated,
     devLogin,
-    allowedDomain: (env.DIFFITY_ALLOWED_DOMAIN?.trim() || 'naturalcycles.com').toLowerCase(),
-    allowedEmails: parseEmails(env.DIFFITY_ALLOWED_EMAILS),
+    allowedDomain: (env['DIFFITY_ALLOWED_DOMAIN']?.trim() || 'naturalcycles.com').toLowerCase(),
+    allowedEmails: parseEmails(env['DIFFITY_ALLOWED_EMAILS']),
     devGitHubToken,
-    githubApiUrl: (env.GITHUB_API_URL?.trim() || 'https://api.github.com').replace(/\/+$/, ''),
-    githubUrl: (env.GITHUB_URL?.trim() || 'https://github.com').replace(/\/+$/, ''),
+    githubApiUrl: (env['GITHUB_API_URL']?.trim() || 'https://api.github.com').replace(/\/+$/, ''),
+    githubUrl: (env['GITHUB_URL']?.trim() || 'https://github.com').replace(/\/+$/, ''),
     githubApp: parseGitHubApp(env),
-    databaseUrl: env.DATABASE_URL?.trim() || null,
-    pgCa: env.DIFFITY_PG_CA?.trim() || null,
+    databaseUrl: env['DATABASE_URL']?.trim() || null,
+    pgCa: env['DIFFITY_PG_CA']?.trim() || null,
     iapAudience,
-    trustProxy: parseTrustProxy(env.DIFFITY_TRUST_PROXY),
-    allowedOwners: parseList(env.DIFFITY_ALLOWED_OWNERS),
-    maxRepoMb: parseMaxRepoMb(env.DIFFITY_MAX_REPO_MB),
-    knownRedirectHosts: parseList(env.DIFFITY_KNOWN_REDIRECT_HOSTS ?? DEFAULT_KNOWN_REDIRECT_HOSTS),
+    trustProxy: parseTrustProxy(env['DIFFITY_TRUST_PROXY']),
+    allowedOwners: parseList(env['DIFFITY_ALLOWED_OWNERS']),
+    maxRepoMb: parseMaxRepoMb(env['DIFFITY_MAX_REPO_MB']),
+    knownRedirectHosts: parseList(env['DIFFITY_KNOWN_REDIRECT_HOSTS'] ?? DEFAULT_KNOWN_REDIRECT_HOSTS),
   };
 }
 

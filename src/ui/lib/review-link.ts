@@ -1,4 +1,4 @@
-import { appBase } from './base';
+import { appBase } from './base.js';
 
 /**
  * The session's address in the flow, without a step, for a link from the pull request; null when
@@ -6,7 +6,7 @@ import { appBase } from './base';
  */
 export function sessionFlowUrl(): string | null {
   const base = appBase();
-  return base === '' ? null : new URL(`${base}/diff?mode=flow`, window.location.origin).href;
+  return base === '' ? null : new URL(`${base}/diff?mode=flow`, globalThis.location.origin).href;
 }
 
 /** The review's body: the reader's summary, then the link line when a link is given. */

@@ -1,26 +1,15 @@
 import { execFile } from 'node:child_process';
+import type { ExecFileException } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { CommentThread, RepoInfoResponse } from '../shared/api/index.js';
+import type { CommentThread, LiveStatusResponse, RepoInfoResponse, AskState } from '../shared/api/index.js';
 import { CLAIM_TTL_MS, LISTENING_WINDOW_MS, LIVE_TOKEN_TTL_MS, Live, REVIEW_STALE_MS, SESSION_TOKEN_TTL_MS } from './live.js';
 import { Reviews } from './reviews.js';
 import { Users } from './users.js';
 import type { Db } from './db.js';
-import {
-  connectAgent,
-  fakeUiDir,
-  login,
-  makeFixture,
-  memoryDb,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { connectAgent, fakeUiDir, login, makeFixture, memoryDb, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, Fixture, TestServer } from './test/helpers.js';
 
 describe('the request queue', () => {
   let db: Db;
@@ -31,17 +20,19 @@ describe('the request queue', () => {
   let sessionId: string;
   let otherSessionId: string;
 
-  const question = async (session = sessionId, userId = alice) => {
+  async function question(session = sessionId, userId = alice): Promise<CommentThread> {
     const thread = await reviews.createThread({
       userId, sessionId: session, filePath: 'a.ts', side: 'new', startLine: 1, endLine: 1, body: 'why?', author: { name: 'A', type: 'user' },
     });
     await live.ask(userId, session, thread.id, thread.comments[0].id);
     return thread;
-  };
+  }
 
-  const session = async (userId: string, head: string) => (await reviews.findOrCreateSession({
+  async function session(userId: string, head: string): Promise<string> {
+    return (await reviews.findOrCreateSession({
     userId, owner: 'acme', repo: 'widgets', kind: 'shas', prNumber: null, prMeta: null, baseSha: 'a'.repeat(40), headSha: head,
   })).session.id;
+  }
 
   beforeAll(async () => {
     db = await memoryDb();
@@ -259,8 +250,12 @@ describe('the request queue', () => {
 
   it('shows a question as worked on while an agent holds it, and pending again once the claim runs out', async () => {
     const thread = await question();
-    const ask = async () => (await reviews.getThread(alice, thread.id))!.comments[0].ask;
-    expect(await ask()).toBe('pending');
+    
+async function ask(): Promise<AskState | undefined> {
+      return (await reviews.getThread(alice, thread.id))!.comments[0].ask;
+    }
+    
+expect(await ask()).toBe('pending');
     const claimed = (await live.claim(alice, sessionId))!;
     expect(await ask()).toBe('working');
     await db.query('UPDATE live_requests SET claim_expires_at = $1 WHERE id = $2', [Date.now() - 1, claimed.id]);
@@ -297,29 +292,31 @@ describe('over HTTP', () => {
   let sessionId: string;
   let otherSessionId: string;
 
-  const mcpClient = async (accessToken: string): Promise<Client> => {
+  async function mcpClient(accessToken: string): Promise<Client> {
     const client = new Client({ name: 'test', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${server.base}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${accessToken}` } },
     }));
     return client;
-  };
+  }
 
-  const tool = async <T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> => {
+  async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
     const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
     if (result.isError) {
-      throw new Error(result.content[0].text);
+      throw new TypeError(result.content[0].text);
     }
     return JSON.parse(result.content[0].text) as T;
-  };
+  }
 
-  const liveToken = (session = sessionId) =>
-    tool<{ token: string; command: string; pollUrl: string; expiresAt: string }>(alice, 'live_token', { session });
+   async function liveToken(session = sessionId): Promise<{ token: string; command: string; pollUrl: string; expiresAt: string; }> {
+    return tool<{ token: string; command: string; pollUrl: string; expiresAt: string }>(alice, 'live_token', { session });
+  }
 
-  const poll = (headers: Record<string, string>, session = sessionId, wait = 0) =>
-    fetch(`${server.base}/live/await?session=${session}&wait=${wait}`, { headers });
+   async function poll(headers: Record<string, string>, session = sessionId, wait = 0): Promise<Response> {
+    return fetch(`${server.base}/live/await?session=${session}&wait=${wait}`, { headers });
+  }
 
-  const page = async (path: string, init: { cookie?: string; json?: unknown; method?: string } = {}) => {
+  async function page(path: string, init: { cookie?: string; json?: unknown; method?: string } = {}): Promise<{ status: number; body: unknown; }> {
     const res = await fetch(`${server.base}/s/${sessionId}/api${path}`, {
       method: init.method ?? (init.json ? 'POST' : 'GET'),
       headers: {
@@ -330,18 +327,22 @@ describe('over HTTP', () => {
       body: init.json ? JSON.stringify(init.json) : undefined,
     });
     return { status: res.status, body: await res.json() };
-  };
+  }
 
-  const askOnLine = async (body: string) => (await page('/threads', {
+  async function askOnLine(body: string): Promise<CommentThread> {
+    return (await page('/threads', {
     json: { sessionId, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10, body, author: { name: 'You', type: 'user' }, ask: true },
   })).body as CommentThread;
+  }
 
-  const run = (command: string) => new Promise<{ code: number; stdout: string; stderr: string }>(resolve => {
+   async function run(command: string): Promise<{ code: number; stdout: string; stderr: string; }> {
+    return new Promise<{ code: number; stdout: string; stderr: string }>(resolve => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/proxy/i.test(key)));
     execFile('sh', ['-c', command], { env, timeout: 20_000 }, (err, stdout, stderr) => {
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr });
+      resolve({ code: exitCode(err), stdout, stderr });
     });
   });
+  }
 
   beforeAll(async () => {
     fixture = makeFixture();
@@ -403,13 +404,13 @@ describe('over HTTP', () => {
   it('shows the page whether an agent is listening', async () => {
     const bobs = await page('/live/status', { cookie: bobCookie });
     expect(bobs.status).toBe(404);
-    const before = (await page('/live/status', { cookie: aliceCookie })).body;
+    const before = (await page('/live/status', { cookie: aliceCookie })).body as LiveStatusResponse;
     const { token } = await liveToken();
     await poll({ Authorization: `Bearer ${token}` });
-    const after = (await page('/live/status')).body;
+    const after = (await page('/live/status')).body as LiveStatusResponse;
     expect(after.listening).toBe(true);
-    expect(Date.now() - Date.parse(after.lastPollAt)).toBeLessThan(5000);
-    expect(before.lastPollAt === null || Date.parse(before.lastPollAt) <= Date.parse(after.lastPollAt)).toBe(true);
+    expect(Date.now() - Date.parse(after.lastPollAt ?? '')).toBeLessThan(5000);
+    expect(before.lastPollAt === null || Date.parse(before.lastPollAt) <= Date.parse(after.lastPollAt ?? '')).toBe(true);
   });
 
   it('wakes a held poll with the question, and the agent’s reply answers it', async () => {
@@ -422,7 +423,7 @@ describe('over HTTP', () => {
 
     const res = await held;
     expect(res.status).toBe(200);
-    const request = await res.json();
+    const request = (await res.json()) as { hint: string };
     expect(request).toMatchObject({ session: sessionId, thread: thread.id, file: 'src.ts', line: 10, question: 'Why line ten?' });
     expect(request.hint).toContain(`reply { id: "${thread.id}"`);
 
@@ -448,30 +449,34 @@ describe('over HTTP', () => {
   });
 
   it('keeps the walkthrough step a question was asked on, and refuses a step of no walkthrough of the session', async () => {
-    const stepOf = async (session: string) => {
+    async function stepOf(session: string): Promise<string> {
       const { tour } = await tool<{ tour: string }>(alice, 'tour_start', { session, topic: 'Walkthrough' });
       return (await tool<{ id: string }>(alice, 'tour_step', { tour, file: 'src.ts', line: 10, body: 'Why', annotation: 'A choice', kind: 'decision' })).id;
-    };
-    const stepId = await stepOf(sessionId);
+    }
+    
+const stepId = await stepOf(sessionId);
     const otherStepId = await stepOf(otherSessionId);
-    const askOnStep = (step: string) => page('/threads', {
+    
+ async function askOnStep(step: string): Promise<{ status: number; body: unknown; }> {
+      return page('/threads', {
       json: { sessionId, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10, body: 'Why this?', author: { name: 'You', type: 'user' }, ask: true, stepId: step },
     });
+    }
 
     for (const refused of [otherStepId, 'no-such-step']) {
       const res = await askOnStep(refused);
       expect(res.status).toBe(400);
-      expect(res.body.error).toContain('is not in a walkthrough of this session');
+      expect((res.body as { error: string }).error).toContain('is not in a walkthrough of this session');
     }
-    const asked = await askOnStep(stepId);
-    expect(asked.body).toMatchObject({ stepId });
+    const asked = (await askOnStep(stepId)).body as CommentThread;
+    expect(asked).toMatchObject({ stepId });
 
     const { token } = await liveToken();
     const request = await (await poll({ Authorization: `Bearer ${token}` })).json();
-    expect(request).toMatchObject({ thread: asked.body.id, step: stepId });
+    expect(request).toMatchObject({ thread: asked.id, step: stepId });
     const listed = await tool<{ id: string; step: string | null }[]>(alice, 'list_comments', { session: sessionId });
-    expect(listed.find(thread => thread.id === asked.body.id)?.step).toBe(stepId);
-    await tool(alice, 'reply', { id: asked.body.id, body: 'Because.', aside: true });
+    expect(listed.find(thread => thread.id === asked.id)?.step).toBe(stepId);
+    await tool(alice, 'reply', { id: asked.id, body: 'Because.', aside: true });
   });
 
   it('shows a taken question as worked on, and a reply on the session keeps the agent’s other questions its own', async () => {
@@ -480,15 +485,19 @@ describe('over HTTP', () => {
     const second = await askOnLine('Second?');
     await poll({ Authorization: `Bearer ${token}` });
     await poll({ Authorization: `Bearer ${token}` });
-    const asks = async () => ((await page('/threads')).body as CommentThread[])
+    
+async function asks(): Promise<(AskState | undefined)[]> {
+      return ((await page('/threads')).body as CommentThread[])
       .filter(t => t.id === first.id || t.id === second.id).map(t => t.comments[0].ask);
-    expect(await asks()).toEqual(['working', 'working']);
+    }
+    
+expect(await asks()).toEqual(['working', 'working']);
     expect((await page('/live/status')).body).toMatchObject({ listening: true, working: 2 });
 
     await server.db.query('UPDATE live_requests SET claim_expires_at = $1 WHERE thread_id = ANY($2)', [Date.now() + 1000, [first.id, second.id]]);
     await tool(alice, 'reply', { id: first.id, body: 'Because.', aside: true });
     const [held] = await server.db.query<{ claim_expires_at: number }>('SELECT claim_expires_at FROM live_requests WHERE thread_id = $1', [second.id]);
-    expect(Number(held.claim_expires_at) - Date.now()).toBeGreaterThan(CLAIM_TTL_MS - 60_000);
+    expect(held.claim_expires_at - Date.now()).toBeGreaterThan(CLAIM_TTL_MS - 60_000);
     expect(await asks()).toEqual(['answered', 'working']);
     expect((await page('/live/status')).body).toMatchObject({ working: 1 });
     await tool(alice, 'reply', { id: second.id, body: 'Also because.', aside: true });
@@ -531,53 +540,63 @@ describe('the attendant over HTTP', () => {
   let bob: Client;
   let aliceId: string;
 
-  const mcpClient = async (accessToken: string): Promise<Client> => {
+  async function mcpClient(accessToken: string): Promise<Client> {
     const client = new Client({ name: 'test', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${server.base}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${accessToken}` } },
     }));
     return client;
-  };
+  }
 
-  const tool = async <T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> => {
+  async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
     const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
     if (result.isError) {
-      throw new Error(result.content[0].text);
+      throw new TypeError(result.content[0].text);
     }
     const text = result.content[0].text;
     return (text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : text) as T;
-  };
+  }
 
-  const userToken = async (client = alice) =>
-    tool<{ token: string; command: string; pollUrl: string; session: string | null }>(client, 'live_token', {});
+  async function userToken(client = alice): Promise<{ token: string; command: string; pollUrl: string; session: string | null; }> {
+    return tool<{ token: string; command: string; pollUrl: string; session: string | null }>(client, 'live_token', {});
+  }
 
-  const poll = (token: string, session?: string, wait = 0) =>
-    fetch(`${server.base}/live/await?${session ? `session=${session}&` : ''}wait=${wait}`, { headers: { Authorization: `Bearer ${token}` } });
+   async function poll(token: string, session?: string, wait = 0): Promise<Response> {
+    return fetch(`${server.base}/live/await?${session ? `session=${session}&` : ''}wait=${wait}`, { headers: { Authorization: `Bearer ${token}` } });
+  }
 
-  const createAndReview = (cookie: string, pr: number) => fetch(`${server.base}/sessions`, {
+   async function createAndReview(cookie: string, pr: number): Promise<Response> {
+    return fetch(`${server.base}/sessions`, {
     method: 'POST',
     redirect: 'manual',
     headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'same-origin' },
     body: new URLSearchParams({ repo: 'acme/widgets', pr: String(pr), review: '1' }).toString(),
   });
+  }
 
-  const sessionFrom = (res: Response) => /^\/s\/([^/]+)\/$/.exec(res.headers.get('location') ?? '')![1];
+  function sessionFrom(res: Response): string {
+    return /^\/s\/([^/]+)\/$/.exec(res.headers.get('location') ?? '')![1];
+  }
 
-  const info = async (session: string): Promise<RepoInfoResponse> =>
-    (await fetch(`${server.base}/s/${session}/api/info`, { headers: { cookie: aliceCookie } })).json() as Promise<RepoInfoResponse>;
+  async function info(session: string): Promise<RepoInfoResponse> {
+    return (await fetch(`${server.base}/s/${session}/api/info`, { headers: { cookie: aliceCookie } })).json() as Promise<RepoInfoResponse>;
+  }
 
-  const reviewRequests = (session: string) =>
-    server.db.query<{ answered_at: number | null; created_at: string }>(
+   async function reviewRequests(session: string): Promise<{ answered_at: number | null; created_at: string; }[]> {
+    return server.db.query<{ answered_at: number | null; created_at: string }>(
       "SELECT answered_at, created_at FROM live_requests WHERE session_id = $1 AND kind = 'review' ORDER BY seq",
       [session],
     );
+  }
 
-  const run = (command: string) => new Promise<{ code: number; stdout: string }>(resolve => {
+   async function run(command: string): Promise<{ code: number; stdout: string; }> {
+    return new Promise<{ code: number; stdout: string }>(resolve => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/proxy/i.test(key)));
     execFile('sh', ['-c', command], { env, timeout: 20_000 }, (err, stdout) => {
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout });
+      resolve({ code: exitCode(err), stdout });
     });
   });
+  }
 
   beforeAll(async () => {
     fixture = makeFixture();
@@ -623,7 +642,7 @@ describe('the attendant over HTTP', () => {
     const scoped = await tool<{ token: string }>(alice, 'live_token', { session: mine });
     const refused = await poll(scoped.token);
     expect(refused.status).toBe(401);
-    expect((await refused.json()).error).toContain('live_token {}');
+    expect(((await refused.json()) as { error: string }).error).toContain('live_token {}');
   });
 
   it('says on the Sessions page and its status whether an agent waits on the queue', async () => {
@@ -633,8 +652,11 @@ describe('the attendant over HTTP', () => {
     await server.users.setGitHubToken(aliceId, 'alice-token');
     await server.db.query('UPDATE users SET live_polled_at = NULL');
     try {
-      const status = () => fetch(`${server.base}/api/live/status`, { headers: { cookie: aliceCookie } }).then(res => res.json());
-      expect((await fetch(`${server.base}/api/live/status`)).status).toBe(401);
+       async function status(): Promise<LiveStatusResponse> {
+        return fetch(`${server.base}/api/live/status`, { headers: { cookie: aliceCookie } }).then(async res => (await res.json()) as LiveStatusResponse);
+      }
+      
+expect((await fetch(`${server.base}/api/live/status`)).status).toBe(401);
       expect(await status()).toEqual({ listening: false, lastPollAt: null, working: 0, calledAt: null, callFailedAt: null, routine: false });
       const before = await (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text();
       expect(before).not.toContain('Agent listening');
@@ -645,7 +667,7 @@ describe('the attendant over HTTP', () => {
       const after = await (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text();
       expect(after).toContain('<strong>Agent listening</strong>');
       expect(after).toContain('<input type="hidden" name="review" value="1"><button type="submit" class="btn btn-primary" title="Creates a review session and asks your agent to review it">Review</button>');
-      expect((await fetch(`${server.base}/api/live/status`, { headers: { cookie: bobCookie } }).then(res => res.json())).listening).toBe(false);
+      expect(((await (await fetch(`${server.base}/api/live/status`, { headers: { cookie: bobCookie } })).json()) as LiveStatusResponse).listening).toBe(false);
     } finally {
       await server.users.setGitHubToken(aliceId, null);
     }
@@ -722,7 +744,7 @@ describe('the attendant over HTTP', () => {
     expect(await (await held).json()).toMatchObject({ kind: 'ask', session, thread: thread.id, question: 'Why?' });
     await tool(alice, 'reply', { id: thread.id, body: 'Because.', aside: true });
 
-    const status = await (await fetch(`${server.base}/s/${session}/api/live/status`, { headers: { cookie: aliceCookie } })).json();
+    const status = (await (await fetch(`${server.base}/s/${session}/api/live/status`, { headers: { cookie: aliceCookie } })).json()) as LiveStatusResponse;
     expect(status.listening).toBe(true);
   });
 
@@ -730,11 +752,17 @@ describe('the attendant over HTTP', () => {
     const session = (await tool<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head2, review: true })).session;
     expect(await (await poll((await userToken()).token)).json()).toMatchObject({ kind: 'review', session });
 
-    const userStatus = () => fetch(`${server.base}/api/live/status`, { headers: { cookie: aliceCookie } }).then(res => res.json());
-    const sessionStatus = () => fetch(`${server.base}/s/${session}/api/live/status`, { headers: { cookie: aliceCookie } }).then(res => res.json());
-    expect(await userStatus()).toMatchObject({ listening: true, working: 1 });
+     async function userStatus(): Promise<unknown> {
+      return fetch(`${server.base}/api/live/status`, { headers: { cookie: aliceCookie } }).then(res => res.json());
+    }
+    
+ async function sessionStatus(): Promise<unknown> {
+      return fetch(`${server.base}/s/${session}/api/live/status`, { headers: { cookie: aliceCookie } }).then(res => res.json());
+    }
+    
+expect(await userStatus()).toMatchObject({ listening: true, working: 1 });
     expect(await sessionStatus()).toMatchObject({ listening: true, working: 1 });
-    expect((await fetch(`${server.base}/api/live/status`, { headers: { cookie: bobCookie } }).then(res => res.json())).working).toBe(0);
+    expect(((await (await fetch(`${server.base}/api/live/status`, { headers: { cookie: bobCookie } })).json()) as LiveStatusResponse).working).toBe(0);
     expect(await (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text()).toContain('<strong>Agent working on 1 request</strong>');
 
     await server.db.query("UPDATE live_requests SET claim_expires_at = $1 WHERE session_id = $2 AND kind = 'review' AND answered_at IS NULL", [Date.now() + 1000, session]);
@@ -743,18 +771,24 @@ describe('the attendant over HTTP', () => {
       "SELECT claim_expires_at FROM live_requests WHERE session_id = $1 AND kind = 'review' AND answered_at IS NULL",
       [session],
     );
-    expect(Number(held.claim_expires_at) - Date.now()).toBeGreaterThan(CLAIM_TTL_MS - 60_000);
+    expect(held.claim_expires_at - Date.now()).toBeGreaterThan(CLAIM_TTL_MS - 60_000);
     await tool(alice, 'review_done', { session });
     expect(await userStatus()).toMatchObject({ working: 0 });
   });
 
   it('hands an existing session to the agent from the review page, once, and only the user’s own', async () => {
     const session = (await tool<{ session: string }>(alice, 'create_session', { repo: 'acme/widgets', base: fixture.base, head: fixture.head1 })).session;
-    const ask = (cookie: string) => fetch(`${server.base}/s/${session}/api/review-request`, {
+    
+ async function ask(cookie: string): Promise<Response> {
+      return fetch(`${server.base}/s/${session}/api/review-request`, {
       method: 'POST',
       headers: { cookie, 'Sec-Fetch-Site': 'same-origin' },
     });
-    const open = async () => (await reviewRequests(session)).filter(request => request.answered_at === null);
+    }
+    
+async function open(): Promise<{ answered_at: number | null; created_at: string; }[]> {
+      return (await reviewRequests(session)).filter(request => request.answered_at === null);
+    }
 
     expect((await ask(bobCookie)).status).toBe(404);
     expect(await open()).toHaveLength(0);
@@ -776,19 +810,25 @@ describe('the attendant over HTTP', () => {
     ];
     await server.users.setGitHubToken(aliceId, 'alice-token-2');
     try {
-      const sessionsPage = async () => (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text();
-      const button = `action="/sessions/${prSession}/review-request"`;
+      async function sessionsPage(): Promise<string> {
+        return (await fetch(`${server.base}/`, { headers: { cookie: aliceCookie } })).text();
+      }
+      
+const button = `action="/sessions/${prSession}/review-request"`;
       await server.db.query('UPDATE users SET live_polled_at = NULL');
       expect(await sessionsPage()).not.toContain(button);
       await poll((await userToken()).token);
       expect(await sessionsPage()).toContain(button);
 
-      const send = (cookie: string) => fetch(`${server.base}/sessions/${prSession}/review-request`, {
+       async function send(cookie: string): Promise<Response> {
+        return fetch(`${server.base}/sessions/${prSession}/review-request`, {
         method: 'POST',
         redirect: 'manual',
         headers: { cookie, 'Sec-Fetch-Site': 'same-origin' },
       });
-      expect((await send(bobCookie)).status).toBe(404);
+      }
+      
+expect((await send(bobCookie)).status).toBe(404);
       const sent = await send(aliceCookie);
       expect(sent.status).toBe(303);
       expect(sent.headers.get('location')).toBe('/');
@@ -803,3 +843,10 @@ describe('the attendant over HTTP', () => {
     }
   });
 });
+
+function exitCode(err: ExecFileException | null): number {
+  if (!err) {
+    return 0;
+  }
+  return typeof err.code === 'number' ? err.code : -1;
+}

@@ -1,12 +1,11 @@
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { ConfigError, loadConfig } from './config.js';
 import { startServer } from './server.js';
 
 declare const __DIFFITY_VERSION__: string | undefined;
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const version = typeof __DIFFITY_VERSION__ === 'string' ? __DIFFITY_VERSION__ : 'dev';
 
 /** The built UI is in dist next to this module or, from source, in build/ui beside src. */
@@ -42,11 +41,12 @@ async function main(): Promise<void> {
   console.log(`diffity-server ${version} listening on port ${running.port}, public URL ${config.publicUrl.href}`);
   console.log(`MCP endpoint: ${new URL('/mcp', config.publicUrl).href}`);
 
-  const stop = () => {
+  function stop(): void {
     void running.close().then(() => process.exit(0));
-  };
-  process.on('SIGINT', stop);
+  }
+  
+process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }
 
-void main();
+await main();

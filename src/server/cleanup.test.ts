@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import type { Db } from './db.js';
-import { Reviews, type ReviewSessionRecord } from './reviews.js';
+import { Reviews } from './reviews.js';
+import type { ReviewSessionRecord } from './reviews.js';
 import { SessionCleanup } from './cleanup.js';
 import { DEFAULT_CLEANUP_DAYS, Users, cleanupDaysFromForm } from './users.js';
 import { memoryDb } from './test/helpers.js';
+import type { CommentThread, TourStep } from '../shared/api/index.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = Date.now();
@@ -279,7 +281,7 @@ async function remainingIds(userId: string): Promise<Set<string>> {
   return new Set((await db.query<{ id: string }>('SELECT id FROM sessions WHERE user_id = $1', [userId])).map(row => row.id));
 }
 
-async function oldThread(sessionId: string) {
+async function oldThread(sessionId: string): Promise<CommentThread> {
   const thread = await reviews.createThread({
     userId: alice, sessionId, filePath: 'a.ts', side: 'new', startLine: 1, endLine: 1, body: 'Finding', author: agent, createdAt: iso(30),
   });
@@ -288,7 +290,7 @@ async function oldThread(sessionId: string) {
   return thread;
 }
 
-async function oldStep(sessionId: string) {
+async function oldStep(sessionId: string): Promise<TourStep> {
   const tour = await reviews.createTour(alice, sessionId, 'Order', '');
   const step = await reviews.addTourStep(alice, tour.id, { filePath: 'a.ts', startLine: 1, endLine: 1, body: '', annotation: '' });
   await db.query('UPDATE tours SET created_at = $1 WHERE id = $2', [iso(30), tour.id]);

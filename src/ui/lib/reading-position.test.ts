@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readReadingPosition, writeReadingPosition } from './reading-position';
+import { readReadingPosition, writeReadingPosition } from './reading-position.js';
 
 function fakeStorage(): Storage {
   const map = new Map<string, string>();
@@ -10,7 +10,7 @@ function fakeStorage(): Storage {
     clear: () => map.clear(),
     key: () => null,
     length: 0,
-  } as unknown as Storage;
+  };
 }
 
 describe('remembering where someone was reading', () => {

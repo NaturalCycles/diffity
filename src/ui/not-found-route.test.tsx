@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import NotFound, { clientLoader } from './routes/$';
+import NotFound, { clientLoader } from './routes/$.js';
 
 afterEach(cleanup);
 

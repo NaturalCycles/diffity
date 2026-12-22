@@ -1,19 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import type { CryptoKey } from 'jose';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { IAP_HEADER } from './login.js';
-import {
-  connectAgent,
-  fakeUiDir,
-  pkcePair,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type TestServer,
-} from './test/helpers.js';
+import { connectAgent, fakeUiDir, pkcePair, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, TestServer } from './test/helpers.js';
 
 const AUDIENCE = '/projects/123456/global/backendServices/789';
 

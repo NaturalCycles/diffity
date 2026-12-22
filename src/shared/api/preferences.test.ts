@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parsePreferencesUpdate, readPreferences } from './preferences';
+import { parsePreferencesUpdate, readPreferences } from './preferences.js';
 
 describe('parsePreferencesUpdate', () => {
   it('takes the named preferences and leaves out the rest', () => {

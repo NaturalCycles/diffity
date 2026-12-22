@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchThreads } from '../lib/api';
-import type { CommentThread } from '../components/comments/types';
+import { fetchThreads } from '../lib/api.js';
+import type { CommentThread } from '../components/comments/types.js';
 
 export function useReviewThreads(sessionId: string | null | undefined) {
   return useQuery<CommentThread[]>({

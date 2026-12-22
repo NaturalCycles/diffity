@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
-import type { CommentThread } from '../components/comments/types';
-import { getUnresolvedFileThreads } from '../lib/comment-navigation';
+import type { CommentThread } from '../components/comments/types.js';
+import { getUnresolvedFileThreads } from '../lib/comment-navigation.js';
 
 export function useThreadNavigation(threads: CommentThread[], onScrollToThread: (threadId: string, filePath: string) => void) {
   const [currentIndex, setCurrentIndex] = useState(-1);

@@ -1,38 +1,19 @@
 import { parseDiff } from '../shared/parser/index.js';
-import {
-  GENERAL_THREAD_FILE_PATH,
-  type CommentThread,
-  type DiffResponse,
-  type FileGroup,
-  type GitHubDetails,
-  type MovedOn,
-  type PostedReviewEvent,
-  type PullCommentsResult,
-  type ReviewResult,
-  type ReviewSubmission,
-  type ReviewUpdate,
-  type SessionAccess,
-  type Suppressed,
-  UPDATE_COMMIT_LIMIT,
-} from '../shared/api/index.js';
+import { GENERAL_THREAD_FILE_PATH, UPDATE_COMMIT_LIMIT } from '../shared/api/index.js';
+import type { CommentThread, DiffResponse, FileGroup, GitHubDetails, MovedOn, PostedReviewEvent, PullCommentsResult, ReviewResult, ReviewSubmission, ReviewUpdate, SessionAccess, Suppressed } from '../shared/api/index.js';
 import type { RepoPolicy } from './repo-policy.js';
-import { isSha, isSafeRepoPath, isRepoName, keyedSerializer, MissingObjectError, type Mirrors, type NameStatus } from './git.js';
-import { GitHubApiError, type GitHubAccess, type GitHubApi, type ReviewCommentPayload, type ReviewRequest } from './github.js';
+import { isSha, isSafeRepoPath, isRepoName, keyedSerializer, MissingObjectError } from './git.js';
+import type { Mirrors, NameStatus } from './git.js';
+import { GitHubApiError } from './github.js';
+import type { GitHubAccess, GitHubApi, ReviewCommentPayload, ReviewRequest } from './github.js';
 import type { GitHubAppBot } from './github-app.js';
-import { prKey, prSessionSummary, type PrMeta, type PrSessionSummary, type ReviewSessionRecord, type Reviews } from './reviews.js';
+import { prKey, prSessionSummary } from './reviews.js';
+import type { PrMeta, PrSessionSummary, ReviewSessionRecord, Reviews } from './reviews.js';
 import type { Users, UserSettings } from './users.js';
 import { followRename, reanchor, splitLines } from './anchor.js';
 import { DEFAULT_SEVERITIES, parseReviewConfig, REPO_CONFIG_FILE } from './repo-config.js';
-import {
-  commentableLines,
-  existingThreadFor,
-  groupPulledThreads,
-  isAlreadyCommented,
-  matchCreatedComments,
-  threadsResolvedRemotely,
-  toReviewPayload,
-  type SentComment,
-} from './github-review.js';
+import { commentableLines, existingThreadFor, groupPulledThreads, isAlreadyCommented, matchCreatedComments, threadsResolvedRemotely, toReviewPayload } from './github-review.js';
+import type { SentComment } from './github-review.js';
 
 /** A failure worth telling the caller about in words, with the HTTP status it amounts to. */
 export class ServiceError extends Error {
@@ -116,8 +97,8 @@ const REVIEW_REQUESTS_TTL_MS = 60_000;
 const FRESH_MIN_AGE_MS = 10_000;
 const PULL_HEAD_TTL_MS = 60_000;
 const ADVANCE_CONCURRENCY = 4;
-const MOVED_ON_WAIT_MS = 2_000;
-const HEAD_LOOKUP_BUDGET_MS = 3_000;
+const MOVED_ON_WAIT_MS = 2000;
+const HEAD_LOOKUP_BUDGET_MS = 3000;
 const REPO_ACCESS_TTL_MS = 5 * 60_000;
 const REPO_DENIED_TTL_MS = 30_000;
 
@@ -215,7 +196,7 @@ function parseShortStat(stat: string): { files: number; lines: number } {
 class Cache<T> {
   private readonly entries = new Map<string, Promise<T>>();
 
-  get(key: string, load: () => Promise<T>): Promise<T> {
+   async get(key: string, load: () => Promise<T>): Promise<T> {
     const hit = this.entries.get(key);
     if (hit) {
       this.entries.delete(key);
@@ -241,9 +222,11 @@ export class ReviewService {
   /** One GitHub mutation per user at a time, so a second submit sees the first one's comments. */
   private readonly githubLock = keyedSerializer();
   private readonly reviewRequestCache = new Map<string, { token: string; at: number; requests: Promise<ReviewRequest[]> }>();
+
   private readonly pullHeads = new Map<string, { at: number; head: Promise<PullHead | null> }>();
   private readonly repoAccess = new Map<string, RepoAccessEntry>();
 
+  // oxlint-disable-next-line max-params -- the service takes its collaborators positionally from index.ts and the tests
   constructor(
     readonly reviews: Reviews,
     private readonly mirrors: Mirrors,
@@ -364,10 +347,8 @@ export class ReviewService {
       const key = prKey(request.owner, request.repo, request.number);
       const working = withWork.get(key) ?? null;
       const latest = newest.get(key) ?? null;
-      return {
-        row: { ...request, session: working ?? latest, movedTo: null } as ReviewRequestRow,
-        olderWork: !!working && working.id !== latest?.id,
-      };
+      const row: ReviewRequestRow = { ...request, session: working ?? latest, movedTo: null };
+      return { row, olderWork: !!working && working.id !== latest?.id };
     });
     const behind = rows.filter(({ row, olderWork }) => row.session && (olderWork || Date.parse(row.updatedAt) > Date.parse(row.session.createdAt)));
     // A slow GitHub must not hold the page: what has not answered in time shows next refresh, from the cache.
@@ -392,7 +373,7 @@ export class ReviewService {
   }
 
   /** The pull request's head as GitHub has it, asked at most once a minute per user and pull request unless `fresh`. */
-  private pullHead(userId: string, owner: string, repo: string, prNumber: number, fresh: boolean): Promise<PullHead | null> {
+  private  async pullHead(userId: string, owner: string, repo: string, prNumber: number, fresh: boolean): Promise<PullHead | null> {
     const now = Date.now();
     for (const [key, entry] of this.pullHeads) {
       if (now - entry.at > PULL_HEAD_TTL_MS) {
@@ -539,7 +520,7 @@ export class ReviewService {
     }
     const key = `${userId}\0${owner.toLowerCase()}/${repo.toLowerCase()}`;
     const cached = this.repoAccess.get(key);
-    if (cached && cached.token === token) {
+    if (cached?.token === token) {
       return cached.answer;
     }
     const entry: RepoAccessEntry = {
@@ -959,7 +940,7 @@ export class ReviewService {
     }
   }
 
-  threadsForSession(session: ReviewSessionRecord): Promise<CommentThread[]> {
+   async threadsForSession(session: ReviewSessionRecord): Promise<CommentThread[]> {
     return this.reviews.threadsForSession(session.userId, session.id);
   }
 
@@ -1078,7 +1059,7 @@ export class ReviewService {
           threadId: thread.id,
           filePath: thread.filePath,
           side: thread.side === 'old' ? 'LEFT' as const : 'RIGHT' as const,
-          startLine: thread.startLine !== thread.endLine ? thread.startLine : null,
+          startLine: thread.startLine === thread.endLine ? null : thread.startLine,
           endLine: thread.endLine,
           body: finding,
         }];

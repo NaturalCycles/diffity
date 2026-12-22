@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from './tour-order';
-import type { Tour, TourStep } from './api';
+import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from './tour-order.js';
+import type { Tour, TourStep } from './api.js';
 
 function step(filePath: string, sortOrder: number, annotation = ''): TourStep {
   return {

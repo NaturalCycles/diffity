@@ -1,12 +1,12 @@
-import type { DiffFile } from '../../../shared/parser';
-import type { FlowItem } from '../../lib/flow-items';
-import type { CommentThread } from '../comments/types';
-import { CommentBubble } from '../comments/comment-bubble';
-import { CommentForm } from '../comments/comment-form';
-import { MarkdownContent } from '../layout/markdown-content';
-import { CodeExcerpt } from './code-excerpt';
-import { FlowButton } from './flow-button';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import type { FlowItem } from '../../lib/flow-items.js';
+import type { CommentThread } from '../comments/types.js';
+import { CommentBubble } from '../comments/comment-bubble.js';
+import { CommentForm } from '../comments/comment-form.js';
+import { MarkdownContent } from '../layout/markdown-content.js';
+import { CodeExcerpt } from './code-excerpt.js';
+import { FlowButton } from './flow-button.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface StepCardProps {
   item: FlowItem;

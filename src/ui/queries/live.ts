@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import { fetchLiveStatus } from '../lib/api';
+import { fetchLiveStatus } from '../lib/api.js';
 
 export function liveStatusOptions(sessionId: string | null) {
   return queryOptions({

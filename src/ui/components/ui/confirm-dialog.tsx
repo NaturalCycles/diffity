@@ -14,13 +14,15 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
 
   useEffect(() => {
     cancelRef.current?.focus();
-    const handleKey = (e: KeyboardEvent) => {
+    
+function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         onCancel();
       }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    }
+    
+globalThis.addEventListener('keydown', handleKey);
+    return () => globalThis.removeEventListener('keydown', handleKey);
   }, [onCancel]);
 
   return (

@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import type { ReviewResult } from '../../shared/api';
-import {
-  createReviewOnGitHub,
-  MovedOnError,
-  PendingExistsError,
-  type GitHubDetails,
-  type PostedReviewEvent,
-  type ReviewEvent,
-} from '../lib/api';
-import { reviewBody } from '../lib/review-link';
-import { advanceAndGo, saveReviewDraft, takeReviewDraft, type ReviewDraft } from '../lib/session-head';
-import type { CommentThread } from '../components/comments/types';
+import type { ReviewResult } from '../../shared/api/index.js';
+import { createReviewOnGitHub, MovedOnError, PendingExistsError } from '../lib/api.js';
+import type { GitHubDetails, PostedReviewEvent, ReviewEvent } from '../lib/api.js';
+import { reviewBody } from '../lib/review-link.js';
+import { advanceAndGo, saveReviewDraft, takeReviewDraft } from '../lib/session-head.js';
+import type { ReviewDraft } from '../lib/session-head.js';
+import type { CommentThread } from '../components/comments/types.js';
 import {
   canSubmitReview,
   isSubmittable,
@@ -20,7 +15,7 @@ import {
   summaryFromGeneralThreads,
   threadToPayload,
   wasSubmitted,
-} from '../lib/review-submission';
+} from '../lib/review-submission.js';
 
 interface ReviewSubmissionInput {
   /** Null when the session has no pull request, which leaves nothing to submit to. */
@@ -102,7 +97,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
   }, [restore, sessionId]);
 
   /** Takes up a draft found after mount, keeping the default selection of the rest. */
-  const applyDraft = (late: ReviewDraft) => {
+  function applyDraft(late: ReviewDraft) {
     setEvent(late.event);
     setSummary(late.summary ?? '');
     setSummaryOpen(late.summary != null);
@@ -120,12 +115,16 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       return next;
     });
     setRestored(true);
-  };
+  }
 
   // The session link the post screen adds to the summary; part of what is sent, not of the summary the reader edits.
   const [link, setLink] = useState<string | null>(null);
-  const isChosen = (id: string) => selected.has(`+${id}`) || (selected.has(id) && !undecided.has(id));
-  const chosen = submittable.filter(thread => isChosen(thread.id));
+  
+function isChosen(id: string) {
+    return selected.has(`+${id}`) || (selected.has(id) && !undecided.has(id));
+  }
+  
+const chosen = submittable.filter(thread => isChosen(thread.id));
   const canSubmit = !!details && canSubmitReview({
     event,
     comments: chosen.length,
@@ -139,7 +138,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     reviewInProgress,
   });
 
-  const toggle = (id: string) => {
+  function toggle(id: string) {
     const checked = isChosen(id);
     setSelected(prev => {
       const next = new Set(prev);
@@ -158,7 +157,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       }
       return next;
     });
-  };
+  }
 
   /** Forgets the reader's own check or uncheck of a comment, so that it goes or stays by the default again. */
   const resetChoice = useCallback((id: string) => {
@@ -174,37 +173,37 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     });
   }, []);
 
-  const toggleAll = () => {
+  function toggleAll() {
     if (chosen.length === submittable.length) {
       setSelected(new Set(submittable.map(thread => `-${thread.id}`)));
       return;
     }
     setSelected(new Set(submittable.flatMap(thread => (undecided.has(thread.id) ? [thread.id, `+${thread.id}`] : [thread.id]))));
-  };
+  }
 
   /** Opens the summary, starting from the general comments. */
-  const openSummary = () => {
+  function openSummary() {
     setSummary(summaryFromGeneralThreads(threads));
     setSummaryOpen(true);
-  };
+  }
 
   /**
    * With `allowOutdated` the review goes to the reviewed commit although the pull request moved on.
    * The session link is added to the summary in what is sent only, so posting again adds it once.
    */
-  const submit = async (allowOutdated = false) => {
+  async function submit(allowOutdated = false) {
     if (!canSubmit) {
       return;
     }
     await send(event, allowOutdated, null);
-  };
+  }
 
   /**
    * Sends the review to GitHub without submitting it and opens the pull request's files page there,
    * where the reader finishes it. The tab opens in the click itself, before the request, so that a
    * pop-up blocker lets it through; it is closed again when nothing was started.
    */
-  const continueOnGitHub = (allowOutdated = false) => {
+  function continueOnGitHub(allowOutdated = false) {
     if (!canContinueOnGitHub) {
       return;
     }
@@ -213,13 +212,15 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
       tab.opener = null;
     }
     void send('PENDING', allowOutdated, tab);
-  };
+  }
 
   /** Answers the moved-on question with the kind of post that asked it. */
-  const postAnyway = () => (movedWhilePending ? continueOnGitHub(true) : void submit(true));
+  function postAnyway() {
+    return movedWhilePending ? continueOnGitHub(true) : void submit(true);
+  }
 
   /** `tab`: the window opened for a review continued on GitHub; null when there is none to fill. */
-  const send = async (kind: PostedReviewEvent, allowOutdated: boolean, tab: Window | null) => {
+  async function send(kind: PostedReviewEvent, allowOutdated: boolean, tab: Window | null) {
     if (!details) {
       tab?.close();
       return;
@@ -235,7 +236,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         ...(allowOutdated ? { allowOutdated } : {}),
       });
 
-      const rejected = `${result.failed} comment${result.failed !== 1 ? 's' : ''} rejected`;
+      const rejected = `${result.failed} comment${result.failed === 1 ? '' : 's'} rejected`;
       // GitHub can take a review while the server held back comments it could not place.
       if (!result.accepted && (result.failed > 0 || result.errors.length > 0)) {
         tab?.close();
@@ -250,7 +251,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         return;
       }
       const skipped = result.skipped > 0 ? ` (${result.skipped} already on the PR)` : '';
-      const comments = `${result.submitted} comment${result.submitted !== 1 ? 's' : ''}`;
+      const comments = `${result.submitted} comment${result.submitted === 1 ? '' : 's'}`;
       const posted = pending ? `Started a review on GitHub with ${comments}${skipped}` : `Submitted ${comments} as one review${skipped}`;
       const filesUrl = result.reviewUrl ?? `${details.prUrl}/files`;
       if (pending && tab) {
@@ -298,22 +299,24 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
     } finally {
       setSubmitting(false);
     }
-  };
+  }
 
   /** Keeps the review as a draft for the session `next`, which takes it up when it opens. */
-  const saveDraft = (next: string) => saveReviewDraft(next, {
+  function saveDraft(next: string) {
+    return saveReviewDraft(next, {
     summary: summaryOpen ? summary : null,
     event,
     deselected: deselectedIds(selected),
     included: includedIds(selected),
   });
+  }
 
   // The review can still be edited while the move to the newer head is being prepared.
   const saveDraftNow = useRef(saveDraft);
   saveDraftNow.current = saveDraft;
 
   /** Moves to the pull request's current head, taking the review along as a draft. */
-  const update = async () => {
+  async function update() {
     if (!sessionId) {
       return;
     }
@@ -330,7 +333,7 @@ export function useReviewSubmission(input: ReviewSubmissionInput) {
         description: err instanceof Error ? err.message : 'Unknown error',
       });
     }
-  };
+  }
 
   return {
     /** Whether a saved draft was taken up. */

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { isSignedOut, reloadIfSafe, subscribeSignedOut } from '../../lib/sign-in';
+import { isSignedOut, reloadIfSafe, subscribeSignedOut } from '../../lib/sign-in.js';
 
 export function SignedOutBanner() {
   const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut, () => false);
@@ -9,12 +9,14 @@ export function SignedOutBanner() {
       return;
     }
     reloadIfSafe();
-    const onVisibility = () => {
+    
+function onVisibility() {
       if (document.visibilityState === 'visible') {
         reloadIfSafe();
       }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
+    }
+    
+document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [signedOut]);
 
@@ -31,7 +33,7 @@ export function SignedOutBanner() {
       <span className="font-medium">Your sign-in expired. Reload to sign in again.</span>
       <button
         type="button"
-        onClick={() => window.location.reload()}
+        onClick={() => globalThis.location.reload()}
         className="px-2 py-0.5 rounded border border-accent/60 text-accent hover:bg-accent/15 cursor-pointer"
       >
         Reload

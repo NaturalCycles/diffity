@@ -1,11 +1,11 @@
-import { useCopy } from '../../hooks/use-copy';
-import { useThreadNavigation } from '../../hooks/use-thread-navigation';
-import type { CommentThread } from './types';
-import { CopyIcon } from '../icons/copy-icon';
-import { CheckIcon } from '../icons/check-icon';
-import { ChevronUpIcon } from '../icons/chevron-up-icon';
-import { ChevronDownIcon } from '../icons/chevron-down-icon';
-import { SkipToStartIcon } from '../icons/skip-to-start-icon';
+import { useCopy } from '../../hooks/use-copy.js';
+import { useThreadNavigation } from '../../hooks/use-thread-navigation.js';
+import type { CommentThread } from './types.js';
+import { CopyIcon } from '../icons/copy-icon.js';
+import { CheckIcon } from '../icons/check-icon.js';
+import { ChevronUpIcon } from '../icons/chevron-up-icon.js';
+import { ChevronDownIcon } from '../icons/chevron-down-icon.js';
+import { SkipToStartIcon } from '../icons/skip-to-start-icon.js';
 
 interface CommentToolbarActionsProps {
   threads: CommentThread[];

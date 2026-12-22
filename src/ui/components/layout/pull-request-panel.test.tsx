@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { PullRequestPanel } from './pull-request-panel';
-import type { GitHubDetails } from '../../lib/api';
+import { PullRequestPanel } from './pull-request-panel.js';
+import type { GitHubDetails } from '../../lib/api.js';
 
 function details(overrides: Partial<GitHubDetails> = {}): GitHubDetails {
   return {

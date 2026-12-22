@@ -1,4 +1,5 @@
-import type { Finding } from './findings';
+import type { Finding } from './findings.js';
+import { hashString } from './viewed-storage.js';
 
 const STORAGE_KEY = 'diffity-flow';
 const STORAGE_VERSION = 1;
@@ -26,16 +27,6 @@ interface FlowStore {
 export function onPrReadKey(findings: Finding[]): string {
   const identities = findings.map(finding => `${finding.thread.id}:${finding.thread.comments.length}`).sort();
   return `on-pr:${hashString(identities.join('\n'))}`;
-}
-
-/** A short deterministic FNV-1a hash of `text`, in base 36. */
-function hashString(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
 }
 
 /**

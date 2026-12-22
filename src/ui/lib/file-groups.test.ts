@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import type { DiffFile } from '../../shared/parser';
-import { isDocPath, isTestPath, resolveFileGroups, summariseGroups } from './file-groups';
-import { buildFindings } from './findings';
-import { makeComment, makeThread } from '../test/wire';
+import type { DiffFile } from '../../shared/parser/index.js';
+import { isDocPath, isTestPath, resolveFileGroups, summariseGroups } from './file-groups.js';
+import { buildFindings } from './findings.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
 describe('resolveFileGroups without the agent’s groups', () => {
   it('groups by the top two directories in diff order, then tests, then docs', () => {
@@ -84,8 +84,9 @@ describe('resolveFileGroups with the agent’s groups', () => {
 });
 
 describe('summariseGroups', () => {
-  const file = (path: string, additions: number, deletions: number) =>
-    ({ oldPath: path, newPath: path, status: 'modified', additions, deletions, isBinary: false, hunks: [] }) as DiffFile;
+  function file(path: string, additions: number, deletions: number) {
+    return ({ oldPath: path, newPath: path, status: 'modified', additions, deletions, isBinary: false, hunks: [] }) as DiffFile;
+  }
 
   it('adds up the lines, and names the open findings’ severities most severe first', () => {
     const findings = buildFindings([
@@ -106,8 +107,11 @@ describe('summariseGroups', () => {
       onPr,
     );
 
-    const ids = (held: { thread: { id: string } }[]) => held.map(finding => finding.thread.id);
-    expect(summary.map(({ findings: held, onPr: read, ...rest }) => ({ ...rest, findings: ids(held), onPr: ids(read) }))).toEqual([
+    function ids(held: { thread: { id: string } }[]) {
+      return held.map(finding => finding.thread.id);
+    }
+    
+expect(summary.map(({ findings: held, onPr: read, ...rest }) => ({ ...rest, findings: ids(held), onPr: ids(read) }))).toEqual([
       { title: 'Core', files: ['a.ts', 'b.ts'], lines: 14, severities: ['P1', 'P3'], hasFinding: true, findings: ['y', 'z', 'x'], onPr: [] },
       { title: 'Quiet', files: ['c.ts'], lines: 7, severities: [], hasFinding: false, findings: [], onPr: ['gh'] },
     ]);

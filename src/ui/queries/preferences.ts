@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import { fetchPreferences } from '../lib/preferences';
+import { fetchPreferences } from '../lib/preferences.js';
 
 export const PREFERENCES_KEY = ['preferences'] as const;
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { normaliseBase, prefixApiPath } from './base';
+import { normaliseBase, prefixApiPath } from './base.js';
 
 describe('normaliseBase', () => {
   it('keeps an absolute path without its trailing slash', () => {
@@ -26,17 +26,17 @@ describe('prefixApiPath', () => {
 
 describe('the API client', () => {
   afterEach(() => {
-    delete window.__DIFFITY_BASE__;
+    globalThis.__DIFFITY_BASE__ = undefined;
     vi.unstubAllGlobals();
     vi.resetModules();
   });
 
   async function requestedUrls(base: string | undefined): Promise<string[]> {
     if (base !== undefined) {
-      window.__DIFFITY_BASE__ = base;
+      globalThis.__DIFFITY_BASE__ = base;
     }
     vi.resetModules();
-    const fetchMock = vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const fetchMock = vi.fn<() => Promise<Response>>(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);
     const api = await import('./api');
     await api.fetchRepoInfo();
@@ -48,7 +48,7 @@ describe('the API client', () => {
 
   it('fails a threads request the server refused, so a cached list is not replaced by an empty one', async () => {
     vi.resetModules();
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } })));
+    vi.stubGlobal('fetch', vi.fn<() => Promise<Response>>(async () => new Response('{"error":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } })));
     const api = await import('./api');
     await expect(api.fetchThreads('sid')).rejects.toThrow('down');
   });

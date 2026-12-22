@@ -3,16 +3,16 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act, render, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { useFollowHead } from './use-follow-head';
-import { useFlowReview } from './use-flow-review';
-import { useRequestReview } from './use-info';
-import { repoInfoOptions } from '../queries/info';
-import { MovedOnBanner } from '../components/layout/moved-on-banner';
-import { GitHubDialog } from '../components/layout/github-dialog';
-import { hasReviewDraft, navigation, saveReviewDraft, sessionHref, takeReviewDraft } from '../lib/session-head';
-import type { GitHubDetails, MovedOn } from '../lib/api';
-import type { ReviewMode } from '../lib/review-mode';
-import { makeComment, makeThread } from '../test/wire';
+import { useFollowHead } from './use-follow-head.js';
+import { useFlowReview } from './use-flow-review.js';
+import { useRequestReview } from './use-info.js';
+import { repoInfoOptions } from '../queries/info.js';
+import { MovedOnBanner } from '../components/layout/moved-on-banner.js';
+import { GitHubDialog } from '../components/layout/github-dialog.js';
+import { hasReviewDraft, navigation, saveReviewDraft, sessionHref, takeReviewDraft } from '../lib/session-head.js';
+import type { GitHubDetails, MovedOn } from '../lib/api.js';
+import type { ReviewMode } from '../lib/review-mode.js';
+import { makeComment, makeThread, bodyText, requestUrl } from '../test/wire.js';
 
 const OLD = 'a'.repeat(40);
 const NEW = 'b'.repeat(40);
@@ -26,8 +26,8 @@ interface Call {
 function stubServer(answers: Record<string, (body: unknown) => Response>): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const url = requestUrl(input);
+    const body = init?.body ? JSON.parse(bodyText(init)) : undefined;
     calls.push({ url, method: init?.method ?? 'GET', body });
     const path = Object.keys(answers).find(key => url.endsWith(key));
     return path ? answers[path](body) : Response.json({ error: 'Not found' }, { status: 404 });
@@ -265,18 +265,22 @@ const threads = [
 
 function renderDialog(sessionId: string) {
   return render(
-    <GitHubDialog details={details} threads={threads} sessionId={sessionId} onPulled={vi.fn()} onClose={vi.fn()} />,
+    <GitHubDialog details={details} threads={threads} sessionId={sessionId} onPulled={vi.fn<() => void>()} onClose={vi.fn<() => void>()} />,
   );
 }
 
-const movedOn = () => Response.json(
+function movedOn() {
+  return Response.json(
   { error: 'The pull request has moved on', code: 'moved_on', headSha: NEW, sessionHeadSha: OLD },
   { status: 409 },
 );
+}
 
-const posted = () => Response.json({
+function posted() {
+  return Response.json({
   submitted: 2, submittedThreadIds: ['t1', 't2'], commentIds: [], skipped: 0, failed: 0, errors: [], accepted: true, reviewUrl: 'u', commitSha: OLD,
 });
+}
 
 describe('posting after the pull request moved on', () => {
   it('asks first, and posts to the reviewed commit when told to', async () => {
@@ -329,7 +333,7 @@ describe('posting after the pull request moved on', () => {
 
     cleanup();
     renderDialog('new');
-    expect((screen.getByRole('textbox', { name: 'Summary' }) as HTMLTextAreaElement).value).toBe('Looks right');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary' }).value).toBe('Looks right');
     expect(screen.getByRole('button', { name: /^request changes$/i }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Request changes with 1 comment' })).toBeTruthy();
 
@@ -449,12 +453,14 @@ describe('the update banner with a review held by the flow', () => {
   it('does nothing while the review is being submitted', async () => {
     const calls = stubServer({ '/api/advance': () => Response.json({ sessionId: 'new', headSha: NEW }) });
     const replace = stubNavigation();
-    const saveDraft = vi.fn();
-    function Submitting() {
+    const saveDraft = vi.fn<(nextSessionId: string) => void>();
+    
+function Submitting() {
       const head = useFollowHead('old', null, false, { dirty: true, submitting: true, saveDraft });
       return <button onClick={head.update}>Update</button>;
     }
-    render(<Submitting />);
+    
+render(<Submitting />);
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Update' }));
     await new Promise(resolve => setTimeout(resolve, 20));

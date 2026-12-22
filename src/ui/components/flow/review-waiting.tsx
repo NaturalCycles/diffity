@@ -1,9 +1,9 @@
-import type { ReviewRun } from '../../lib/api';
-import { canAskForReview, reviewStatus } from '../../lib/review-status';
-import { Spinner } from '../icons/spinner';
-import { AskInChatHint, RoutineFailedHint } from '../layout/review-banner';
-import { FlowButton } from './flow-button';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import type { ReviewRun } from '../../lib/api.js';
+import { canAskForReview, reviewStatus } from '../../lib/review-status.js';
+import { Spinner } from '../icons/spinner.js';
+import { AskInChatHint, RoutineFailedHint } from '../layout/review-banner.js';
+import { FlowButton } from './flow-button.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface ReviewWaitingProps {
   review: ReviewRun;

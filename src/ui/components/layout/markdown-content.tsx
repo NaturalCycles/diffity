@@ -1,11 +1,11 @@
-import { cn } from '../../lib/cn';
+import { cn } from '../../lib/cn.js';
 import { useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';
-import { useHighlighter } from '../../hooks/use-highlighter';
-import { getTheme } from '../../hooks/use-theme';
-import { MermaidDiagram } from '../mermaid-diagram';
+import { useHighlighter } from '../../hooks/use-highlighter.js';
+import { getTheme } from '../../hooks/use-theme.js';
+import { MermaidDiagram } from '../mermaid-diagram.js';
 
 interface MarkdownContentProps {
   content: string;
@@ -61,6 +61,8 @@ export function MarkdownContent(props: MarkdownContentProps) {
     code({ className, children }) {
       const match = /language-(\w+)/.exec(className || '');
       const lang = match ? match[1] : null;
+      // react-markdown passes a code block's text as its children
+      // oxlint-disable-next-line typescript/no-base-to-string
       const codeString = String(children).replace(/\n$/, '');
 
       if (lang === 'mermaid') {

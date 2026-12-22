@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect, type ReactNode } from 'react';
-import { SunIcon } from '../icons/sun-icon';
-import { MoonIcon } from '../icons/moon-icon';
-import { EllipsisIcon } from '../icons/ellipsis-icon';
-import { GitHubIcon } from '../icons/github-icon';
-import { WrapTextIcon } from '../icons/wrap-text-icon';
-import { appBase } from '../../lib/base';
+import { useState, useRef, useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { SunIcon } from '../icons/sun-icon.js';
+import { MoonIcon } from '../icons/moon-icon.js';
+import { EllipsisIcon } from '../icons/ellipsis-icon.js';
+import { GitHubIcon } from '../icons/github-icon.js';
+import { WrapTextIcon } from '../icons/wrap-text-icon.js';
+import { appBase } from '../../lib/base.js';
 
 export const menuItemClass = 'flex items-center gap-2.5 w-full px-3 py-1.5 text-xs text-text-secondary hover:bg-hover hover:text-text transition-colors cursor-pointer text-left';
 
@@ -27,17 +28,22 @@ export function OptionsMenu(props: OptionsMenuProps) {
     if (!showMenu) {
       return;
     }
-    function handleClick(e: MouseEvent) {
+    
+function handleClick(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setShowMenu(false);
       }
     }
-    document.addEventListener('mousedown', handleClick);
+    
+document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
   }, [showMenu]);
 
-  const close = () => setShowMenu(false);
-  // Only the hosted server serves a review under a base path, and only it has the Sessions and Settings pages.
+  function close() {
+    return setShowMenu(false);
+  }
+  
+// Only the hosted server serves a review under a base path, and only it has the Sessions and Settings pages.
   const hosted = appBase() !== '';
 
   return (

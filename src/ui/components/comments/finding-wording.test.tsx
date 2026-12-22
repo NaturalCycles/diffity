@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { ThreadBadge } from '../ui/thread-badge';
-import { ThreadCard } from './thread-card';
-import { CommentBubble } from './comment-bubble';
-import { makeComment, makeThread } from '../../test/wire';
+import { ThreadBadge } from '../ui/thread-badge.js';
+import { ThreadCard } from './thread-card.js';
+import { CommentBubble } from './comment-bubble.js';
+import { makeComment, makeThread } from '../../test/wire.js';
 
 afterEach(cleanup);
 

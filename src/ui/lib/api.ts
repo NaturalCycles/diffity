@@ -19,9 +19,9 @@ import type {
   ReviewSubmission,
   ThreadStatus,
   Tour,
-} from '../../shared/api';
-import { apiPath } from './base';
-import { apiRequest } from './request';
+} from '../../shared/api/index.js';
+import { apiPath } from './base.js';
+import { apiRequest } from './request.js';
 
 export type {
   GitHubDetails,
@@ -33,7 +33,7 @@ export type {
   ReviewState,
   Tour,
   TourStep,
-} from '../../shared/api';
+} from '../../shared/api/index.js';
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await apiRequest(apiPath(url), init);
@@ -69,11 +69,11 @@ function buildUrl(path: string, params?: Record<string, string | undefined>): st
   return query ? `${path}?${query}` : path;
 }
 
-export function fetchDiff(hideWhitespace: boolean): Promise<DiffResponse> {
+export async function fetchDiff(hideWhitespace: boolean): Promise<DiffResponse> {
   return apiFetch(buildUrl('/api/diff', { whitespace: hideWhitespace ? 'hide' : undefined }));
 }
 
-export function fetchRepoInfo(): Promise<RepoInfoResponse> {
+export async function fetchRepoInfo(): Promise<RepoInfoResponse> {
   return apiFetch('/api/info');
 }
 
@@ -83,7 +83,7 @@ export async function fetchThreads(sessionId: string, status?: ThreadStatus): Pr
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-export function createThread(data: CreateThreadRequest): Promise<CommentThread> {
+export async function createThread(data: CreateThreadRequest): Promise<CommentThread> {
   return apiFetch('/api/threads', {
     method: 'POST',
     headers: JSON_HEADERS,
@@ -91,7 +91,7 @@ export function createThread(data: CreateThreadRequest): Promise<CommentThread> 
   });
 }
 
-export function replyToThread(threadId: string, body: string, author: CommentAuthor, ask?: boolean): Promise<Comment> {
+export async function replyToThread(threadId: string, body: string, author: CommentAuthor, ask?: boolean): Promise<Comment> {
   const request: ReplyRequest = { body, author, ...(ask ? { ask } : {}) };
   return apiFetch(`/api/threads/${threadId}/reply`, {
     method: 'POST',
@@ -100,7 +100,7 @@ export function replyToThread(threadId: string, body: string, author: CommentAut
   });
 }
 
-export function updateThreadStatus(threadId: string, status: ThreadStatus, summary?: string): Promise<void> {
+export async function updateThreadStatus(threadId: string, status: ThreadStatus, summary?: string): Promise<void> {
   return apiVoid(`/api/threads/${threadId}/status`, {
     method: 'PATCH',
     headers: JSON_HEADERS,
@@ -108,7 +108,7 @@ export function updateThreadStatus(threadId: string, status: ThreadStatus, summa
   });
 }
 
-export function deleteAllThreads(sessionId: string): Promise<void> {
+export async function deleteAllThreads(sessionId: string): Promise<void> {
   return apiVoid('/api/threads', {
     method: 'DELETE',
     headers: JSON_HEADERS,
@@ -116,11 +116,11 @@ export function deleteAllThreads(sessionId: string): Promise<void> {
   });
 }
 
-export function deleteThread(threadId: string): Promise<void> {
+export async function deleteThread(threadId: string): Promise<void> {
   return apiVoid(`/api/threads/${threadId}`, { method: 'DELETE' });
 }
 
-export function editComment(commentId: string, body: string): Promise<void> {
+export async function editComment(commentId: string, body: string): Promise<void> {
   return apiVoid(`/api/comments/${commentId}`, {
     method: 'PATCH',
     headers: JSON_HEADERS,
@@ -128,7 +128,7 @@ export function editComment(commentId: string, body: string): Promise<void> {
   });
 }
 
-export function deleteComment(commentId: string): Promise<void> {
+export async function deleteComment(commentId: string): Promise<void> {
   return apiVoid(`/api/comments/${commentId}`, { method: 'DELETE' });
 }
 
@@ -180,16 +180,16 @@ export class PendingExistsError extends Error {
 }
 
 /** With `prepare` the session at the current head is made, but nothing is moved to it yet. */
-export function advanceSession(prepare = false): Promise<AdvanceResponse> {
+export async function advanceSession(prepare = false): Promise<AdvanceResponse> {
   return apiFetch('/api/advance', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ prepare }) });
 }
 
 /** The caller's own session of this change, with this session's review copied in unless it already held work. */
-export function copySession(): Promise<CopySessionResponse> {
+export async function copySession(): Promise<CopySessionResponse> {
   return apiFetch('/api/copy', { method: 'POST', headers: JSON_HEADERS, body: '{}' });
 }
 
-export function pullCommentsFromGitHub(sessionId: string): Promise<PullCommentsResult> {
+export async function pullCommentsFromGitHub(sessionId: string): Promise<PullCommentsResult> {
   return apiFetch('/api/github/pull-comments', {
     method: 'POST',
     headers: JSON_HEADERS,
@@ -197,19 +197,19 @@ export function pullCommentsFromGitHub(sessionId: string): Promise<PullCommentsR
   });
 }
 
-export function fetchLiveStatus(): Promise<LiveStatusResponse> {
+export async function fetchLiveStatus(): Promise<LiveStatusResponse> {
   return apiFetch('/api/live/status');
 }
 
 /** Calls the user's routine again for the questions waiting on this session. */
-export function retryRoutineCall(): Promise<LiveStatusResponse> {
+export async function retryRoutineCall(): Promise<LiveStatusResponse> {
   return apiFetch('/api/live/retry', { method: 'POST' });
 }
 
-export function requestReview(): Promise<ReviewRequestResponse> {
+export async function requestReview(): Promise<ReviewRequestResponse> {
   return apiFetch('/api/review-request', { method: 'POST' });
 }
 
-export function fetchTours(sessionId: string): Promise<Tour[]> {
+export async function fetchTours(sessionId: string): Promise<Tour[]> {
   return apiFetch(`/api/tours?session=${encodeURIComponent(sessionId)}`);
 }

@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
-import { fetchRepoInfo } from '../lib/api';
-import { isReviewPending } from '../hooks/use-review-arrival';
+import { fetchRepoInfo } from '../lib/api.js';
+import { isReviewPending } from '../hooks/use-review-arrival.js';
 
 export function repoInfoOptions() {
   return queryOptions({

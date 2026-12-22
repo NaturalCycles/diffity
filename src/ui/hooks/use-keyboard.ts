@@ -49,7 +49,7 @@ export function useKeyboard(actions: KeyboardActions, enabled = true) {
   useHotkeys('escape', actions.onEscape, { enableOnFormTags: ['INPUT', 'TEXTAREA'] });
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    function handleKeyDown(e: KeyboardEvent) {
       if (e.key === '/' && !isInputFocused()) {
         e.preventDefault();
         actionsRef.current.onFocusSearch();
@@ -58,9 +58,10 @@ export function useKeyboard(actions: KeyboardActions, enabled = true) {
         e.preventDefault();
         actionsRef.current.onShowHelp();
       }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    }
+    
+globalThis.addEventListener('keydown', handleKeyDown);
+    return () => globalThis.removeEventListener('keydown', handleKeyDown);
   }, []);
 }
 

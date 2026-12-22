@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { sessionFlowUrl } from '../lib/review-link';
-import { usePreference } from './use-preference';
+import { sessionFlowUrl } from '../lib/review-link.js';
+import { usePreference } from './use-preference.js';
 
 /** The reader's choice to add a link to the session to a review's summary, kept as a preference. */
 export interface LinkInReview {

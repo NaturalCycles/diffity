@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, act } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { useReviewMode } from './use-flow';
+import { useReviewMode } from './use-flow.js';
 
 let store: Map<string, string>;
 let setMode: ((mode: 'flow' | 'diff') => void) | null;

@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { GitHubDialog } from './github-dialog';
-import type { GitHubDetails } from '../../lib/api';
-import type { CommentThread } from '../comments/types';
-import { makeComment, makeThread } from '../../test/wire';
+import { GitHubDialog } from './github-dialog.js';
+import type { GitHubDetails } from '../../lib/api.js';
+import type { CommentThread } from '../comments/types.js';
+import { makeComment, makeThread, requestUrl, bodyText } from '../../test/wire.js';
 
 const details: GitHubDetails = {
   prNumber: 671,
@@ -33,8 +33,8 @@ function renderDialog(reviewInProgress: boolean, threads = [thread('t1')]) {
       threads={threads}
       sessionId="s1"
       reviewInProgress={reviewInProgress}
-      onPulled={vi.fn()}
-      onClose={vi.fn()}
+      onPulled={vi.fn<() => void>()}
+      onClose={vi.fn<() => void>()}
     />,
   );
 }
@@ -96,13 +96,13 @@ describe('the comments already on the pull request', () => {
   it('should pull them into the session from Pull from PR, and have the page read the session again', async () => {
     const requests: { path: string; method: string; body: string }[] = [];
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      requests.push({ path: new URL(url, 'http://localhost').pathname, method: init?.method ?? 'GET', body: String(init?.body ?? '') });
+      const url = requestUrl(input);
+      requests.push({ path: new URL(url, 'http://localhost').pathname, method: init?.method ?? 'GET', body: bodyText(init) });
       return Promise.resolve(Response.json({ pulled: 2, resolved: 0, skipped: 0, resolutionUnavailable: false, unmapped: 0 }));
     });
     try {
       const user = userEvent.setup();
-      const onPulled = vi.fn();
+      const onPulled = vi.fn<() => void>();
       renderDialogWith({ commentCount: 2 }, { onPulled });
 
       expect(screen.getByText('2 comments on GitHub')).toBeTruthy();
@@ -125,10 +125,11 @@ describe('the comments already on the pull request', () => {
 
 describe('closing the dialog', () => {
   it('should close on Escape and on a click beside it, and link to the pull request', () => {
-    const onClose = vi.fn();
+    const onClose = vi.fn<() => void>();
     renderDialogWith({}, { onClose });
 
     expect(screen.getByRole('link', { name: 'Open on GitHub' }).getAttribute('href')).toBe(details.prUrl);
+    // oxlint-disable-next-line unicorn/prefer-global-this -- fireEvent's type takes a Window
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
 
@@ -153,8 +154,8 @@ function renderDialogWith(
       threads={[thread('t1')]}
       sessionId="s1"
       reviewInProgress={false}
-      onPulled={callbacks.onPulled ?? vi.fn()}
-      onClose={callbacks.onClose ?? vi.fn()}
+      onPulled={callbacks.onPulled ?? vi.fn<() => void>()}
+      onClose={callbacks.onClose ?? vi.fn<() => void>()}
     />,
   );
 }

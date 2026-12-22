@@ -1,9 +1,9 @@
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { CommentAuthor, CommentSide, CommentThread } from '../components/comments/types';
-import * as api from '../lib/api';
-import { localResolveNotice } from '../lib/submitted-marker';
+import type { CommentAuthor, CommentSide, CommentThread } from '../components/comments/types.js';
+import * as api from '../lib/api.js';
+import { localResolveNotice } from '../lib/submitted-marker.js';
 
 export function useCommentActions(sessionId: string | null, enabled: boolean) {
   const queryClient = useQueryClient();
@@ -14,6 +14,7 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
   );
 
   /** Settles once the thread is saved, for a caller that acts only after that. */
+  // oxlint-disable max-params -- positional parameters predate the rule; an options object is a separate change
   const addThread = useCallback((filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, anchorContent?: string, ask?: boolean, stepId?: string): Promise<void> => {
     if (!enabled || !sessionId) {
       return Promise.resolve();
@@ -21,9 +22,10 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     return api.createThread({
       sessionId, filePath, side, startLine, endLine, body, author, anchorContent, ...(ask ? { ask } : {}), ...(stepId ? { stepId } : {}),
     }).then(() => {
-      invalidateThreads();
+      void invalidateThreads();
     });
   }, [enabled, sessionId, invalidateThreads]);
+  // oxlint-enable max-params
 
   /** Settles once the reply is saved and the threads show it. */
   const addReply = useCallback((threadId: string, body: string, author: CommentAuthor, ask?: boolean): Promise<void> => {
@@ -40,8 +42,8 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     const threads = queryClient.getQueryData<CommentThread[]>(['threads', sessionId]);
     const notice = localResolveNotice(threads?.find(thread => thread.id === threadId)?.submittedAt);
 
-    api.updateThreadStatus(threadId, 'resolved').then(() => {
-      invalidateThreads();
+    void api.updateThreadStatus(threadId, 'resolved').then(() => {
+      void invalidateThreads();
       if (notice) {
         toast.info(notice);
       }
@@ -84,12 +86,12 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     return api.editComment(commentId, body).then(() => invalidateThreads());
   }, [enabled, invalidateThreads]);
 
-  const deleteComment = useCallback((threadId: string, commentId: string) => {
+  const deleteComment = useCallback((_threadId: string, commentId: string) => {
     if (!enabled) {
       return;
     }
-    api.deleteComment(commentId).then(() => {
-      invalidateThreads();
+    void api.deleteComment(commentId).then(() => {
+      void invalidateThreads();
     });
   }, [enabled, invalidateThreads]);
 
@@ -97,8 +99,8 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     if (!enabled) {
       return;
     }
-    api.deleteThread(threadId).then(() => {
-      invalidateThreads();
+    void api.deleteThread(threadId).then(() => {
+      void invalidateThreads();
     });
   }, [enabled, invalidateThreads]);
 
@@ -106,8 +108,8 @@ export function useCommentActions(sessionId: string | null, enabled: boolean) {
     if (!enabled || !sessionId) {
       return;
     }
-    api.deleteAllThreads(sessionId).then(() => {
-      invalidateThreads();
+    void api.deleteAllThreads(sessionId).then(() => {
+      void invalidateThreads();
     });
   }, [enabled, sessionId, invalidateThreads]);
 

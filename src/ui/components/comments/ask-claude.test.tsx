@@ -1,14 +1,14 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CommentForm } from './comment-form';
-import { ThreadCard } from './thread-card';
-import { AgentCallFailedContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
-import { makeComment, makeThread } from '../../test/wire';
+import { CommentForm } from './comment-form.js';
+import { ThreadCard } from './thread-card.js';
+import { AgentCallFailedContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js';
+import { makeComment, makeThread } from '../../test/wire.js';
 
 afterEach(cleanup);
 
-function form(listening: boolean, onAsk?: (body: string) => void, onSubmit = vi.fn()) {
+function form(listening: boolean, onAsk?: (body: string) => void, onSubmit = vi.fn<(body: string) => void>()) {
   render(
     <AgentListeningContext.Provider value={listening}>
       <CommentForm onSubmit={onSubmit} onCancel={() => {}} onAsk={onAsk} />
@@ -20,7 +20,7 @@ function form(listening: boolean, onAsk?: (body: string) => void, onSubmit = vi.
 describe('Ask the agent on the comment box', () => {
   it('hands the text to the agent while one is listening', async () => {
     const user = userEvent.setup({ delay: null });
-    const onAsk = vi.fn();
+    const onAsk = vi.fn<(body: string) => void>();
     const onSubmit = form(true, onAsk);
 
     const ask = screen.getByRole('button', { name: 'Ask the agent' });
@@ -36,7 +36,7 @@ describe('Ask the agent on the comment box', () => {
 
   it('is there but disabled, saying why, while no agent is listening', async () => {
     const user = userEvent.setup({ delay: null });
-    form(false, vi.fn());
+    form(false, vi.fn<(body: string) => void>());
 
     await user.type(screen.getByPlaceholderText('Leave a comment'), 'why this?');
     const ask = screen.getByRole('button', { name: 'Ask the agent' });
@@ -46,10 +46,10 @@ describe('Ask the agent on the comment box', () => {
 
   it('asks with nobody listening when diffity has a routine to call', async () => {
     const user = userEvent.setup({ delay: null });
-    const onAsk = vi.fn();
+    const onAsk = vi.fn<(body: string) => void>();
     render(
       <AgentReachableContext.Provider value={true}>
-        <CommentForm onSubmit={vi.fn()} onCancel={() => {}} onAsk={onAsk} />
+        <CommentForm onSubmit={vi.fn<(body: string) => void>()} onCancel={() => {}} onAsk={onAsk} />
       </AgentReachableContext.Provider>,
     );
 
@@ -67,12 +67,12 @@ describe('Ask the agent on the comment box', () => {
 
   it('asks from a reply', async () => {
     const user = userEvent.setup({ delay: null });
-    const onAskReply = vi.fn();
+    const onAskReply = vi.fn<(body: string) => void>();
     render(
       <AgentListeningContext.Provider value={true}>
         <ThreadCard
           thread={makeThread({ comments: [makeComment({ body: 'P2: x' })] })}
-          onReply={vi.fn()}
+          onReply={vi.fn<(body: string) => void>()}
           onAskReply={onAskReply}
           onEditComment={() => {}}
           onDeleteComment={() => {}}
@@ -92,8 +92,10 @@ describe('Ask the agent on the comment box', () => {
 describe('a failed call to the routine', () => {
   it('shows on a question still waiting, with a way to call the routine again, and not on an answered one', async () => {
     const user = userEvent.setup({ delay: null });
-    const retry = vi.fn();
-    const card = (ask: 'pending' | 'answered') => render(
+    const retry = vi.fn<() => void>();
+    
+function card(ask: 'pending' | 'answered') {
+      return render(
       <AgentCallFailedContext.Provider value={{ failed: true, retry }}>
         <ThreadCard
           thread={makeThread({ comments: [makeComment({ id: 'q', body: 'why?', kind: 'aside', ask, author: { name: 'You', type: 'user' } })] })}
@@ -103,6 +105,7 @@ describe('a failed call to the routine', () => {
         />
       </AgentCallFailedContext.Provider>,
     );
+    }
 
     card('pending');
     expect(screen.getByRole('alert').textContent).toContain('Diffity could not call your routine. Check the fire URL and key on Settings.');
@@ -118,7 +121,7 @@ describe('a failed call to the routine', () => {
     render(
       <AgentReachableContext.Provider value={true}>
         <AgentCallFailedContext.Provider value={{ failed: true }}>
-          <CommentForm onSubmit={vi.fn()} onCancel={() => {}} onAsk={vi.fn()} />
+          <CommentForm onSubmit={vi.fn<(body: string) => void>()} onCancel={() => {}} onAsk={vi.fn<(body: string) => void>()} />
         </AgentCallFailedContext.Provider>
       </AgentReachableContext.Provider>,
     );
@@ -146,7 +149,7 @@ describe('a question’s badge', () => {
   });
 
   it('spins only while the agent works on it', () => {
-    const badge = (ask: 'pending' | 'working' | 'answered') => {
+    function badge(ask: 'pending' | 'working' | 'answered') {
       render(
         <ThreadCard
           thread={makeThread({ comments: [makeComment({ id: 'q', body: 'why?', kind: 'aside', ask, author: { name: 'You', type: 'user' } })] })}
@@ -158,8 +161,9 @@ describe('a question’s badge', () => {
       const spins = !!screen.getByText(ASK_TEXT[ask]).querySelector('.animate-spin');
       cleanup();
       return spins;
-    };
-    expect([badge('pending'), badge('working'), badge('answered')]).toEqual([false, true, false]);
+    }
+    
+expect([badge('pending'), badge('working'), badge('answered')]).toEqual([false, true, false]);
   });
 });
 

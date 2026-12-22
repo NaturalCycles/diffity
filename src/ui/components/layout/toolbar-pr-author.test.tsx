@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { Toolbar } from './toolbar';
-import type { GitHubDetails } from '../../lib/api';
+import { Toolbar } from './toolbar.js';
+import type { GitHubDetails } from '../../lib/api.js';
 
 afterEach(cleanup);
 

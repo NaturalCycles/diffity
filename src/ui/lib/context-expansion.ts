@@ -1,4 +1,4 @@
-import type { DiffHunk, DiffLine } from '../../shared/parser';
+import type { DiffHunk, DiffLine } from '../../shared/parser/index.js';
 
 const EXPAND_CHUNK_SIZE = 20;
 
@@ -147,6 +147,7 @@ export interface ExcerptWindow {
  * has (a deletion on the new side, an addition on the old) is kept where it falls among them.
  * Lines between hunks come from `baseLines`, the file at the base, as the diff's expansion does.
  */
+// oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
 export function excerptLines(
   hunks: DiffHunk[],
   side: 'old' | 'new',
@@ -159,11 +160,15 @@ export function excerptLines(
 ): ExcerptWindow {
   const low = Math.max(1, startLine - before);
   const high = endLine + after;
-  const numberOf = (line: DiffLine) => (side === 'old' ? line.oldLineNumber : line.newLineNumber);
-  const result: DiffLine[] = [];
+  
+function numberOf(line: DiffLine) {
+    return side === 'old' ? line.oldLineNumber : line.newLineNumber;
+  }
+  
+const result: DiffLine[] = [];
   let needsFile = false;
 
-  const takeGap = (gap: ExpandableGap) => {
+  function takeGap(gap: ExpandableGap) {
     const gapLow = side === 'old' ? gap.oldStart : gap.newStart;
     const gapHigh = side === 'old' ? gap.oldEnd : gap.newEnd;
     const from = Math.max(low, gapLow);
@@ -179,7 +184,7 @@ export function excerptLines(
     const oldFrom = from + shift;
     const oldTo = Math.min(to + shift, baseLines.length);
     result.push(...createContextLines(baseLines, oldFrom, oldTo, gap.newStart - gap.oldStart));
-  };
+  }
 
   if (hunks.length === 0) {
     // A file the diff does not change reads the same at the base and the head.
@@ -190,7 +195,10 @@ export function excerptLines(
   }
 
   const gaps = computeGaps(hunks, baseLines?.length ?? baseLineCount);
-  const gapAt = (position: number) => gaps.find(gap => gap.id === (position === -1 ? 'top' : `between-${position}`));
+  
+function gapAt(position: number) {
+    return gaps.find(gap => gap.id === (position === -1 ? 'top' : `between-${position}`));
+  }
 
   const top = gapAt(-1);
   if (top) {

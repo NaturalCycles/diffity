@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
-import type { DiffHunk, DiffLine } from '../../../shared/parser';
-import { HunkBlock } from './hunk-block';
-import { HunkBlockSplit } from './hunk-block-split';
+import type { DiffHunk, DiffLine } from '../../../shared/parser/index.js';
+import { HunkBlock } from './hunk-block.js';
+import { HunkBlockSplit } from './hunk-block-split.js';
 
 function line(type: DiffLine['type'], content: string, num: number): DiffLine {
   return {
@@ -25,7 +25,7 @@ const hunk: DiffHunk = {
 // A tbody cannot live in a div, so the component gets a real table to render into.
 function renderInTable(element: React.ReactElement) {
   const table = document.createElement('table');
-  document.body.appendChild(table);
+  document.body.append(table);
   return render(element, { container: table });
 }
 

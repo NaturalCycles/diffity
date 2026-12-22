@@ -1,7 +1,7 @@
-import type { CommentAuthor, CommentSide, CommentThread } from '../../../shared/api';
-import type { TourMark } from '../../lib/tour-marks';
+import type { CommentAuthor, CommentSide, CommentThread } from '../../../shared/api/index.js';
+import type { TourMark } from '../../lib/tour-marks.js';
 
-export { GENERAL_THREAD_FILE_PATH } from '../../../shared/api';
+export { GENERAL_THREAD_FILE_PATH } from '../../../shared/api/index.js';
 export type {
   Comment,
   CommentAuthor,
@@ -9,13 +9,17 @@ export type {
   CommentSide,
   CommentThread,
   ThreadStatus,
-} from '../../../shared/api';
+} from '../../../shared/api/index.js';
 
 export const DEFAULT_AUTHOR: CommentAuthor = { name: 'You', type: 'user' };
 
 export function isThreadResolved(thread: CommentThread): boolean {
   return thread.status === 'resolved' || thread.status === 'dismissed';
 }
+
+/** Adds a thread on a line range; `ask` puts it to the agent as a question. */
+// oxlint-disable-next-line max-params -- the line range travels positionally through the diff components
+export type AddThread = (filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, ask?: boolean) => void;
 
 export interface LineSelection {
   filePath: string;
@@ -32,7 +36,7 @@ export interface LineRenderProps {
   threads?: CommentThread[];
   pendingSelection?: LineSelection | null;
   currentAuthor?: CommentAuthor;
-  onAddThread?: (filePath: string, side: CommentSide, startLine: number, endLine: number, body: string, author: CommentAuthor, ask?: boolean) => void;
+  onAddThread?: AddThread;
   onCancelPending?: () => void;
   filePath?: string;
   onReply?: (threadId: string, body: string, author: CommentAuthor, ask?: boolean) => void;

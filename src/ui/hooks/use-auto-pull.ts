@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { pullCommentsFromGitHub } from '../lib/api';
-import { autoPullNote } from '../lib/pull-outcome';
+import { pullCommentsFromGitHub } from '../lib/api.js';
+import { autoPullNote } from '../lib/pull-outcome.js';
 
 /** Sessions already pulled since the page loaded; a remount of the page does not pull again. */
 const pulledThisLoad = new Map<string, string | null>();

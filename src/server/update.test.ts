@@ -2,19 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CommentThread, RepoInfoResponse, Tour } from '../shared/api/index.js';
-import {
-  connectAgent,
-  fakeUiDir,
-  login,
-  makeFixture,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { connectAgent, fakeUiDir, login, makeFixture, removeDir, startFakeGitHub, startTestServer, tempDir, bodyText } from './test/helpers.js';
+import type { FakeGitHub, Fixture, TestServer } from './test/helpers.js';
 
 interface User {
   id: string;
@@ -30,7 +19,7 @@ let pulls: Record<number, { title: string; baseSha: string; headSha: string }>;
 let fired: string[];
 
 const routineFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-  fired.push((JSON.parse(String(init?.body)) as { text: string }).text);
+  fired.push((JSON.parse(bodyText(init)) as { text: string }).text);
   return new Response('{}', { status: 200 });
 }) as typeof fetch;
 
@@ -78,7 +67,7 @@ describe('a pull request that moves on after its review', () => {
       });
       expect((await threads(alice, prepared)).map(thread => [thread.carried, thread.recheck])).toEqual([[true, null]]);
 
-      const request = await (await poll(alice)).json();
+      const request = (await (await poll(alice)).json()) as { hint: string };
       expect(request).toMatchObject({
         kind: 'review',
         session: prepared,
@@ -228,8 +217,12 @@ describe('the tools that update a review', () => {
     const two = (await tool<{ id: string }>(gil.agent, 'tour_step', { tour, file: 'added.ts', line: 1, body: 'new file', annotation: 'Added' })).id;
     await tool(gil.agent, 'tour_done', { tour });
     await tool(gil.agent, 'review_done', { session: first });
-    const steps = async (session: string) => (await tours(gil, session))[0].steps.map(step => [step.id, step.sortOrder, step.startLine, step.change]);
-    expect(await steps(first)).toEqual([[one, 1, 10, null], [two, 2, 1, null]]);
+    
+async function steps(session: string): Promise<(string | number | null | undefined)[][]> {
+      return (await tours(gil, session))[0].steps.map(step => [step.id, step.sortOrder, step.startLine, step.change]);
+    }
+    
+expect(await steps(first)).toEqual([[one, 1, 10, null], [two, 2, 1, null]]);
     await onHead2(async () => {
       const current = await advance(gil, first);
       const added = (await tool<{ id: string }>(gil.agent, 'tour_step', {
@@ -338,7 +331,7 @@ async function openReviewRequests(session: string): Promise<number> {
 async function tool<T = unknown>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
   const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
   if (result.isError) {
-    throw new Error(`${name} failed: ${result.content[0].text}`);
+    throw new TypeError(`${name} failed: ${result.content[0].text}`);
   }
   const text = result.content[0].text;
   return (text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : text) as T;

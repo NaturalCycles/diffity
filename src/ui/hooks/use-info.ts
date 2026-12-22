@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { repoInfoOptions } from '../queries/info';
-import { requestReview, retryRoutineCall } from '../lib/api';
-import { liveStatusOptions } from '../queries/live';
-import { goToSession } from '../lib/session-head';
+import { repoInfoOptions } from '../queries/info.js';
+import { requestReview, retryRoutineCall } from '../lib/api.js';
+import { liveStatusOptions } from '../queries/live.js';
+import { goToSession } from '../lib/session-head.js';
 
 export function useInfo() {
   const { data, error } = useSuspenseQuery(repoInfoOptions());

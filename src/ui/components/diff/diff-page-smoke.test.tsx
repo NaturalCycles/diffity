@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { parseDiff } from '../../../shared/parser';
+import { parseDiff } from '../../../shared/parser/index.js';
 import type {
   CommentThread,
   DiffResponse,
@@ -10,18 +10,18 @@ import type {
   RepoInfoResponse,
   ReviewRun,
   Tour,
-} from '../../../shared/api';
+} from '../../../shared/api/index.js';
 import userEvent from '@testing-library/user-event';
-import { makeThread, makeComment } from '../../test/wire';
+import { makeThread, makeComment, requestUrl } from '../../test/wire.js';
+import { DiffPage } from './diff-page.js';
+import { saveDecided } from '../../lib/flow-progress.js';
 
 // Shiki loads a wasm highlighter in an effect; the page renders plain tokens while it is null,
 // which is the state this smoke test pins anyway.
-vi.mock('../../hooks/use-highlighter', () => ({
+vi.mock('../../hooks/use-highlighter.js', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
 }));
 
-import { DiffPage } from './diff-page';
-import { saveDecided } from '../../lib/flow-progress';
 
 const RAW_DIFF = `diff --git a/src/greeter.ts b/src/greeter.ts
 index 1111111..2222222 100644
@@ -58,8 +58,8 @@ const threads: CommentThread[] = [makeThread({
 const tours: Tour[] = [];
 
 /** One answer per route, so a page whose wiring breaks names the surface that stopped asking. */
-function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+ async function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
+  const url = requestUrl(input);
   const { pathname } = new URL(url, 'http://localhost');
 
   const answers: Record<string, unknown> = {
@@ -71,16 +71,12 @@ function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
   // Unknown paths fail loudly with their name: a surface added later must extend the fixture,
   // not pass on an accidental {}.
   if (!(pathname in answers)) {
-    return Promise.resolve(
-      new Response(JSON.stringify({ error: `unstubbed: ${pathname}` }), { status: 404 }),
-    );
+    return Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 });
   }
-  return Promise.resolve(
-    new Response(JSON.stringify(answers[pathname]), {
+  return Response.json(answers[pathname], {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
-    }),
-  );
+    });
 }
 
 // jsdom lays nothing out: every element is 0×0, so the virtualized file list would see a
@@ -94,7 +90,7 @@ class InertResizeObserver {
 
 let queryClient: QueryClient;
 
-beforeAll(() => {
+beforeEach(() => {
   vi.stubGlobal('fetch', stubbedFetch);
   vi.stubGlobal('ResizeObserver', InertResizeObserver);
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800);
@@ -102,17 +98,17 @@ beforeAll(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     width: 1200, height: 800, top: 0, left: 0, bottom: 800, right: 1200, x: 0, y: 0,
     toJSON: () => ({}),
-  } as DOMRect);
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
+  });
 });
 
 afterEach(() => {
   cleanup();
   queryClient?.clear();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function mountDiffPage(url = '/diff?mode=diff', view: 'unified' | 'split' = 'unified') {
@@ -161,9 +157,9 @@ describe('the diff page, mounted whole', () => {
   it('says when the diff has nothing to show, under the toolbar', async () => {
     const empty: DiffResponse = { ...parseDiff(''), suppressed: null };
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       if (new URL(url, 'http://localhost').pathname === '/api/diff') {
-        return Promise.resolve(new Response(JSON.stringify(empty), { status: 200 }));
+        return Promise.resolve(Response.json(empty, { status: 200 }));
       }
       return stubbedFetch(input);
     });
@@ -209,7 +205,7 @@ describe('a session no agent has reviewed', () => {
   it('opens in the flow on its brief, which says so, with the diff one click away', async () => {
     const none: ReviewRun = { state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '' };
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       const { pathname } = new URL(url, 'http://localhost');
       if (pathname === '/api/info') {
         return Promise.resolve(Response.json({ ...info, review: none }));
@@ -242,9 +238,9 @@ describe('the browser tab title', () => {
     const review: ReviewRun = { state: 'reviewing', queuedAt: null, startedAt: null, doneAt: null, note: '' };
     let current: RepoInfoResponse = { ...info, review };
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       if (new URL(url, 'http://localhost').pathname === '/api/info') {
-        return Promise.resolve(new Response(JSON.stringify(current), { status: 200 }));
+        return Promise.resolve(Response.json(current, { status: 200 }));
       }
       return stubbedFetch(input);
     });
@@ -280,10 +276,10 @@ describe('coming back from GitHub', () => {
     };
     let detailsAsked = 0;
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       const { pathname } = new URL(url, 'http://localhost');
       if (pathname === '/api/info') {
-        return Promise.resolve(new Response(JSON.stringify(pending), { status: 200 }));
+        return Promise.resolve(Response.json(pending, { status: 200 }));
       }
       if (pathname === '/api/github/details') {
         detailsAsked++;
@@ -315,10 +311,14 @@ describe('posting from the flow', () => {
     let onPr: RepoInfoResponse = { ...info, review: done, github: { owner: 'acme', repo: 'widgets' } };
     let infoRequests = 0;
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       const { pathname } = new URL(url, 'http://localhost');
-      const json = (value: unknown) => Promise.resolve(Response.json(value));
-      if (pathname === '/api/info') {
+      
+ async function json(value: unknown) {
+        return Response.json(value);
+      }
+      
+if (pathname === '/api/info') {
         infoRequests++;
         return json(onPr);
       }
@@ -399,7 +399,7 @@ describe('reading the diff', () => {
     mountDiffPage();
     await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
 
-    const viewed = fileHeader('src/greeter.ts').getByRole('checkbox', { name: 'Viewed' }) as HTMLInputElement;
+    const viewed = fileHeader('src/greeter.ts').getByRole<HTMLInputElement>('checkbox', { name: 'Viewed' });
     fireEvent.click(viewed);
 
     expect(viewed.checked).toBe(true);
@@ -508,7 +508,7 @@ Binary files a/logo.png and b/logo.png differ
   });
 
   it('should copy a file’s path from its header', async () => {
-    const writeText = vi.fn(() => Promise.resolve());
+    const writeText = vi.fn<() => Promise<void>>(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     mountDiffPage();
     await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
@@ -519,7 +519,7 @@ Binary files a/logo.png and b/logo.png differ
   });
 
   it('should copy the open comments with their place from the toolbar', async () => {
-    const writeText = vi.fn((_text: string) => Promise.resolve());
+    const writeText = vi.fn<(_text: string) => Promise<void>>((_text: string) => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     mountDiffPage();
     await waitFor(() => expect(document.body.textContent).toContain('P2: greet the reviewer by name'), { timeout: 4000 });
@@ -590,15 +590,15 @@ describe('the options menu on the page', () => {
     try {
       mountDiffPage();
       await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
-      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(document.documentElement.dataset['theme']).toBe('light');
 
       fireEvent.click(screen.getByTitle('More options'));
       fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }));
-      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(document.documentElement.dataset['theme']).toBe('dark');
 
       fireEvent.click(screen.getByTitle('More options'));
       fireEvent.click(screen.getByRole('button', { name: 'Light mode' }));
-      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(document.documentElement.dataset['theme']).toBe('light');
     } finally {
       localStorage.clear();
     }
@@ -608,15 +608,15 @@ describe('the options menu on the page', () => {
     try {
       mountDiffPage();
       await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
-      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('true');
+      expect(document.documentElement.dataset['wrapLines']).toBe('true');
 
       fireEvent.click(screen.getByTitle('More options'));
       fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }));
-      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('false');
+      expect(document.documentElement.dataset['wrapLines']).toBe('false');
 
       fireEvent.click(screen.getByTitle('More options'));
       fireEvent.click(screen.getByRole('checkbox', { name: /^Wrap lines/ }));
-      expect(document.documentElement.getAttribute('data-wrap-lines')).toBe('true');
+      expect(document.documentElement.dataset['wrapLines']).toBe('true');
     } finally {
       localStorage.clear();
     }
@@ -640,16 +640,16 @@ index 1111111..2222222 100644
     };
     const fileLines = Array.from({ length: 30 }, (_, index) => `// hidden line ${index + 1}`);
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       const { pathname } = new URL(url, 'http://localhost');
       if (pathname === '/api/diff') {
-        return Promise.resolve(new Response(JSON.stringify(deepDiff), { status: 200 }));
+        return Promise.resolve(Response.json(deepDiff, { status: 200 }));
       }
       if (pathname === '/api/threads') {
         return Promise.resolve(new Response('[]', { status: 200 }));
       }
       if (pathname === `/api/file/${encodeURIComponent('src/deep.ts')}`) {
-        return Promise.resolve(new Response(JSON.stringify({ content: fileLines }), { status: 200 }));
+        return Promise.resolve(Response.json({ content: fileLines }, { status: 200 }));
       }
       return stubbedFetch(input);
     });
@@ -714,7 +714,7 @@ function fileHeader(path: string) {
 /** Answers /api/diff with this diff and every other path as the shared stub does. */
 function withDiff(answer: DiffResponse): void {
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = requestUrl(input);
     if (new URL(url, 'http://localhost').pathname === '/api/diff') {
       return Promise.resolve(Response.json(answer));
     }
@@ -742,7 +742,7 @@ function recordRequests(): { method: string; path: string; body: string }[] {
     if (method === 'GET') {
       return stubbedFetch(input);
     }
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = requestUrl(input);
     requests.push({ method, path: new URL(url, 'http://localhost').pathname, body: typeof init?.body === 'string' ? init.body : '' });
     return Promise.resolve(Response.json({}));
   });

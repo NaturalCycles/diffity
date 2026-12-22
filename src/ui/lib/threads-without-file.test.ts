@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { threadsWithoutFile } from './threads-without-file';
-import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types';
-import type { CommentThread } from '../components/comments/types';
+import { threadsWithoutFile } from './threads-without-file.js';
+import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types.js';
+import type { CommentThread } from '../components/comments/types.js';
 
 function thread(over: Partial<CommentThread> = {}): CommentThread {
   return {

@@ -1,10 +1,10 @@
-import type { TreeNode } from '../../lib/file-tree';
-import { cn } from '../../lib/cn';
-import { StatusBadge } from '../ui/status-badge';
-import { ChevronIcon } from '../icons/chevron-icon';
-import { FolderIcon } from '../icons/folder-icon';
-import { FileIcon } from '../icons/file-icon';
-import { CommentIcon } from '../icons/comment-icon';
+import type { TreeNode } from '../../lib/file-tree.js';
+import { cn } from '../../lib/cn.js';
+import { StatusBadge } from '../ui/status-badge.js';
+import { ChevronIcon } from '../icons/chevron-icon.js';
+import { FolderIcon } from '../icons/folder-icon.js';
+import { FileIcon } from '../icons/file-icon.js';
+import { CommentIcon } from '../icons/comment-icon.js';
 
 interface FileTreeItemProps {
   node: TreeNode;
@@ -37,27 +37,27 @@ export function FileTreeItem(props: FileTreeItemProps) {
   if (node.type === 'dir') {
     const isExpanded = expandedDirs.has(node.path);
 
-    const handleRowClick = () => {
+    function handleRowClick() {
       onToggleDir(node.path);
-    };
+    }
 
-    const handleContextMenu = (e: React.MouseEvent) => {
+    function handleContextMenu(e: React.MouseEvent) {
       if (!onExpandOnly) {
         return;
       }
       e.preventDefault();
       onExpandOnly(node.path);
       onToggleDir(node.path);
-    };
+    }
 
-    const handleChevronClick = (e: React.MouseEvent) => {
+    function handleChevronClick(e: React.MouseEvent) {
       e.stopPropagation();
       if (onCollapseDir && isExpanded) {
         onCollapseDir(node.path);
       } else {
         onToggleDir(node.path);
       }
-    };
+    }
 
     return (
       <>

@@ -127,7 +127,7 @@ export class GitHubAppAccess implements GitHubAccess {
    * Under a row lock: the refresh token is single use, so a second instance refreshing the same
    * user at the same moment would otherwise spend it twice and lose the connection.
    */
-  private refresh(userId: string): Promise<string | null> {
+  private  async refresh(userId: string): Promise<string | null> {
     return this.db.transaction(async tx => {
       const row = await tx.one<TokenRow>('SELECT * FROM users WHERE id = $1 FOR UPDATE', [userId]);
       if (!row?.github_access_token) {
@@ -196,8 +196,12 @@ export class GitHubAppAccess implements GitHubAccess {
 /** GitHub refuses an App JWT that expires more than 10 minutes out; issued a minute back for clock drift. */
 export function appJwt(bot: GitHubBotConfig, now: number): string {
   const seconds = Math.floor(now / 1000);
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const unsigned = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iat: seconds - 60, exp: seconds + 9 * 60, iss: bot.appId })}`;
+  
+function encode(value: unknown): string {
+    return Buffer.from(JSON.stringify(value)).toString('base64url');
+  }
+  
+const unsigned = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iat: seconds - 60, exp: seconds + 9 * 60, iss: bot.appId })}`;
   return `${unsigned}.${sign('RSA-SHA256', Buffer.from(unsigned), bot.privateKey).toString('base64url')}`;
 }
 

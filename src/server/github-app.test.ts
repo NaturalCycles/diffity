@@ -2,7 +2,8 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitHubApi } from './github.js';
 import { GitHubAppBot, appJwt } from './github-app.js';
-import { login, removeDir, startFakeGitHub, startTestServer, tempDir, type FakeGitHub, type TestServer } from './test/helpers.js';
+import { login, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, TestServer } from './test/helpers.js';
 
 let github: FakeGitHub;
 let dataDir: string;
@@ -135,7 +136,7 @@ describe('connecting GitHub through the app', () => {
     await server.db.query('UPDATE users SET github_access_expires_at = 0, github_refresh_expires_at = 1 WHERE id = $1', [aliceId]);
     const before = tokenRequests.length;
     expect(await server.githubApp!.tokenFor(aliceId)).toBeNull();
-    expect(tokenRequests.length).toBe(before);
+    expect(tokenRequests).toHaveLength(before);
   });
 
   it('disconnects', async () => {
@@ -164,7 +165,7 @@ describe('connecting GitHub through the app', () => {
 
 describe('the App acting as itself', () => {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const bot = { appId: 5312078, privateKey: privateKey.export({ type: 'pkcs1', format: 'pem' }).toString() };
+  const bot = { appId: 5312078, privateKey: privateKey.export({ type: 'pkcs1', format: 'pem' }) };
 
   function decode(part: string): Record<string, unknown> {
     return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
@@ -198,29 +199,33 @@ describe('the App acting as itself', () => {
 
     now += 30 * 60 * 1000;
     expect(await app.installationToken('acme', 'widgets')).toBe(first);
-    expect(github.installationTokenRequests.length).toBe(before + 1);
+    expect(github.installationTokenRequests).toHaveLength(before + 1);
 
     now += 30 * 60 * 1000;
     const renewed = await app.installationToken('acme', 'widgets');
     expect(renewed).not.toBe(first);
-    expect(github.installationTokenRequests.length).toBe(before + 2);
+    expect(github.installationTokenRequests).toHaveLength(before + 2);
   });
 
   it('looks the installation up once per repository, and afresh once invalidated', async () => {
     github.installations['acme/gadgets'] = 43;
     const app = new GitHubAppBot(bot, { api: new GitHubApi(github.url), slug: 'diffity' });
-    const lookups = () => github.requests.filter(request => request === 'GET /repos/acme/gadgets/installation').length;
-    const before = { lookups: lookups(), minted: github.installationTokenRequests.length };
+    
+function lookups(): number {
+      return github.requests.filter(request => request === 'GET /repos/acme/gadgets/installation').length;
+    }
+    
+const before = { lookups: lookups(), minted: github.installationTokenRequests.length };
 
     const first = await app.installationToken('acme', 'gadgets');
     expect(await app.installationToken('acme', 'gadgets')).toBe(first);
     expect(lookups()).toBe(before.lookups + 1);
-    expect(github.installationTokenRequests.length).toBe(before.minted + 1);
+    expect(github.installationTokenRequests).toHaveLength(before.minted + 1);
 
     app.invalidate('acme', 'gadgets');
     expect(await app.installationToken('acme', 'gadgets')).not.toBe(first);
     expect(lookups()).toBe(before.lookups + 2);
-    expect(github.installationTokenRequests.length).toBe(before.minted + 2);
+    expect(github.installationTokenRequests).toHaveLength(before.minted + 2);
   });
 
   it('says what GitHub answered when the App is not installed on the repository', async () => {

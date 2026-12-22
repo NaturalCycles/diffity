@@ -1,4 +1,5 @@
-import { AUTHOR_TYPES, type CommentAuthor } from './threads.js';
+import { AUTHOR_TYPES } from './threads.js';
+import type { CommentAuthor } from './threads.js';
 
 /**
  * What a parser answers: the typed value, or what is wrong with the input. Parsing happens at a
@@ -24,11 +25,11 @@ export function parseWith<T>(
   ): ParseResult<T> {
   try {
     return { ok: true, value: build(record(body, 'Request body')) };
-  } catch (error) {
-    if (error instanceof FieldError) {
-      return { ok: false, error: error.message };
+  } catch (err) {
+    if (err instanceof FieldError) {
+      return { ok: false, error: err.message };
     }
-    throw error;
+    throw err;
   }
 }
 
@@ -85,8 +86,8 @@ export function optMember<T extends string>(
 
 export function lineRange(obj: Record<string, unknown>, min: number, label = ''): { startLine: number; endLine: number } {
   const prefix = label ? `${label}.` : '';
-  const startLine = int(obj.startLine, `${prefix}startLine`, min);
-  const endLine = int(obj.endLine, `${prefix}endLine`, min);
+  const startLine = int(obj['startLine'], `${prefix}startLine`, min);
+  const endLine = int(obj['endLine'], `${prefix}endLine`, min);
   if (endLine < startLine) {
     throw new FieldError(`${prefix}endLine must not be before ${prefix}startLine`);
   }
@@ -97,8 +98,8 @@ export function lineRange(obj: Record<string, unknown>, min: number, label = '')
 export function author(value: unknown, label: string): CommentAuthor {
   const obj = record(value, label);
   return {
-    name: str(obj.name, `${label}.name`),
-    type: member(obj.type, `${label}.type`, AUTHOR_TYPES),
-    avatarUrl: optStr(obj.avatarUrl, `${label}.avatarUrl`),
+    name: str(obj['name'], `${label}.name`),
+    type: member(obj['type'], `${label}.type`, AUTHOR_TYPES),
+    avatarUrl: optStr(obj['avatarUrl'], `${label}.avatarUrl`),
   };
 }

@@ -1,65 +1,70 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { useLoaderData } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDiff } from '../../hooks/use-diff';
-import { useInfo, useRequestReview, useRetryRoutineCall } from '../../hooks/use-info';
-import { useTheme } from '../../hooks/use-theme';
-import { useWrapLines } from '../../hooks/use-wrap-lines';
-import { useKeyboard } from '../../hooks/use-keyboard';
-import { useReviewThreads } from '../../hooks/use-review-threads';
-import { useTours } from '../../hooks/use-tours';
-import { isReviewPending, useHeld, useReviewArrival } from '../../hooks/use-review-arrival';
-import { useHideWhitespace } from '../../hooks/use-hide-whitespace';
-import { shownViewMode, useNarrowScreen } from '../../hooks/use-narrow-screen';
-import { useAnswerAlerts } from '../../hooks/use-answer-alerts';
-import { useTabBadge } from '../../hooks/use-tab-badge';
-import { useFollowHead } from '../../hooks/use-follow-head';
-import { useFlowReview } from '../../hooks/use-flow-review';
-import { useReviewMode, useReviewWaiting, type DiffTarget } from '../../hooks/use-flow';
-import { useAutoPull } from '../../hooks/use-auto-pull';
-import { FlowPage } from '../flow/flow-page';
-import { ReviewWaiting } from '../flow/review-waiting';
-import { isThreadOnScreen, type AnswerAlert } from '../../lib/answer-alerts';
-import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from '../../lib/tour-order';
-import { TOUR_NOT_STARTED, clampTourStep } from '../../lib/tour-navigation';
-import { readReadingPosition, writeReadingPosition } from '../../lib/reading-position';
-import { tourMarks, marksByPath, focusRangesFromMarks, type TourFocusRange } from '../../lib/tour-marks';
-import { TourStepper } from './tour-stepper';
-import { useCommentActions } from '../../hooks/use-comment-actions';
-import { Toolbar } from '../layout/toolbar';
-import { DiffView, type DiffViewHandle } from './diff-view';
-import { Sidebar } from '../layout/sidebar';
-import { ShortcutModal } from '../layout/shortcut-modal';
-import { ReviewBanner } from '../layout/review-banner';
-import { canAskForReview, canReviewAgain, isUnreviewed } from '../../lib/review-status';
-import { MovedOnBanner } from '../layout/moved-on-banner';
-import { PullRequestPanel } from '../layout/pull-request-panel';
-import { AnswerBubble } from '../layout/answer-bubble';
-import { CheckCircleIcon } from '../icons/check-circle-icon';
-import { PageLoader } from '../layout/skeleton';
-import { type ViewMode, getFilePath, getAutoCollapsedPaths } from '../../lib/diff-utils';
-import { buildFirstOpenThreadByFile, buildThreadCountsByFile } from '../../lib/comment-navigation';
-import { getHunkHeaders, scrollToElement } from '../../lib/dom-utils';
+import { useDiff } from '../../hooks/use-diff.js';
+import { useInfo, useRequestReview, useRetryRoutineCall } from '../../hooks/use-info.js';
+import { useTheme } from '../../hooks/use-theme.js';
+import { useWrapLines } from '../../hooks/use-wrap-lines.js';
+import { useKeyboard } from '../../hooks/use-keyboard.js';
+import { useReviewThreads } from '../../hooks/use-review-threads.js';
+import { useTours } from '../../hooks/use-tours.js';
+import { isReviewPending, useHeld, useReviewArrival } from '../../hooks/use-review-arrival.js';
+import { useHideWhitespace } from '../../hooks/use-hide-whitespace.js';
+import { shownViewMode, useNarrowScreen } from '../../hooks/use-narrow-screen.js';
+import { useAnswerAlerts } from '../../hooks/use-answer-alerts.js';
+import { useTabBadge } from '../../hooks/use-tab-badge.js';
+import { useFollowHead } from '../../hooks/use-follow-head.js';
+import { useFlowReview } from '../../hooks/use-flow-review.js';
+import { useReviewMode, useReviewWaiting } from '../../hooks/use-flow.js';
+import type { DiffTarget } from '../../hooks/use-flow.js';
+import { useAutoPull } from '../../hooks/use-auto-pull.js';
+import { FlowPage } from '../flow/flow-page.js';
+import { ReviewWaiting } from '../flow/review-waiting.js';
+import { isThreadOnScreen } from '../../lib/answer-alerts.js';
+import type { AnswerAlert } from '../../lib/answer-alerts.js';
+import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from '../../lib/tour-order.js';
+import { TOUR_NOT_STARTED, clampTourStep } from '../../lib/tour-navigation.js';
+import { readReadingPosition, writeReadingPosition } from '../../lib/reading-position.js';
+import { tourMarks, marksByPath, focusRangesFromMarks } from '../../lib/tour-marks.js';
+import type { TourFocusRange } from '../../lib/tour-marks.js';
+import { TourStepper } from './tour-stepper.js';
+import { useCommentActions } from '../../hooks/use-comment-actions.js';
+import { Toolbar } from '../layout/toolbar.js';
+import { DiffView } from './diff-view.js';
+import type { DiffViewHandle } from './diff-view.js';
+import { Sidebar } from '../layout/sidebar.js';
+import { ShortcutModal } from '../layout/shortcut-modal.js';
+import { ReviewBanner } from '../layout/review-banner.js';
+import { canAskForReview, canReviewAgain, isUnreviewed } from '../../lib/review-status.js';
+import { MovedOnBanner } from '../layout/moved-on-banner.js';
+import { PullRequestPanel } from '../layout/pull-request-panel.js';
+import { AnswerBubble } from '../layout/answer-bubble.js';
+import { CheckCircleIcon } from '../icons/check-circle-icon.js';
+import { PageLoader } from '../layout/skeleton.js';
+import { getFilePath, getAutoCollapsedPaths } from '../../lib/diff-utils.js';
+import type { ViewMode } from '../../lib/diff-utils.js';
+import { buildFirstOpenThreadByFile, buildThreadCountsByFile } from '../../lib/comment-navigation.js';
+import { getHunkHeaders, scrollToElement } from '../../lib/dom-utils.js';
 import {
   fingerprintFiles,
   loadViewedFiles,
   pickFingerprints,
   reconcileViewed,
   saveViewedFiles,
-} from '../../lib/viewed-storage';
-import { fetchGitHubDetails, type GitHubDetails, type PostedReviewEvent } from '../../lib/api';
-import type { ReviewResult } from '../../../shared/api';
-import type { LineSelection } from '../comments/types';
-import type { ParsedDiff } from '../../../shared/parser';
-import { isThreadResolved } from '../comments/types';
-import { countOwnAgentFindings } from '../../lib/findings';
-import { PLAIN_TITLE, pageTitle } from '../../lib/page-title';
-import { liveStatusOptions } from '../../queries/live';
-import { repoInfoOptions } from '../../queries/info';
-import { AgentCallFailedContext, AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening';
-import { ReadOnlyContext } from '../../lib/read-only';
-import { SharedBanner } from '../layout/shared-banner';
+} from '../../lib/viewed-storage.js';
+import { fetchGitHubDetails } from '../../lib/api.js';
+import type { GitHubDetails, PostedReviewEvent } from '../../lib/api.js';
+import type { ReviewResult } from '../../../shared/api/index.js';
+import type { LineSelection } from '../comments/types.js';
+import { countOwnAgentFindings } from '../../lib/findings.js';
+import { PLAIN_TITLE, pageTitle } from '../../lib/page-title.js';
+import { liveStatusOptions } from '../../queries/live.js';
+import { repoInfoOptions } from '../../queries/info.js';
+import { AgentCallFailedContext, AgentCalledContext, AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js';
+import { ReadOnlyContext } from '../../lib/read-only.js';
+import { SharedBanner } from '../layout/shared-banner.js';
 
+// oxlint-disable-next-line complexity -- the page component holds the state its parts share
 export function DiffPage() {
   const { theme: initialTheme, view: initialViewMode } = useLoaderData<{
     theme: 'light' | 'dark' | null;
@@ -301,7 +306,7 @@ export function DiffPage() {
     if (restoredPositionRef.current || !orderedDiff || !repoRoot || typeof window === 'undefined') {
       return;
     }
-    const wasReading = readReadingPosition(window.localStorage, repoRoot, branch);
+    const wasReading = readReadingPosition(globalThis.localStorage, repoRoot, branch);
     if (!wasReading || !orderedDiff.files.some(file => getFilePath(file) === wasReading)) {
       restoredPositionRef.current = true;
       return;
@@ -342,11 +347,7 @@ export function DiffPage() {
       // Measured before the collapse: afterwards the page is shorter, the browser may already have
       // clamped the scroll, and the file no longer looks like the one the reader was inside.
       const wasInsideFile = diffViewRef.current?.isScrolledInsideFile(path) ?? false;
-      setCollapsedFiles((prev) => {
-        const next = new Set(prev);
-        next.add(path);
-        return next;
-      });
+      setCollapsedFiles((prev) => new Set([...prev, path]));
       // The header is sticky, so it was under the cursor when it was clicked. Put the collapsed
       // file back there rather than letting the page shorten under the reader.
       if (wasInsideFile) {
@@ -405,14 +406,14 @@ export function DiffPage() {
     }
     let target = direction > 0 ? hunks[0] : hunks[hunks.length - 1];
 
-    for (let i = 0; i < hunks.length; i++) {
-      const rect = hunks[i].getBoundingClientRect();
+    for (const hunk of hunks) {
+      const rect = hunk.getBoundingClientRect();
       if (direction > 0 && rect.top > 100) {
-        target = hunks[i];
+        target = hunk;
         break;
       }
       if (direction < 0 && rect.top < -10) {
-        target = hunks[i];
+        target = hunk;
       }
     }
 
@@ -478,7 +479,8 @@ export function DiffPage() {
     if (!pendingOnGitHub) {
       return;
     }
-    const onVisible = () => {
+    
+function onVisible() {
       if (document.visibilityState !== 'visible') {
         return;
       }
@@ -488,8 +490,9 @@ export function DiffPage() {
           refreshAfterPost();
         })
         .catch(() => {});
-    };
-    document.addEventListener('visibilitychange', onVisible);
+    }
+    
+document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [pendingOnGitHub, refreshAfterPost]);
   /** The title and the post screen show the posted review at once, before the info query refetches it. */
@@ -550,9 +553,7 @@ export function DiffPage() {
     onSplitView: () => setViewMode('split'),
     onShowHelp: () => setShowHelp(true),
     onFocusSearch: () => {
-      const input = document.querySelector(
-        'input[placeholder="Filter files..."]',
-      ) as HTMLInputElement;
+      const input = document.querySelector<HTMLInputElement>('input[placeholder="Filter files..."]');
       if (input) {
         input.focus();
       }
@@ -578,7 +579,7 @@ export function DiffPage() {
   const handleActiveFileFromScroll = useCallback((path: string) => {
     setActiveFile(path);
     if (repoRoot && typeof window !== 'undefined') {
-      writeReadingPosition(window.localStorage, repoRoot, branch, path);
+      writeReadingPosition(globalThis.localStorage, repoRoot, branch, path);
     }
   }, [repoRoot, branch]);
 

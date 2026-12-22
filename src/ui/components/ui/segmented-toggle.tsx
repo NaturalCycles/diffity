@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { cn } from '../../lib/cn';
+import { cn } from '../../lib/cn.js';
 
-interface SegmentedToggleOption<T extends string> {
+export interface SegmentedToggleOption<T extends string> {
   value: T;
   label: string;
   icon?: ReactNode;

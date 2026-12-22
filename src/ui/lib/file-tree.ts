@@ -1,5 +1,5 @@
-import type { DiffFile } from '../../shared/parser';
-import { getFilePath } from './diff-utils';
+import type { DiffFile } from '../../shared/parser/index.js';
+import { getFilePath } from './diff-utils.js';
 
 export interface FileNode {
   type: 'file';
@@ -61,7 +61,7 @@ export function collapseSingleChildDirs(nodes: TreeNode[]): TreeNode[] {
     let collapsedName = current.name;
 
     while (current.children.length === 1 && current.children[0].type === 'dir') {
-      current = current.children[0] as DirNode;
+      current = current.children[0];
       collapsedName += '/' + current.name;
     }
 

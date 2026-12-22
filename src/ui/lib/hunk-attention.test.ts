@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import type { DiffFile, DiffHunk, DiffLine } from '../../shared/parser';
+import type { DiffFile, DiffHunk, DiffLine } from '../../shared/parser/index.js';
 import {
   classifyHunk,
   isImportOnlyHunk,
   isIndentationSensitive,
   isWhitespaceOnlyHunk,
   rangesIntersectingHunk,
-} from './hunk-attention';
+} from './hunk-attention.js';
 
 function line(type: DiffLine['type'], content: string): DiffLine {
   return { type, content, oldLineNumber: null, newLineNumber: null };

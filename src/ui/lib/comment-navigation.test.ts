@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { GENERAL_THREAD_FILE_PATH, type CommentThread } from '../components/comments/types';
-import { makeComment, makeThread as wireThread } from '../test/wire';
+import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types.js';
+import type { CommentThread } from '../components/comments/types.js';
+import { makeComment, makeThread as wireThread } from '../test/wire.js';
 import {
   buildFirstOpenThreadByFile,
   buildThreadCountsByFile,
-} from './comment-navigation';
+} from './comment-navigation.js';
 
 function makeThread(overrides: Partial<CommentThread> = {}): CommentThread {
   return wireThread({

@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { CommentThread, ReviewRun, Tour, TourStep } from '../../shared/api';
-import { buildFindings } from './findings';
-import { buildChanges, isUnchanged } from './flow-changes';
-import { buildFlowItems, countFlowItems, findingDecidedKey, type FlowSession } from './flow-items';
-import { changesSeenKey, loadDecided, loadDecidedOrEarlier, saveDecided } from './flow-progress';
-import { reviewStatus } from './review-status';
-import { makeComment, makeThread } from '../test/wire';
+import type { CommentThread, ReviewRun, Tour, TourStep } from '../../shared/api/index.js';
+import { buildFindings } from './findings.js';
+import { buildChanges, isUnchanged } from './flow-changes.js';
+import { buildFlowItems, countFlowItems, findingDecidedKey } from './flow-items.js';
+import type { FlowSession } from './flow-items.js';
+import { changesSeenKey, loadDecided, loadDecidedOrEarlier, saveDecided } from './flow-progress.js';
+import { reviewStatus } from './review-status.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
 const HEAD_B = 'b'.repeat(40);
 const UPDATED: FlowSession = { updated: true };

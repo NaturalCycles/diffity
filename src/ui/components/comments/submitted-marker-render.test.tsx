@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { ThreadCard } from './thread-card';
-import type { CommentThread } from './types';
+import { ThreadCard } from './thread-card.js';
+import type { CommentThread } from './types.js';
 
 afterEach(cleanup);
 

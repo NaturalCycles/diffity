@@ -6,7 +6,7 @@ import {
   prevTourStep,
   canRestartTour,
   clampTourStep,
-} from './tour-navigation';
+} from './tour-navigation.js';
 
 describe('tourPositionLabel', () => {
   it('reads 0 of n before the walkthrough is started', () => {

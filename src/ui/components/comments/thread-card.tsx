@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { CommentThread as CommentThreadType } from './types';
-import { isThreadResolved } from './types';
-import { submittedLabel } from '../../lib/submitted-marker';
-import { CommentBubble } from './comment-bubble';
-import { CommentForm } from './comment-form';
-import { TrashIcon } from '../icons/trash-icon';
-import { cn } from '../../lib/cn';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import type { CommentThread as CommentThreadType } from './types.js';
+import { isThreadResolved } from './types.js';
+import { submittedLabel } from '../../lib/submitted-marker.js';
+import { CommentBubble } from './comment-bubble.js';
+import { CommentForm } from './comment-form.js';
+import { TrashIcon } from '../icons/trash-icon.js';
+import { cn } from '../../lib/cn.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface ThreadCardProps {
   thread: CommentThreadType;

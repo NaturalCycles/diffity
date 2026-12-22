@@ -5,7 +5,7 @@ export function useCopy(resetDelay = 2000) {
   const timeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const copy = useCallback((text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
+    void navigator.clipboard.writeText(text).then(() => {
       setCopied(true);
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);

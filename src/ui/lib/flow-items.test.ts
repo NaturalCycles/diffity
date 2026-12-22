@@ -1,21 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import type { Tour, TourStep } from '../../shared/api';
-import { buildFindings } from './findings';
-import {
-  asidesAt,
-  asideSteps,
-  buildFlowItems,
-  countFlowItems,
-  firstItemKey,
-  nextItemKey,
-  nextToDecideKey,
-  positionOf,
-  previousItemKey,
-  threadsOnPr,
-  type FlowItemKind,
-} from './flow-items';
-import { resolveMode } from './review-mode';
-import { makeComment, makeThread } from '../test/wire';
+import type { Tour, TourStep } from '../../shared/api/index.js';
+import { buildFindings } from './findings.js';
+import { asidesAt, asideSteps, buildFlowItems, countFlowItems, firstItemKey, nextItemKey, nextToDecideKey, positionOf, previousItemKey, threadsOnPr } from './flow-items.js';
+import type { FlowItemKind } from './flow-items.js';
+import { resolveMode } from './review-mode.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
 function step(id: string, sortOrder: number, kind: TourStep['kind'], annotation = id): TourStep {
   return { id, tourId: 'tour', sortOrder, filePath: 'a.ts', startLine: sortOrder, endLine: sortOrder + 1, body: '', annotation, kind, createdAt: '' };
@@ -118,20 +107,27 @@ describe('moving through the queue', () => {
 });
 
 describe('asidesAt', () => {
-  const at = (id: string, sortOrder: number, startLine: number, endLine: number): TourStep =>
-    ({ ...step(id, sortOrder, 'decision'), startLine, endLine });
-  // Decision 1 and 2 overlap on line 4; decision 3 has decision 2's lines exactly.
+  function at(id: string, sortOrder: number, startLine: number, endLine: number): TourStep {
+    return { ...step(id, sortOrder, 'decision'), startLine, endLine };
+  }
+  
+// Decision 1 and 2 overlap on line 4; decision 3 has decision 2's lines exactly.
   const first = at('d1', 1, 3, 5);
   const second = at('d2', 2, 4, 6);
   const third = at('d3', 3, 4, 6);
   const walk = tour([first, second, third]);
   const steps = asideSteps(buildFlowItems([], walk).flatMap(item => (item.step ? [item.step] : [])), [walk]);
-  const aside = (id: string, startLine: number, endLine: number, stepId: string | null) => makeThread({
+  
+function aside(id: string, startLine: number, endLine: number, stepId: string | null) {
+    return makeThread({
     id, filePath: 'a.ts', startLine, endLine, stepId,
     comments: [makeComment({ kind: 'aside', body: 'Why?', author: { name: 'You', type: 'user' } })],
   });
-  const shownOn = (threads: ReturnType<typeof aside>[]) =>
-    [first, second, third].map(candidate => asidesAt(threads, candidate, steps).map(thread => thread.id));
+  }
+  
+function shownOn(threads: ReturnType<typeof aside>[]) {
+    return [first, second, third].map(candidate => asidesAt(threads, candidate, steps).map(thread => thread.id));
+  }
 
   it('shows a question asked on a step on that step only, whatever lines it shares with others', () => {
     expect(shownOn([aside('q', 3, 5, 'd1')])).toEqual([['q'], [], []]);

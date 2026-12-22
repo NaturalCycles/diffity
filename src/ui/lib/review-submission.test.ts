@@ -7,10 +7,10 @@ import {
   submitLabel,
   summaryFromGeneralThreads,
   threadToPayload,
-} from './review-submission';
-import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types';
-import type { CommentThread } from '../components/comments/types';
-import { makeComment, makeThread } from '../test/wire';
+} from './review-submission.js';
+import { GENERAL_THREAD_FILE_PATH } from '../components/comments/types.js';
+import type { CommentThread } from '../components/comments/types.js';
+import { makeComment, makeThread } from '../test/wire.js';
 
 function comment(body: string, name = 'You') {
   return makeComment({ id: body, author: { name, type: 'user' }, body, createdAt: '2026-08-21T10:00:00.000Z' });

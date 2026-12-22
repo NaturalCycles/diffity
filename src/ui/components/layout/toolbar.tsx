@@ -1,33 +1,35 @@
 import { useState, useCallback, useMemo } from 'react';
-import type { ParsedDiff } from '../../../shared/parser';
-import { getFilePath } from '../../lib/diff-utils';
-import { UnifiedViewIcon } from '../icons/unified-view-icon';
-import { SplitViewIcon } from '../icons/split-view-icon';
-import { SegmentedToggle } from '../ui/segmented-toggle';
-import { EyeIcon } from '../icons/eye-icon';
-import { EyeOffIcon } from '../icons/eye-off-icon';
-import { KeyboardIcon } from '../icons/keyboard-icon';
-import { GitBranchIcon } from '../icons/git-branch-icon';
-import { GitHubIcon } from '../icons/github-icon';
-import type { GitHubDetails } from '../../lib/api';
-import { DiffStats } from '../diff/diff-stats';
-import { GitHubDialog } from './github-dialog';
-import { hasReviewDraft } from '../../lib/session-head';
-import { CommentToolbarActions } from '../comments/comment-toolbar-actions';
-import { OnOff, OptionsMenu, menuItemClass } from './options-menu';
-import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
-import type { ViewMode } from '../../lib/diff-utils';
-import type { ReviewMode } from '../../lib/review-mode';
-import type { CommentThread } from '../comments/types';
-import { isThreadResolved } from '../comments/types';
+import type { DiffLineType, ParsedDiff } from '../../../shared/parser/index.js';
+import { getFilePath } from '../../lib/diff-utils.js';
+import { UnifiedViewIcon } from '../icons/unified-view-icon.js';
+import { SplitViewIcon } from '../icons/split-view-icon.js';
+import { SegmentedToggle } from '../ui/segmented-toggle.js';
+import type { SegmentedToggleOption } from '../ui/segmented-toggle.js';
+import { EyeIcon } from '../icons/eye-icon.js';
+import { EyeOffIcon } from '../icons/eye-off-icon.js';
+import { KeyboardIcon } from '../icons/keyboard-icon.js';
+import { GitBranchIcon } from '../icons/git-branch-icon.js';
+import { GitHubIcon } from '../icons/github-icon.js';
+import type { GitHubDetails } from '../../lib/api.js';
+import { DiffStats } from '../diff/diff-stats.js';
+import { GitHubDialog } from './github-dialog.js';
+import { hasReviewDraft } from '../../lib/session-head.js';
+import { CommentToolbarActions } from '../comments/comment-toolbar-actions.js';
+import { OnOff, OptionsMenu, menuItemClass } from './options-menu.js';
+import { GENERAL_THREAD_FILE_PATH,isThreadResolved } from '../comments/types.js';
+import type { ViewMode } from '../../lib/diff-utils.js';
+import type { ReviewMode } from '../../lib/review-mode.js';
+import type { CommentThread } from '../comments/types.js';
 import { toast } from 'sonner';
-import { CopyIcon } from '../icons/copy-icon';
-import { RefreshIcon } from '../icons/refresh-icon';
-import { TrashIcon } from '../icons/trash-icon';
-import { ConfirmDialog } from '../ui/confirm-dialog';
-import { useReadOnly } from '../../lib/read-only';
-import { isFlowItemAddress } from '../../hooks/use-flow';
-import { cn } from '../../lib/cn';
+import { CopyIcon } from '../icons/copy-icon.js';
+import { RefreshIcon } from '../icons/refresh-icon.js';
+import { TrashIcon } from '../icons/trash-icon.js';
+import { ConfirmDialog } from '../ui/confirm-dialog.js';
+import { useReadOnly } from '../../lib/read-only.js';
+import { isFlowItemAddress } from '../../hooks/use-flow.js';
+import { cn } from '../../lib/cn.js';
+
+const LINE_PREFIXES: Record<DiffLineType, string> = { add: '+', delete: '-', context: ' ' };
 
 interface ToolbarProps {
   reviewInProgress?: boolean;
@@ -75,7 +77,7 @@ function extractCodeContext(diff: ParsedDiff | undefined, filePath: string, side
     for (const line of hunk.lines) {
       const lineNum = side === 'old' ? line.oldLineNumber : line.newLineNumber;
       if (lineNum !== null && lineNum >= startLine && lineNum <= endLine) {
-        const prefix = line.type === 'add' ? '+' : line.type === 'delete' ? '-' : ' ';
+        const prefix = LINE_PREFIXES[line.type];
         lines.push(`${prefix} ${line.content}`);
       }
     }
@@ -166,14 +168,14 @@ export function Toolbar(props: ToolbarProps) {
     return formatThreadsForCopy(threads, diff);
   }, [threads, diff]);
 
-  const viewModeOptions = useMemo(() => [
-    { value: 'unified' as ViewMode, label: 'Unified', icon: <UnifiedViewIcon className="w-3.5 h-3.5" /> },
-    { value: 'split' as ViewMode, label: 'Split', icon: <SplitViewIcon className="w-3.5 h-3.5" /> },
+  const viewModeOptions = useMemo<SegmentedToggleOption<ViewMode>[]>(() => [
+    { value: 'unified', label: 'Unified', icon: <UnifiedViewIcon className="w-3.5 h-3.5" /> },
+    { value: 'split', label: 'Split', icon: <SplitViewIcon className="w-3.5 h-3.5" /> },
   ], []);
 
-  const reviewModeOptions = useMemo(() => [
-    { value: 'flow' as ReviewMode, label: 'Flow' },
-    { value: 'diff' as ReviewMode, label: 'Diff' },
+  const reviewModeOptions = useMemo<SegmentedToggleOption<ReviewMode>[]>(() => [
+    { value: 'flow', label: 'Flow' },
+    { value: 'diff', label: 'Diff' },
   ], []);
 
   return (
@@ -192,7 +194,7 @@ export function Toolbar(props: ToolbarProps) {
           : <h1 className="text-text-muted truncate max-lg:sr-only">{description}</h1>)}
         {diff && (
           <span className="hidden md:inline-flex items-center bg-bg-tertiary rounded-md overflow-hidden text-text-muted shrink-0">
-            <span className="px-2 py-0.5">{diff.stats.filesChanged} file{diff.stats.filesChanged !== 1 ? 's' : ''} changed</span>
+            <span className="px-2 py-0.5">{diff.stats.filesChanged} file{diff.stats.filesChanged === 1 ? '' : 's'} changed</span>
             <span className="px-2 py-0.5">
               <DiffStats additions={diff.stats.totalAdditions} deletions={diff.stats.totalDeletions} />
             </span>
@@ -345,7 +347,7 @@ export function Toolbar(props: ToolbarProps) {
  * Anyone signed in who can read the repository opens it read-only.
  */
 function copyShareLink(repoName: string | null): void {
-  const url = new URL(window.location.href);
+  const url = new URL(globalThis.location.href);
   const repo = repoName ?? 'the repository';
   const copied = isFlowItemAddress(url.searchParams) ? 'Link to this step copied' : 'Link copied';
   navigator.clipboard.writeText(url.href).then(

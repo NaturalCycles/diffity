@@ -1,23 +1,24 @@
 import { useEffect, useId, useMemo } from 'react';
-import type { CommentThread } from '../comments/types';
-import { GENERAL_THREAD_FILE_PATH } from '../comments/types';
-import type { PostedReview } from '../../../shared/api';
-import type { GitHubDetails } from '../../lib/api';
-import type { Finding } from '../../lib/findings';
-import type { FlowCounts } from '../../lib/flow-items';
-import { cn } from '../../lib/cn';
-import { findingOf } from '../../lib/review-submission';
-import type { ReviewSubmission } from '../../hooks/use-review-submission';
-import { useLinkInReview, type LinkInReview } from '../../hooks/use-link-in-review';
-import { reviewLinkLine } from '../../lib/review-link';
-import { ReviewEventButtons } from '../layout/review-event-buttons';
-import { OnPrLink, postedLink, postedSentence } from './brief';
-import { CheckIcon } from '../icons/check-icon';
-import { GitHubIcon } from '../icons/github-icon';
-import { FlowButton, flowButtonClass } from './flow-button';
-import { SeverityChip } from './severity-chip';
-import { ClampedMarkdown } from './clamped-markdown';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import type { CommentThread } from '../comments/types.js';
+import { GENERAL_THREAD_FILE_PATH } from '../comments/types.js';
+import type { PostedReview } from '../../../shared/api/index.js';
+import type { GitHubDetails } from '../../lib/api.js';
+import type { Finding } from '../../lib/findings.js';
+import type { FlowCounts } from '../../lib/flow-items.js';
+import { cn } from '../../lib/cn.js';
+import { findingOf } from '../../lib/review-submission.js';
+import type { ReviewSubmission } from '../../hooks/use-review-submission.js';
+import { useLinkInReview } from '../../hooks/use-link-in-review.js';
+import type { LinkInReview } from '../../hooks/use-link-in-review.js';
+import { reviewLinkLine } from '../../lib/review-link.js';
+import { ReviewEventButtons } from '../layout/review-event-buttons.js';
+import { OnPrLink, postedLink, postedSentence } from './brief.js';
+import { CheckIcon } from '../icons/check-icon.js';
+import { GitHubIcon } from '../icons/github-icon.js';
+import { FlowButton, flowButtonClass } from './flow-button.js';
+import { SeverityChip } from './severity-chip.js';
+import { ClampedMarkdown } from './clamped-markdown.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 interface PostScreenProps {
   /** The flow's findings not on the pull request yet, which give the rows their severity and order. */
@@ -51,6 +52,7 @@ interface PostRow {
 }
 
 /** The flow's last screen, where the review is put together and posted to the pull request. */
+// oxlint-disable-next-line complexity -- one component for every state of the post screen
 export function PostScreen(props: PostScreenProps) {
   const { toPost, dismissed, onRestore, onPr, onOpenOnPr, decided, details, reviewInProgress, leaving, review, repoName, posted, onBack } = props;
   const { submittable, chosen, movedTo, movedWhilePending, pendingExists, submitting, updating } = review;
@@ -65,11 +67,12 @@ export function PostScreen(props: PostScreenProps) {
   const rows = useMemo(() => postRows(submittable, toPost), [submittable, toPost]);
   const ready = chosen.length;
   const allPosted = !!posted && submittable.length === 0;
-  const reason = !details
-    ? 'Posting needs a pull request session.'
-    : reviewInProgress
-      ? 'A review is still in progress. Post once it finishes.'
-      : null;
+  let reason: string | null = null;
+  if (!details) {
+    reason = 'Posting needs a pull request session.';
+  } else if (reviewInProgress) {
+    reason = 'A review is still in progress. Post once it finishes.';
+  }
 
   return (
     <div className="flex flex-col gap-7">

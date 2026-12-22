@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readPreferences, type UserPreferences } from '../shared/api/index.js';
+import { readPreferences } from '../shared/api/index.js';
+import type { UserPreferences } from '../shared/api/index.js';
 import type { Db, Queryable } from './db.js';
 import { decrypt, encrypt, randomToken, sha256 } from './crypto.js';
 

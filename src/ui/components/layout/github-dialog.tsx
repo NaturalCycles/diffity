@@ -2,17 +2,18 @@ import { useState, useEffect } from 'react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { toast } from 'sonner';
-import { GitHubIcon } from '../icons/github-icon';
-import { UploadIcon } from '../icons/upload-icon';
-import { DownloadIcon } from '../icons/download-icon';
-import { XIcon } from '../icons/x-icon';
-import { pullCommentsFromGitHub, type GitHubDetails } from '../../lib/api';
-import type { CommentThread } from '../comments/types';
-import { wasSubmitted } from '../../lib/review-submission';
-import { pullOutcome } from '../../lib/pull-outcome';
-import { useReviewSubmission } from '../../hooks/use-review-submission';
-import { ReviewEventButtons } from './review-event-buttons';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
+import { GitHubIcon } from '../icons/github-icon.js';
+import { UploadIcon } from '../icons/upload-icon.js';
+import { DownloadIcon } from '../icons/download-icon.js';
+import { XIcon } from '../icons/x-icon.js';
+import { pullCommentsFromGitHub } from '../../lib/api.js';
+import type { GitHubDetails } from '../../lib/api.js';
+import type { CommentThread } from '../comments/types.js';
+import { wasSubmitted } from '../../lib/review-submission.js';
+import { pullOutcome } from '../../lib/pull-outcome.js';
+import { useReviewSubmission } from '../../hooks/use-review-submission.js';
+import { ReviewEventButtons } from './review-event-buttons.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
 
 dayjs.extend(relativeTime);
 
@@ -50,16 +51,17 @@ export function GitHubDialog(props: GitHubDialogProps) {
   const { submittable, chosen, canSubmit, movedTo, submitting, updating } = review;
 
   useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
+    function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         onClose();
       }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    }
+    
+globalThis.addEventListener('keydown', handleKey);
+    return () => globalThis.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
-  const handlePull = async () => {
+  async function handlePull() {
     if (!sessionId || commentCount === 0 || readOnly) {
       return;
     }
@@ -78,7 +80,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
     } finally {
       setPulling(false);
     }
-  };
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
@@ -279,7 +281,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
           <div className="flex items-center justify-between py-2.5 px-3 bg-bg-secondary rounded-lg">
             <div>
               <div className="text-xs font-medium text-text">
-                {commentCount} comment{commentCount !== 1 ? 's' : ''} on GitHub
+                {commentCount} comment{commentCount === 1 ? '' : 's'} on GitHub
               </div>
               <div className="text-[11px] text-text-muted mt-0.5">Review comments on the PR</div>
             </div>

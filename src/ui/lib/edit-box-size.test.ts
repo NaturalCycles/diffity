@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clampEditHeight, MIN_EDIT_HEIGHT, MAX_EDIT_HEIGHT } from './edit-box-size';
+import { clampEditHeight, MIN_EDIT_HEIGHT, MAX_EDIT_HEIGHT } from './edit-box-size.js';
 
 describe('how tall the box for editing a comment may be', () => {
   // A fixed three rows meant editing a long finding through a letterbox.

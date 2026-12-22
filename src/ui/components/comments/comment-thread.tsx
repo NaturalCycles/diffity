@@ -1,10 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
-import type { CommentThread as CommentThreadType } from './types';
-import type { CommentAuthor, CommentSide } from './types';
-import { isThreadResolved } from './types';
-import { CommentIcon } from '../icons/comment-icon';
-import { ThreadBadge } from '../ui/thread-badge';
-import { ThreadCard } from './thread-card';
+import type { CommentThread as CommentThreadType,CommentAuthor,CommentSide } from './types.js';
+import { isThreadResolved } from './types.js';
+import { CommentIcon } from '../icons/comment-icon.js';
+import { ThreadBadge } from '../ui/thread-badge.js';
+import { ThreadCard } from './thread-card.js';
 
 interface CommentThreadProps {
   thread: CommentThreadType;
@@ -25,12 +24,15 @@ function StatusBadge(props: { status: string }) {
   const { status } = props;
 
   switch (status) {
-    case 'resolved':
+    case 'resolved': {
       return <ThreadBadge variant='resolved' />;
-    case 'dismissed':
+    }
+    case 'dismissed': {
       return <ThreadBadge variant='dismissed' />;
-    default:
+    }
+    default: {
       return null;
+    }
   }
 }
 
@@ -57,8 +59,12 @@ export function CommentThread(props: CommentThreadProps) {
     if (!el) {
       return;
     }
-    const handler = () => setIsCollapsed(false);
-    el.addEventListener('diffity:focus-thread', handler);
+    
+function handler() {
+      return setIsCollapsed(false);
+    }
+    
+el.addEventListener('diffity:focus-thread', handler);
     return () => el.removeEventListener('diffity:focus-thread', handler);
   }, []);
 
@@ -75,7 +81,7 @@ export function CommentThread(props: CommentThreadProps) {
           <CommentIcon className='w-3.5 h-3.5' />
           <span>
             {thread.comments.length} comment
-            {thread.comments.length !== 1 ? 's' : ''}
+            {thread.comments.length === 1 ? '' : 's'}
           </span>
           <StatusBadge status={thread.status} />
           {isOutdated && <ThreadBadge variant='outdated' />}

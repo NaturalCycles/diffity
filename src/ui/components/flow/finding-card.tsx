@@ -1,19 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
-import type { DiffFile } from '../../../shared/parser';
-import type { CommentActions } from '../../hooks/use-comment-actions';
-import type { FlowItem } from '../../lib/flow-items';
-import { DEFAULT_AUTHOR } from '../comments/types';
-import { CommentBubble } from '../comments/comment-bubble';
-import { CommentForm } from '../comments/comment-form';
-import { MarkdownContent } from '../layout/markdown-content';
-import { ChangeBadge } from './change-badge';
-import { EarlierWording } from './changes-screen';
-import { CodeExcerpt } from './code-excerpt';
-import { FlowButton } from './flow-button';
-import { SeverityChip } from './severity-chip';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
-import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
+import type { DiffFile } from '../../../shared/parser/index.js';
+import type { CommentActions } from '../../hooks/use-comment-actions.js';
+import type { FlowItem } from '../../lib/flow-items.js';
+import { DEFAULT_AUTHOR } from '../comments/types.js';
+import { CommentBubble } from '../comments/comment-bubble.js';
+import { CommentForm } from '../comments/comment-form.js';
+import { MarkdownContent } from '../layout/markdown-content.js';
+import { ChangeBadge } from './change-badge.js';
+import { EarlierWording } from './changes-screen.js';
+import { CodeExcerpt } from './code-excerpt.js';
+import { FlowButton } from './flow-button.js';
+import { SeverityChip } from './severity-chip.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
+import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size.js';
 
 interface FindingCardProps {
   item: FlowItem;
@@ -45,10 +45,13 @@ export function FindingCard(props: FindingCardProps) {
   const first = thread.comments.find(comment => comment.kind === 'review');
   const rest = thread.comments.filter(comment => comment !== first);
   const lines = thread.startLine === thread.endLine ? `line ${thread.endLine}` : `lines ${thread.startLine}–${thread.endLine}`;
-  const replied = (saved: Promise<void>) => saved.then(() => onAskingChange(false), (err: unknown) => {
+  
+ async function replied(saved: Promise<void>) {
+    return saved.then(() => onAskingChange(false), (err: unknown) => {
     toast.error('Could not save the reply', { description: err instanceof Error ? err.message : 'Unknown error' });
     throw err;
   });
+  }
 
   return (
     <article className="flex flex-col gap-6" aria-label="Finding">
@@ -159,6 +162,7 @@ function CommentEditor(props: CommentEditorProps) {
       return;
     }
     let width = box.clientWidth;
+    // oxlint-disable-next-line func-style -- an arrow keeps the narrowing of `box` above
     const fit = () => {
       box.style.height = 'auto';
       // The height is set on the border box, and `scrollHeight` leaves the borders out.

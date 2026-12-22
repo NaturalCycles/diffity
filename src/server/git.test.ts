@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isSafeRepoPath, isRepoName, isSha, Mirrors, parseNameStatus, runGit } from './git.js';
-import { git, makeFixture, removeDir, tempDir, type Fixture } from './test/helpers.js';
+import { git, makeFixture, removeDir, tempDir } from './test/helpers.js';
+import type { Fixture } from './test/helpers.js';
 
 let fixture: Fixture;
 let dataDir: string;
@@ -52,7 +53,7 @@ describe('mirror', () => {
   });
 
   it('refuses a sha that is not in the repository, and a short one', async () => {
-    await expect(mirrors.fetchCommits('acme', 'widgets', null, ['0'.repeat(40)])).rejects.toThrow();
+    await expect(mirrors.fetchCommits('acme', 'widgets', null, ['0'.repeat(40)])).rejects.toThrow('could not be fetched into acme/widgets');
     await expect(mirrors.fetchCommits('acme', 'widgets', null, ['abc123'])).rejects.toThrow('Not a full commit sha');
   });
 
@@ -62,7 +63,7 @@ describe('mirror', () => {
   });
 
   it('leaves no half-cloned mirror when the remote does not exist', async () => {
-    await expect(mirrors.fetchCommits('acme', 'missing', null, [fixture.base])).rejects.toThrow();
+    await expect(mirrors.fetchCommits('acme', 'missing', null, [fixture.base])).rejects.toThrow('git clone failed');
     expect(readdirSync(join(dataDir, 'mirrors', 'acme'))).toEqual(['widgets.git']);
   });
 });
@@ -110,7 +111,9 @@ describe('reading', () => {
 });
 
 describe('after the mirror is lost', () => {
-  const pinned = () => runGit(['for-each-ref', '--format=%(objectname)', 'refs/diffity/keep/'], { gitDir: mirrors.pathFor('acme', 'widgets') });
+   async function pinned(): Promise<string> {
+    return runGit(['for-each-ref', '--format=%(objectname)', 'refs/diffity/keep/'], { gitDir: mirrors.pathFor('acme', 'widgets') });
+  }
 
   it('clones again and fetches what a read needs', async () => {
     await mirrors.fetchCommits('acme', 'widgets', null, [fixture.base, fixture.head1]);
@@ -184,7 +187,7 @@ describe('validators', () => {
     expect(isRepoName('diffity.js')).toBe(true);
     expect(isRepoName('..')).toBe(false);
     expect(isSafeRepoPath('src/a.ts')).toBe(true);
-    for (const bad of ['', '/a', 'a/../b', './a', 'a//b', 'a\\b', 'a\0b']) {
+    for (const bad of ['', '/a', 'a/../b', './a', 'a//b', String.raw`a\b`, 'a\0b']) {
       expect(isSafeRepoPath(bad)).toBe(false);
     }
   });

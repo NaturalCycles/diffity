@@ -42,7 +42,7 @@ export async function runGit(args: string[], options: GitOptions = {}): Promise<
   return (await runGitBuffer(args, options)).toString('utf8');
 }
 
-export function runGitBuffer(args: string[], options: GitOptions = {}): Promise<Buffer> {
+export async function runGitBuffer(args: string[], options: GitOptions = {}): Promise<Buffer> {
   const fullArgs = options.gitDir ? ['--git-dir', options.gitDir, ...args] : args;
   return new Promise((resolve, reject) => {
     const child = spawn('git', fullArgs, {
@@ -123,7 +123,8 @@ export function isRepoName(value: string): boolean {
  */
 export function isSafeRepoPath(path: string): boolean {
   // A control character would also break the line-per-path input of `cat-file --batch`.
-  if (!path || path.startsWith('/') || /[\u0000-\u001f\u007f]/.test(path) || path.includes('\\')) {
+  // oxlint-disable-next-line no-control-regex
+  if (!path || path.startsWith('/') || /[\u0000-\u001F\u007F]/.test(path) || path.includes('\\')) {
     return false;
   }
   return path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..');
@@ -132,9 +133,9 @@ export function isSafeRepoPath(path: string): boolean {
 /** What the operator allows to be mirrored; each check throws to refuse. */
 export interface MirrorGate {
   /** Before any git command on the repository's mirror. */
-  assertOwner(owner: string, repo: string): void;
+  assertOwner: (owner: string, repo: string) => void;
   /** Before the repository is cloned, so a refused one takes no disk. */
-  beforeClone(owner: string, repo: string, token: string | null): Promise<void>;
+  beforeClone: (owner: string, repo: string, token: string | null) => Promise<void>;
 }
 
 export type RemoteUrlBuilder = (owner: string, repo: string) => string;
@@ -200,7 +201,7 @@ export class Mirrors {
     return join(this.dataDir, 'mirrors', owner.toLowerCase(), `${repo.toLowerCase()}.git`);
   }
 
-  private withRepo<T>(owner: string, repo: string, work: (gitDir: string) => Promise<T>): Promise<T> {
+  private  async withRepo<T>(owner: string, repo: string, work: (gitDir: string) => Promise<T>): Promise<T> {
     const gitDir = this.pathFor(owner, repo);
     return this.lock(gitDir)(() => {
       this.gate?.assertOwner(owner, repo);
@@ -290,7 +291,7 @@ export class Mirrors {
   }
 
   /** Makes each commit present, fetching the ones that are not, and pins them against gc. */
-  fetchCommits(owner: string, repo: string, token: string | null, shas: string[]): Promise<void> {
+   async fetchCommits(owner: string, repo: string, token: string | null, shas: string[]): Promise<void> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, shas);
       const types = await this.objectTypes(gitDir, shas);
@@ -304,7 +305,7 @@ export class Mirrors {
   }
 
   /** The pull request's head as GitHub has it now, fetched and pinned. */
-  fetchPullHead(owner: string, repo: string, token: string | null, prNumber: number): Promise<string> {
+   async fetchPullHead(owner: string, repo: string, token: string | null, prNumber: number): Promise<string> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, []);
       const ref = `refs/diffity/pull/${prNumber}`;
@@ -318,7 +319,7 @@ export class Mirrors {
     });
   }
 
-  mergeBase(owner: string, repo: string, token: string | null, a: string, b: string): Promise<string> {
+   async mergeBase(owner: string, repo: string, token: string | null, a: string, b: string): Promise<string> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [a, b]);
       return (await runGit(['merge-base', a, b], { gitDir, env: authEnv(token) })).trim();
@@ -329,7 +330,7 @@ export class Mirrors {
    * The tree a patch makes of the base commit, built in a throwaway index so the mirror's own
    * state is never touched. Its sha stands in for a head commit that does not exist.
    */
-  applyPatch(owner: string, repo: string, token: string | null, base: string, patch: string): Promise<string> {
+   async applyPatch(owner: string, repo: string, token: string | null, base: string, patch: string): Promise<string> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [base]);
       const indexFile = join(this.dataDir, 'tmp', `${randomUUID()}.index`);
@@ -341,7 +342,7 @@ export class Mirrors {
           await runGit(['apply', '--cached', '--whitespace=nowarn', '-'], { gitDir, env, input: patch });
         } catch (err) {
           const detail = err instanceof GitError ? err.stderr.trim() : String(err);
-          throw new Error(`The patch does not apply to ${base.slice(0, 12)}: ${detail}`);
+          throw new Error(`The patch does not apply to ${base.slice(0, 12)}: ${detail}`, { cause: err });
         }
         const tree = (await runGit(['write-tree'], { gitDir, env })).trim();
         await runGit(['update-ref', `refs/diffity/keep/tree-${tree}`, tree], { gitDir });
@@ -352,7 +353,8 @@ export class Mirrors {
     });
   }
 
-  diff(
+   // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
+   async diff(
     owner: string,
     repo: string,
     token: string | null,
@@ -377,14 +379,14 @@ export class Mirrors {
     });
   }
 
-  shortStat(owner: string, repo: string, token: string | null, base: string, head: string): Promise<string> {
+   async shortStat(owner: string, repo: string, token: string | null, base: string, head: string): Promise<string> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [base, head]);
       return runGit(['diff', '--shortstat', base, head], { gitDir, env: authEnv(token) });
     });
   }
 
-  nameStatus(owner: string, repo: string, token: string | null, base: string, head: string): Promise<NameStatus[]> {
+   async nameStatus(owner: string, repo: string, token: string | null, base: string, head: string): Promise<NameStatus[]> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [base, head]);
       return parseNameStatus(await runGit(['diff', '--name-status', base, head], { gitDir, env: authEnv(token) }));
@@ -392,7 +394,8 @@ export class Mirrors {
   }
 
   /** The commits in `to` that are not in `from`, newest first: at most `limit` of them, and how many there are in all. */
-  commits(
+   // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
+   async commits(
     owner: string,
     repo: string,
     token: string | null,
@@ -415,7 +418,7 @@ export class Mirrors {
   }
 
   /** Whether `ancestor` is reachable from `descendant`; a commit is its own ancestor. */
-  isAncestor(owner: string, repo: string, token: string | null, ancestor: string, descendant: string): Promise<boolean> {
+   async isAncestor(owner: string, repo: string, token: string | null, ancestor: string, descendant: string): Promise<boolean> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [ancestor, descendant]);
       try {
@@ -430,7 +433,7 @@ export class Mirrors {
     });
   }
 
-  renames(owner: string, repo: string, token: string | null, from: string, to: string): Promise<NameStatus[]> {
+   async renames(owner: string, repo: string, token: string | null, from: string, to: string): Promise<NameStatus[]> {
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [from, to]);
       return parseNameStatus(
@@ -440,11 +443,11 @@ export class Mirrors {
   }
 
   /** Many files in one git call; a path missing at that revision maps to null. */
-  readFiles(owner: string, repo: string, token: string | null, rev: string, paths: string[]): Promise<Map<string, string | null>> {
+   async readFiles(owner: string, repo: string, token: string | null, rev: string, paths: string[]): Promise<Map<string, string | null>> {
     const wanted = paths.filter(isSafeRepoPath);
     const result = new Map<string, string | null>(paths.map(path => [path, null]));
     if (wanted.length === 0) {
-      return Promise.resolve(result);
+      return result;
     }
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [rev]);
@@ -476,9 +479,9 @@ export class Mirrors {
   }
 
   /** Null when the path does not exist at that revision. */
-  readFile(owner: string, repo: string, token: string | null, rev: string, path: string): Promise<string | null> {
+   async readFile(owner: string, repo: string, token: string | null, rev: string, path: string): Promise<string | null> {
     if (!isSafeRepoPath(path)) {
-      return Promise.resolve(null);
+      return null;
     }
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [rev]);

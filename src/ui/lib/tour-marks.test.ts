@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { tourMarks, marksByPath, marksStartingAt, focusRangesFromMarks, stopTitle, anchorLineInHunks } from './tour-marks';
-import { TOUR_NOT_STARTED } from './tour-navigation';
-import type { Tour, TourStep } from './api';
+import { tourMarks, marksByPath, marksStartingAt, focusRangesFromMarks, stopTitle, anchorLineInHunks } from './tour-marks.js';
+import { TOUR_NOT_STARTED } from './tour-navigation.js';
+import type { Tour, TourStep } from './api.js';
 
 function step(filePath: string, sortOrder: number, startLine: number, endLine: number, annotation = ''): TourStep {
   return {

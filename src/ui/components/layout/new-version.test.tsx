@@ -1,15 +1,14 @@
-import { holdUnsavedWork } from '../../lib/sign-in';
+import { holdUnsavedWork,resetSignInForTests } from '../../lib/sign-in.js';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { apiRequest } from '../../lib/request';
-import { resetSignInForTests } from '../../lib/sign-in';
-import { newVersionAvailable, noteServedVersion, pageIdle, reloadForNewVersion, resetVersionCheckForTests } from '../../lib/version-check';
-import { NEW_VERSION_RETRY_MS, NewVersionBar } from './new-version-bar';
+import { apiRequest } from '../../lib/request.js';
+import { newVersionAvailable, noteServedVersion, pageIdle, reloadForNewVersion, resetVersionCheckForTests } from '../../lib/version-check.js';
+import { NEW_VERSION_RETRY_MS, NewVersionBar } from './new-version-bar.js';
 
 beforeEach(() => {
   resetSignInForTests();
   resetVersionCheckForTests('1.0.0+aaaaaaa');
-  window.sessionStorage.clear();
+  globalThis.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -26,7 +25,7 @@ function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
 
 describe('noticing a new version', () => {
   it('takes the version from every API answer, and ignores the page’s own or none', async () => {
-    vi.stubGlobal('fetch', vi.fn()
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('{}', { headers: { 'X-Version': '1.0.0+aaaaaaa' } }))
       .mockResolvedValueOnce(new Response('{}'))
       .mockResolvedValueOnce(new Response('{}', { headers: { 'X-Version': '1.0.0+bbbbbbb' } })));
@@ -47,12 +46,12 @@ describe('noticing a new version', () => {
 
 describe('reloading for a new version', () => {
   it('reloads an idle page in place, once per version', () => {
-    const reload = vi.fn();
+    const reload = vi.fn<() => void>();
     render(<NewVersionBar reload={reload} />);
 
     act(() => noteServedVersion('1.0.0+bbbbbbb'));
     expect(reload).toHaveBeenCalledOnce();
-    expect(window.sessionStorage.getItem('diffity.reloaded-for-version')).toBe('["1.0.0+bbbbbbb"]');
+    expect(globalThis.sessionStorage.getItem('diffity.reloaded-for-version')).toBe('["1.0.0+bbbbbbb"]');
 
     // The page came back still outdated: it offers the reload instead of reloading again.
     cleanup();
@@ -69,7 +68,7 @@ describe('reloading for a new version', () => {
 
   it('shows the bar while a comment form is open, and reloads once it is closed', () => {
     vi.useFakeTimers();
-    const reload = vi.fn();
+    const reload = vi.fn<() => void>();
     const form = document.createElement('textarea');
     document.body.append(form);
     render(<NewVersionBar reload={reload} />);
@@ -78,18 +77,24 @@ describe('reloading for a new version', () => {
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByTestId('new-version-bar').textContent).toContain('A new version of diffity is available');
 
-    act(() => vi.advanceTimersByTime(NEW_VERSION_RETRY_MS * 3));
+    act(() => {
+      vi.advanceTimersByTime(NEW_VERSION_RETRY_MS * 3);
+    });
     expect(reload).not.toHaveBeenCalled();
 
     form.remove();
-    act(() => vi.advanceTimersByTime(NEW_VERSION_RETRY_MS));
+    act(() => {
+      vi.advanceTimersByTime(NEW_VERSION_RETRY_MS);
+    });
     expect(reload).toHaveBeenCalledOnce();
-    act(() => vi.advanceTimersByTime(NEW_VERSION_RETRY_MS * 3));
+    act(() => {
+      vi.advanceTimersByTime(NEW_VERSION_RETRY_MS * 3);
+    });
     expect(reload).toHaveBeenCalledOnce();
   });
 
   it('reloads from the bar’s button', () => {
-    const reload = vi.fn();
+    const reload = vi.fn<() => void>();
     document.body.append(document.createElement('textarea'));
     render(<NewVersionBar reload={reload} />);
     act(() => noteServedVersion('1.0.0+bbbbbbb'));
@@ -117,7 +122,7 @@ describe('reloading for a new version', () => {
 
   it('reloads once for each version, also when the server answers two versions in turn', () => {
     const storage = memoryStorage();
-    const reload = vi.fn();
+    const reload = vi.fn<() => void>();
     noteServedVersion('1.0.0+bbbbbbb');
     expect(reloadForNewVersion(reload, true, storage)).toBe(true);
     noteServedVersion('1.0.0+ccccccc');
@@ -136,7 +141,7 @@ describe('reloading for a new version', () => {
 
   it('never reloads on its own without session storage to remember it by', () => {
     noteServedVersion('1.0.0+bbbbbbb');
-    const reload = vi.fn();
+    const reload = vi.fn<() => void>();
     expect(reloadForNewVersion(reload, true, null)).toBe(false);
     const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () => {} };
     expect(reloadForNewVersion(reload, true, throwing)).toBe(false);

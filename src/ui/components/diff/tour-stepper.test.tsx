@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { TourStepper } from './tour-stepper';
-import { TOUR_NOT_STARTED } from '../../lib/tour-navigation';
-import type { Tour, TourStep } from '../../lib/api';
+import { TourStepper } from './tour-stepper.js';
+import { TOUR_NOT_STARTED } from '../../lib/tour-navigation.js';
+import type { Tour, TourStep } from '../../lib/api.js';
 
 function step(sortOrder: number, filePath: string, annotation = ''): TourStep {
   return {
@@ -31,7 +31,7 @@ function tour(count: number): Tour {
   };
 }
 
-function renderStepper(stepIndex: number, onStepChange = vi.fn()) {
+function renderStepper(stepIndex: number, onStepChange = vi.fn<(index: number) => void>()) {
   render(<TourStepper tour={tour(7)} stepIndex={stepIndex} onStepChange={onStepChange} />);
   return onStepChange;
 }
@@ -125,7 +125,7 @@ describe('the annotation a stop carries', () => {
       id: 't', sessionId: 'sess', topic: 'Reading order', body: '', status: 'ready',
       createdAt: '2026-08-24T10:00:00.000Z', steps: [step(1, 'f1.ts', annotation)],
     };
-    render(<TourStepper tour={one} stepIndex={0} onStepChange={vi.fn()} />);
+    render(<TourStepper tour={one} stepIndex={0} onStepChange={vi.fn<(index: number) => void>()} />);
   }
 
   // It was written to say why this file is read here, and until now it showed only in the bulb's

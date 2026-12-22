@@ -1,6 +1,8 @@
 import type { Request } from 'express';
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
-import { isAllowedEmail, type Config } from './config.js';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import type { JWTVerifyGetKey } from 'jose';
+import { isAllowedEmail } from './config.js';
+import type { Config } from './config.js';
 import { escapeHtml } from './html.js';
 
 export interface Identity {
@@ -64,7 +66,7 @@ export class IapLogin {
         issuer: IAP_ISSUER,
         audience: this.config.iapAudience,
       });
-      const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+      const email = typeof payload['email'] === 'string' ? payload['email'].trim().toLowerCase() : '';
       return isAllowedEmail(this.config, email) ? { email, name: email.split('@')[0] } : null;
     } catch {
       return null;

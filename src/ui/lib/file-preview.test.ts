@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { parseDiff, type DiffFile } from '../../shared/parser';
-import { IN_PLACE_LINE_LIMIT, changeLines, opensInPlace } from './file-preview';
+import { parseDiff } from '../../shared/parser/index.js';
+import type { DiffFile, DiffLineType } from '../../shared/parser/index.js';
+import { IN_PLACE_LINE_LIMIT, changeLines, opensInPlace } from './file-preview.js';
 
 const RAW_DIFF = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -48,8 +49,9 @@ describe('opensInPlace', () => {
 });
 
 describe('changeLines', () => {
-  const shown = (start: number, end: number) =>
-    changeLines(file.hunks, start, end)?.map(line => `${line.type === 'add' ? '+' : line.type === 'delete' ? '-' : ' '}${line.content}`) ?? null;
+  function shown(start: number, end: number) {
+    return changeLines(file.hunks, start, end)?.map(line => `${LINE_PREFIXES[line.type]}${line.content}`) ?? null;
+  }
 
   it('keeps the removed lines of the change, with no context around it', () => {
     expect(shown(2, 2)).toEqual(['-if (de.isEmpty()) {', '+if (!de.hasLoggedData()) {']);
@@ -71,3 +73,5 @@ describe('changeLines', () => {
     expect(shown(6, 8)).toBeNull();
   });
 });
+
+const LINE_PREFIXES: Record<DiffLineType, string> = { add: '+', delete: '-', context: ' ' };

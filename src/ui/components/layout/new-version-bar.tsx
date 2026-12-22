@@ -1,11 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { newVersionAvailable, reloadForNewVersion, subscribeNewVersion } from '../../lib/version-check';
+import { newVersionAvailable, reloadForNewVersion, subscribeNewVersion } from '../../lib/version-check.js';
 
 /** How often a page that could not reload for a new version checks whether its form was closed. */
 export const NEW_VERSION_RETRY_MS = 1000;
 
 function reloadPage(): void {
-  window.location.reload();
+  globalThis.location.reload();
 }
 
 /**

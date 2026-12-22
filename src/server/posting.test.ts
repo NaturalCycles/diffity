@@ -1,17 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { GitHubDetails, PullCommentsResult, RepoInfoResponse, ReviewResult } from '../shared/api/index.js';
+import type { GitHubDetails, PullCommentsResult, RepoInfoResponse, ReviewResult, CommentThread } from '../shared/api/index.js';
 import type { ReviewSessionRecord } from './reviews.js';
-import {
-  login,
-  makeFixture,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { login, makeFixture, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, Fixture, TestServer } from './test/helpers.js';
 
 let fixture: Fixture;
 let github: FakeGitHub;
@@ -60,7 +51,7 @@ afterAll(async () => {
   removeDir(dataDir);
 });
 
-async function finding(line: number, body: string) {
+async function finding(line: number, body: string): Promise<CommentThread> {
   return server.service.reviews.createThread({
     userId: aliceId, sessionId: prSession.id, filePath: 'src.ts', side: 'new', startLine: line, endLine: line,
     body, author: { name: 'Agent', type: 'agent' },
@@ -103,7 +94,7 @@ describe('posting a review', () => {
       comments: [{ threadId: sent.id, filePath: 'src.ts', side: 'RIGHT', endLine: 10, body: 'Reworded since' }],
     });
     expect(res.body).toMatchObject({ submitted: 0, skipped: 1, reviewUrl: null });
-    expect(github.postedReviews.length).toBe(before);
+    expect(github.postedReviews).toHaveLength(before);
   });
 
   it('reports GitHub refusing the review without marking anything sent', async () => {
@@ -146,7 +137,7 @@ describe('posting a review', () => {
       expect(moved.status).toBe(409);
       expect(moved.body).toMatchObject({ code: 'moved_on', headSha: fixture.head2, sessionHeadSha: fixture.head1 });
       expect(moved.body.error).toContain('create_session { repo: "acme/widgets", pr: 1 }');
-      expect(github.postedReviews.length).toBe(before);
+      expect(github.postedReviews).toHaveLength(before);
 
       const anyway = await post(prSession.id, '/github/create-review', { event: 'APPROVE', allowOutdated: true });
       expect(anyway.status).toBe(200);
@@ -333,7 +324,8 @@ describe('continuing a review on GitHub', () => {
     expect((await info(other.id, carolCookie)).postedReview).toBeNull();
     expect((await server.service.reviews.getThread(carolId, thread.id))!.submittedAt).toBeNull();
   });
-  /** Pulls from GitHub as Carol, which first looks up her pending review there. */
+  
+/** Pulls from GitHub as Carol, which first looks up her pending review there. */
   async function pullFromGitHub(sessionId: string): Promise<void> {
     expect((await post(sessionId, '/github/pull-comments', { sessionId }, carolCookie)).status).toBe(200);
   }
@@ -345,7 +337,7 @@ describe('continuing a review on GitHub', () => {
     })).session;
   }
 
-  async function carolsFinding(sessionId: string, line: number, body: string) {
+  async function carolsFinding(sessionId: string, line: number, body: string): Promise<CommentThread> {
     return server.service.reviews.createThread({
       userId: carolId, sessionId, filePath: 'src.ts', side: 'new', startLine: line, endLine: line,
       body, author: { name: 'Agent', type: 'agent' },
@@ -504,7 +496,7 @@ describe('the drafts of a pending review', () => {
     })).session;
   }
 
-  async function findingIn(who: Reader, sessionId: string, line: number, body: string) {
+  async function findingIn(who: Reader, sessionId: string, line: number, body: string): Promise<CommentThread> {
     return server.service.reviews.createThread({
       userId: who.id, sessionId, filePath: 'src.ts', side: 'new', startLine: line, endLine: line,
       body, author: { name: 'Agent', type: 'agent' },

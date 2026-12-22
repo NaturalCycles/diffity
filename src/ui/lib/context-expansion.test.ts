@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import type { DiffHunk, DiffLine } from '../../shared/parser';
-import { computeGaps, createContextLines, getExpandRange, type ExpandableGap, gapForLine, canAutoExpand, AUTO_EXPAND_GAP_LIMIT, excerptLines } from './context-expansion';
+import type { DiffHunk, DiffLine } from '../../shared/parser/index.js';
+import { computeGaps, createContextLines, getExpandRange, gapForLine, canAutoExpand, AUTO_EXPAND_GAP_LIMIT, excerptLines } from './context-expansion.js';
+import type { ExpandableGap } from './context-expansion.js';
 
 function makeHunk(oldStart: number, oldCount: number, newStart: number, newCount: number): DiffHunk {
   return {
@@ -315,8 +316,9 @@ describe('canAutoExpand', () => {
 });
 
 describe('excerptLines', () => {
-  const line = (type: DiffLine['type'], content: string, oldLineNumber: number | null, newLineNumber: number | null): DiffLine =>
-    ({ type, content, oldLineNumber, newLineNumber });
+  function line(type: DiffLine['type'], content: string, oldLineNumber: number | null, newLineNumber: number | null): DiffLine {
+    return { type, content, oldLineNumber, newLineNumber };
+  }
 
   // Base has 30 lines; the hunk replaces line 10 and inserts one line after it.
   const hunk: DiffHunk = {
@@ -336,7 +338,10 @@ describe('excerptLines', () => {
     ],
   };
   const base = Array.from({ length: 30 }, (_, i) => `l${i + 1}`);
-  const show = (lines: DiffLine[]) => lines.map(entry => `${entry.type[0]}${entry.oldLineNumber ?? '-'}/${entry.newLineNumber ?? '-'}`);
+  
+function show(lines: DiffLine[]) {
+    return lines.map(entry => `${entry.type[0]}${entry.oldLineNumber ?? '-'}/${entry.newLineNumber ?? '-'}`);
+  }
 
   it('takes the range and its context from the hunk, keeping the deletion where it falls', () => {
     const { lines, needsFile } = excerptLines([hunk], 'new', 10, 11, 1, 1, null, 30);

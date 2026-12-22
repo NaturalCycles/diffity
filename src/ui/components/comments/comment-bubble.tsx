@@ -1,13 +1,13 @@
 import { useState, useRef, useEffect, useContext } from 'react';
-import type { Comment } from './types';
-import { PencilIcon } from '../icons/pencil-icon';
-import { TrashIcon } from '../icons/trash-icon';
-import { MarkdownContent } from '../layout/markdown-content';
-import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size';
-import { Spinner } from '../icons/spinner';
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only';
-import { AgentCallFailedContext } from '../../lib/agent-listening';
-import { RoutineCallFailed } from './routine-call-failed';
+import type { Comment } from './types.js';
+import { PencilIcon } from '../icons/pencil-icon.js';
+import { TrashIcon } from '../icons/trash-icon.js';
+import { MarkdownContent } from '../layout/markdown-content.js';
+import { clampEditHeight, MIN_EDIT_ROWS } from '../../lib/edit-box-size.js';
+import { Spinner } from '../icons/spinner.js';
+import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js';
+import { AgentCallFailedContext } from '../../lib/agent-listening.js';
+import { RoutineCallFailed } from './routine-call-failed.js';
 
 type AskState = NonNullable<Comment['ask']>;
 
@@ -100,7 +100,7 @@ export function CommentBubble(props: CommentBubbleProps) {
     box.style.height = `${clampEditHeight(box.scrollHeight)}px`;
   }, [isEditing, editBody]);
 
-  const handleSave = () => {
+  function handleSave() {
     const trimmed = editBody.trim();
     if (!trimmed || trimmed === comment.body) {
       setIsEditing(false);
@@ -109,14 +109,14 @@ export function CommentBubble(props: CommentBubbleProps) {
     }
     onEdit?.(trimmed);
     setIsEditing(false);
-  };
+  }
 
-  const handleCancel = () => {
+  function handleCancel() {
     setIsEditing(false);
     setEditBody(comment.body);
-  };
+  }
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       handleSave();
@@ -126,7 +126,7 @@ export function CommentBubble(props: CommentBubbleProps) {
       e.preventDefault();
       handleCancel();
     }
-  };
+  }
 
   return (
     <div className="px-1.5 py-1 first:pt-1.5 last:pb-1.5 group">

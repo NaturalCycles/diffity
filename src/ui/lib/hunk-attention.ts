@@ -1,5 +1,5 @@
-import type { DiffFile, DiffHunk, DiffLine } from '../../shared/parser';
-import { isAutoCollapsible } from './diff-utils';
+import type { DiffFile, DiffHunk, DiffLine } from '../../shared/parser/index.js';
+import { isAutoCollapsible } from './diff-utils.js';
 
 /**
  * Why a hunk was judged mechanical. Every reason here is decided by a rule, never by a model:
@@ -58,7 +58,7 @@ function changedLines(hunk: DiffHunk): DiffLine[] {
 }
 
 function withoutWhitespace(content: string): string {
-  return content.replace(/\s+/g, '');
+  return content.replaceAll(/\s+/g, '');
 }
 
 /**

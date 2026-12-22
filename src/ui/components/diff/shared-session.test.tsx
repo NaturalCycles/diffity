@@ -1,21 +1,21 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { Toaster } from 'sonner';
-import { parseDiff } from '../../../shared/parser';
-import type { CommentThread, CopySessionResponse, DiffResponse, GitHubDetails, RepoInfoResponse, ReviewRun } from '../../../shared/api';
-import { makeThread, makeComment } from '../../test/wire';
+import { parseDiff } from '../../../shared/parser/index.js';
+import type { CommentThread, CopySessionResponse, DiffResponse, GitHubDetails, RepoInfoResponse, ReviewRun } from '../../../shared/api/index.js';
+import { makeThread, makeComment, requestUrl } from '../../test/wire.js';
+import { DiffPage } from './diff-page.js';
+import { forgetAutoPulls } from '../../hooks/use-auto-pull.js';
+import { navigation } from '../../lib/session-head.js';
+import { READ_ONLY_TITLE } from '../../lib/read-only.js';
 
-vi.mock('../../hooks/use-highlighter', () => ({
+vi.mock('../../hooks/use-highlighter.js', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
 }));
 
-import { DiffPage } from './diff-page';
-import { forgetAutoPulls } from '../../hooks/use-auto-pull';
-import { navigation } from '../../lib/session-head';
-import { READ_ONLY_TITLE } from '../../lib/read-only';
 
 const RAW_DIFF = `diff --git a/src/greeter.ts b/src/greeter.ts
 index 1111111..2222222 100644
@@ -79,8 +79,8 @@ let info: RepoInfoResponse;
 let copyAnswer: CopySessionResponse;
 let queryClient: QueryClient;
 
-function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = requestUrl(input);
   const { pathname } = new URL(url, 'http://localhost');
   const method = (init?.method ?? 'GET').toUpperCase();
   requests.push({ method, path: pathname });
@@ -95,9 +95,9 @@ function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     '/api/copy': copyAnswer,
   };
   if (!(pathname in answers)) {
-    return Promise.resolve(Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 }));
+    return Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 });
   }
-  return Promise.resolve(Response.json(answers[pathname]));
+  return Response.json(answers[pathname]);
 }
 
 class InertResizeObserver {
@@ -106,22 +106,14 @@ class InertResizeObserver {
   disconnect() {}
 }
 
-beforeAll(() => {
+beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InertResizeObserver);
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1200);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     width: 1200, height: 800, top: 0, left: 0, bottom: 800, right: 1200, x: 0, y: 0,
     toJSON: () => ({}),
-  } as DOMRect);
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
-
-beforeEach(() => {
+  });
   requests = [];
   info = guestInfo;
   copyAnswer = { sessionId: 's2', url: 'http://localhost/s/s2/', copied: true };
@@ -132,6 +124,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient?.clear();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function mountPage(url: string) {
@@ -180,11 +177,15 @@ describe('a session shared with a guest', () => {
     expectLocked(screen.getByRole('button', { name: /Keep for the PR/ }));
     expectLocked(screen.getByRole('button', { name: /Not a problem/ }));
     expectLocked(screen.getByRole('button', { name: /Ask the agent/ }));
-    expect((screen.getByRole('button', { name: /Decide later/ }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Decide later/ }).disabled).toBe(false);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').readOnly).toBe(true);
     // The agent discussion shows, with its edit and delete greyed out.
     expect(screen.getByText('Why not by name?')).toBeTruthy();
-    expectLocked(screen.getAllByTitle(READ_ONLY_TITLE).find(element => element.querySelector('svg')) as HTMLElement);
+    const lockedIcon = screen.getAllByTitle(READ_ONLY_TITLE).find(element => element.querySelector('svg'));
+    if (!lockedIcon) {
+      throw new Error('No read-only control with an icon');
+    }
+    expectLocked(lockedIcon);
 
     await user.keyboard('k');
     await user.keyboard('x');
@@ -225,7 +226,10 @@ describe('a session shared with a guest', () => {
     for (const button of screen.getAllByTitle(READ_ONLY_TITLE).filter(element => element.textContent === '' && element.tagName === 'BUTTON')) {
       expect((button as HTMLButtonElement).disabled).toBe(true);
     }
-    const thread = document.querySelector('[data-thread-id="finding"]') as HTMLElement;
+    const thread = document.querySelector<HTMLElement>('[data-thread-id="finding"]');
+    if (!thread) {
+      throw new Error('No thread "finding"');
+    }
     expectLocked(within(thread).getByRole('button', { name: 'Reply' }));
     expectLocked(within(thread).getByRole('button', { name: 'Resolve' }));
 
@@ -279,10 +283,10 @@ describe('a session shared with a guest', () => {
 describe('the owner’s own session', () => {
   it('offers a link to share the step shown, and shows no banner', async () => {
     info = ownerInfo;
-    const writeText = vi.fn(() => Promise.resolve());
+    const writeText = vi.fn<() => Promise<void>>(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    const before = window.location.href;
-    window.history.replaceState(null, '', '/s/s1/diff?mode=flow&at=finding%3Afinding');
+    const before = globalThis.location.href;
+    globalThis.history.replaceState(null, '', '/s/s1/diff?mode=flow&at=finding%3Afinding');
     try {
       mountPage('/diff?mode=flow&at=finding%3Afinding');
       await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
@@ -293,19 +297,19 @@ describe('the owner’s own session', () => {
       fireEvent.click(screen.getByTitle('More options'));
       fireEvent.click(screen.getByRole('button', { name: 'Copy link to share' }));
 
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/s1/diff?mode=flow&at=finding%3Afinding`));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${globalThis.location.origin}/s/s1/diff?mode=flow&at=finding%3Afinding`));
       expect(await screen.findByText('Link to this step copied. Anyone signed in who can read acme/widgets can open it read-only.')).toBeTruthy();
     } finally {
-      window.history.replaceState(null, '', before);
+      globalThis.history.replaceState(null, '', before);
     }
   });
 
   it('keeps the post screen in the link, without calling it a step', async () => {
     info = ownerInfo;
-    const writeText = vi.fn(() => Promise.resolve());
+    const writeText = vi.fn<() => Promise<void>>(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    const before = window.location.href;
-    window.history.replaceState(null, '', '/s/s1/diff?mode=flow&at=post');
+    const before = globalThis.location.href;
+    globalThis.history.replaceState(null, '', '/s/s1/diff?mode=flow&at=post');
     try {
       mountPage('/diff?mode=flow&at=post');
       await screen.findByTestId('review-flow', undefined, { timeout: 4000 });
@@ -313,10 +317,10 @@ describe('the owner’s own session', () => {
       fireEvent.click(screen.getByTitle('More options'));
       fireEvent.click(screen.getByRole('button', { name: 'Copy link to share' }));
 
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/s1/diff?mode=flow&at=post`));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${globalThis.location.origin}/s/s1/diff?mode=flow&at=post`));
       expect(await screen.findByText('Link copied. Anyone signed in who can read acme/widgets can open it read-only.')).toBeTruthy();
     } finally {
-      window.history.replaceState(null, '', before);
+      globalThis.history.replaceState(null, '', before);
     }
   });
 });

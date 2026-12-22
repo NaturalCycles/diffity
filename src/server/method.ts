@@ -32,7 +32,7 @@ export function methodCall(sessionScoped: boolean): string {
 function source(name: string): string {
   let text = sources.get(name);
   if (text === undefined) {
-    text = readFileSync(new URL(`./${name}`, import.meta.url), 'utf-8');
+    text = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
     sources.set(name, text);
   }
   return text;

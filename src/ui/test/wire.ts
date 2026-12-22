@@ -1,4 +1,4 @@
-import type { Comment, CommentThread } from '../components/comments/types';
+import type { Comment, CommentThread } from '../components/comments/types.js';
 
 /** A wire-complete comment, as the server sends it, with the fields a test cares about on top. */
 export function makeComment(overrides: Partial<Comment> = {}): Comment {
@@ -34,4 +34,20 @@ export function makeThread(overrides: Partial<CommentThread> = {}): CommentThrea
     comments: [],
     ...overrides,
   };
+}
+
+/** The URL a stubbed `fetch` was called with, whichever form the caller passed. */
+export function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  return input.url;
+}
+
+/** The body a stubbed `fetch` was sent, when it is text; the app sends JSON text. */
+export function bodyText(init: RequestInit | undefined): string {
+  return typeof init?.body === 'string' ? init.body : '';
 }

@@ -2,18 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { LiveStatusResponse } from '../shared/api/index.js';
 import { routinePrompt } from './routine.js';
 import { reviewSteps } from './method.js';
-import {
-  fakeUiDir,
-  login,
-  makeFixture,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type Fixture,
-  type TestServer,
-} from './test/helpers.js';
+import { fakeUiDir, login, makeFixture, removeDir, startFakeGitHub, startTestServer, tempDir, bodyText, requestUrl } from './test/helpers.js';
+import type { FakeGitHub, Fixture, TestServer } from './test/helpers.js';
+import type { ReviewSessionRecord } from './reviews.js';
 
 interface Fired {
   url: string;
@@ -34,33 +25,41 @@ let answer: number;
 let pulls: Record<number, { title: string; baseSha: string; headSha: string }>;
 
 const routineFetch = (async (input: string | URL | Request, init?: RequestInit) => {
-  fired.push({ url: String(input), headers: new Headers(init?.headers), text: (JSON.parse(String(init?.body)) as { text: string }).text });
+  fired.push({ url: requestUrl(input), headers: new Headers(init?.headers), text: (JSON.parse(bodyText(init)) as { text: string }).text });
   return new Response('{}', { status: answer });
 }) as typeof fetch;
 
-const sameSite = (cookie: string) => ({ cookie, 'Sec-Fetch-Site': 'same-origin' });
+function sameSite(cookie: string): { cookie: string; 'Sec-Fetch-Site': string; } {
+  return { cookie, 'Sec-Fetch-Site': 'same-origin' };
+}
 
-const createAndReview = (cookie: string) => fetch(`${server.base}/sessions`, {
+ async function createAndReview(cookie: string): Promise<Response> {
+  return fetch(`${server.base}/sessions`, {
   method: 'POST',
   redirect: 'manual',
   headers: { ...sameSite(cookie), 'Content-Type': 'application/x-www-form-urlencoded' },
   body: new URLSearchParams({ repo: 'acme/widgets', pr: '1', review: '1' }).toString(),
 });
+}
 
-const shasSession = async (userId: string, base: string, head: string) =>
-  (await server.service.createSession(userId, { repo: 'acme/widgets', base, head })).session;
+async function shasSession(userId: string, base: string, head: string): Promise<ReviewSessionRecord> {
+  return (await server.service.createSession(userId, { repo: 'acme/widgets', base, head })).session;
+}
 
-const ask = (session: string, cookie = aliceCookie) => fetch(`${server.base}/s/${session}/api/threads`, {
+ async function ask(session: string, cookie = aliceCookie): Promise<Response> {
+  return fetch(`${server.base}/s/${session}/api/threads`, {
   method: 'POST',
   headers: { ...sameSite(cookie), 'Content-Type': 'application/json' },
   body: JSON.stringify({ sessionId: session, filePath: 'src.ts', side: 'new', startLine: 10, endLine: 10, body: 'Why?', author: { name: 'You', type: 'user' }, ask: true }),
 });
+}
 
-const firedAt = async (session: string) =>
-  (await server.db.one<{ routine_fired_at: number | null }>('SELECT routine_fired_at FROM sessions WHERE id = $1', [session]))!.routine_fired_at;
+async function firedAt(session: string): Promise<number | null> {
+  return (await server.db.one<{ routine_fired_at: number | null }>('SELECT routine_fired_at FROM sessions WHERE id = $1', [session]))!.routine_fired_at;
+}
 
 /** `diffity session <id> repo <slug> pr <n> base <sha> head <sha> kind <kind> url <url> token <token>` */
-const fields = (text: string): Record<string, string> => {
+function fields(text: string): Record<string, string> {
   const words = text.split(' ');
   expect(words[0]).toBe('diffity');
   const pairs: Record<string, string> = {};
@@ -68,7 +67,7 @@ const fields = (text: string): Record<string, string> => {
     pairs[words[i]] = words[i + 1];
   }
   return pairs;
-};
+}
 
 beforeAll(async () => {
   fixture = makeFixture();
@@ -120,7 +119,7 @@ describe('calling the routine', () => {
       url: `${server.base}/s/${session}/`,
       token: expect.any(String),
     });
-    expect(await server.live.verifySessionToken(payload.token)).toMatchObject({ userId: aliceId, sessionId: session });
+    expect(await server.live.verifySessionToken(payload['token'])).toMatchObject({ userId: aliceId, sessionId: session });
 
     const again = await fetch(`${server.base}/sessions/${session}/review-request`, { method: 'POST', redirect: 'manual', headers: sameSite(aliceCookie) });
     expect(again.status).toBe(303);
@@ -131,9 +130,12 @@ describe('calling the routine', () => {
 
   it('fires for a question nobody is listening for, and the page says the agent was called', async () => {
     const session = await shasSession(aliceId, fixture.mainTip, fixture.head1);
-    const status = async () =>
-      (await fetch(`${server.base}/s/${session.id}/api/live/status`, { headers: { cookie: aliceCookie } })).json() as Promise<LiveStatusResponse>;
-    expect((await status()).calledAt).toBeNull();
+    
+async function status(): Promise<LiveStatusResponse> {
+      return (await fetch(`${server.base}/s/${session.id}/api/live/status`, { headers: { cookie: aliceCookie } })).json() as Promise<LiveStatusResponse>;
+    }
+    
+expect((await status()).calledAt).toBeNull();
 
     expect((await ask(session.id)).status).toBe(200);
     expect(fired).toHaveLength(1);
@@ -156,9 +158,12 @@ describe('calling the routine', () => {
 
   it('answers the request as usual when the routine fails, tells the page, and lets the next one try again', async () => {
     const session = await shasSession(aliceId, fixture.base, fixture.mainTip);
-    const status = async () =>
-      (await fetch(`${server.base}/s/${session.id}/api/live/status`, { headers: { cookie: aliceCookie } })).json() as Promise<LiveStatusResponse>;
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    
+async function status(): Promise<LiveStatusResponse> {
+      return (await fetch(`${server.base}/s/${session.id}/api/live/status`, { headers: { cookie: aliceCookie } })).json() as Promise<LiveStatusResponse>;
+    }
+    
+const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       answer = 500;
       expect((await ask(session.id)).status).toBe(200);
@@ -181,9 +186,13 @@ describe('calling the routine', () => {
 
   it('calls the routine again for a waiting question when asked to retry, and only then', async () => {
     const session = await shasSession(aliceId, fixture.head1, fixture.head2);
-    const retry = async () => (await fetch(`${server.base}/s/${session.id}/api/live/retry`, { method: 'POST', headers: sameSite(aliceCookie) }))
+    
+async function retry(): Promise<LiveStatusResponse> {
+      return (await fetch(`${server.base}/s/${session.id}/api/live/retry`, { method: 'POST', headers: sameSite(aliceCookie) }))
       .json() as Promise<LiveStatusResponse>;
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    }
+    
+const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect((await retry()).callFailedAt).toBeNull();
       expect(fired).toHaveLength(0);
@@ -213,9 +222,12 @@ describe('calling the routine', () => {
     } finally {
       errors.mockRestore();
     }
-    const failedAt = async () =>
-      (await server.db.one<{ routine_failed_at: number | null }>('SELECT routine_failed_at FROM sessions WHERE id = $1', [session.id]))!.routine_failed_at;
-    expect(await failedAt()).not.toBeNull();
+    
+async function failedAt(): Promise<number | null> {
+      return (await server.db.one<{ routine_failed_at: number | null }>('SELECT routine_failed_at FROM sessions WHERE id = $1', [session.id]))!.routine_failed_at;
+    }
+    
+expect(await failedAt()).not.toBeNull();
     const saved = await fetch(`${server.base}/settings/routine`, {
       method: 'POST',
       redirect: 'manual',
@@ -254,7 +266,7 @@ describe('calling the routine', () => {
       expect(fired).toHaveLength(1);
       const payload = fields(fired[0].text);
       expect(payload).toMatchObject({ pr: '1', head: fixture.head2, kind: 'review' });
-      expect(payload.session).not.toBe(old.id);
+      expect(payload['session']).not.toBe(old.id);
 
       const fromPage = await fetch(`${server.base}/s/${bobs.id}/api/review-request`, { method: 'POST', headers: sameSite(bobCookie) });
       const answered = await fromPage.json() as { sessionId: string; state: string };

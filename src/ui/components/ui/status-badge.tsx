@@ -1,6 +1,6 @@
-import { cn } from '../../lib/cn';
-import { getStatusColor } from '../../lib/diff-utils';
-import { Badge } from './badge';
+import { cn } from '../../lib/cn.js';
+import { getStatusColor } from '../../lib/diff-utils.js';
+import { Badge } from './badge.js';
 
 interface StatusBadgeProps {
   status: string;
@@ -9,31 +9,41 @@ interface StatusBadgeProps {
 
 function getCompactLabel(status: string): string {
   switch (status) {
-    case 'added':
+    case 'added': {
       return 'A';
-    case 'deleted':
+    }
+    case 'deleted': {
       return 'D';
-    case 'renamed':
+    }
+    case 'renamed': {
       return 'R';
-    case 'copied':
+    }
+    case 'copied': {
       return 'C';
-    default:
+    }
+    default: {
       return 'M';
+    }
   }
 }
 
 function getFullLabel(status: string): string {
   switch (status) {
-    case 'added':
+    case 'added': {
       return 'Added';
-    case 'deleted':
+    }
+    case 'deleted': {
       return 'Deleted';
-    case 'renamed':
+    }
+    case 'renamed': {
       return 'Renamed';
-    case 'copied':
+    }
+    case 'copied': {
       return 'Copied';
-    default:
+    }
+    default: {
       return '';
+    }
   }
 }
 

@@ -1,12 +1,12 @@
 import { useLayoutEffect, useCallback } from 'react';
-import { usePreference } from './use-preference';
+import { usePreference } from './use-preference.js';
 
 export function useWrapLines() {
   const [stored, setStored] = usePreference('wrapLines');
   const wrapLines = stored ?? true;
 
   useLayoutEffect(() => {
-    document.documentElement.setAttribute('data-wrap-lines', String(wrapLines));
+    document.documentElement.dataset['wrapLines'] = String(wrapLines);
   }, [wrapLines]);
 
   const toggleWrapLines = useCallback(() => {

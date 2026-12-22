@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
-import { ShortcutModal } from './shortcut-modal';
+import { ShortcutModal } from './shortcut-modal.js';
 
 // jsdom has no modal dialogs; the modal only needs them to open and close.
 beforeAll(() => {
@@ -32,7 +32,7 @@ describe('the keyboard shortcuts', () => {
   });
 
   it('close from a button named Close', () => {
-    const onClose = vi.fn();
+    const onClose = vi.fn<() => void>();
     render(<ShortcutModal mode="diff" onClose={onClose} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));

@@ -1,16 +1,16 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, waitFor, within, act, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { parseDiff } from '../../../shared/parser';
-import type { CommentThread, DiffResponse, RepoInfoResponse, Tour } from '../../../shared/api';
-import { makeComment, makeThread } from '../../test/wire';
+import { parseDiff } from '../../../shared/parser/index.js';
+import type { CommentThread, DiffResponse, RepoInfoResponse, Tour } from '../../../shared/api/index.js';
+import { makeComment, makeThread, requestUrl } from '../../test/wire.js';
+import { DiffPage } from './diff-page.js';
 
-vi.mock('../../hooks/use-highlighter', () => ({
+vi.mock('../../hooks/use-highlighter.js', () => ({
   useHighlighter: () => ({ highlight: () => null, ready: false }),
 }));
 
-import { DiffPage } from './diff-page';
 
 const BIG_LINES = 50;
 const RAW_DIFF = `diff --git a/src/greeter.ts b/src/greeter.ts
@@ -55,8 +55,8 @@ const threads: CommentThread[] = [makeThread({
 
 const tours: Tour[] = [];
 
-function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+ async function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
+  const url = requestUrl(input);
   const { pathname } = new URL(url, 'http://localhost');
   const answers: Record<string, unknown> = {
     '/api/info': info,
@@ -65,12 +65,12 @@ function stubbedFetch(input: RequestInfo | URL): Promise<Response> {
     '/api/tours': tours,
   };
   if (!(pathname in answers)) {
-    return Promise.resolve(new Response(JSON.stringify({ error: `unstubbed: ${pathname}` }), { status: 404 }));
+    return Response.json({ error: `unstubbed: ${pathname}` }, { status: 404 });
   }
-  return Promise.resolve(new Response(JSON.stringify(answers[pathname]), {
+  return Response.json(answers[pathname], {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
-  }));
+  });
 }
 
 class InertResizeObserver {
@@ -82,7 +82,7 @@ class InertResizeObserver {
 let queryClient: QueryClient;
 const scrollIntoView = Element.prototype.scrollIntoView;
 
-beforeAll(() => {
+beforeEach(() => {
   vi.stubGlobal('fetch', stubbedFetch);
   vi.stubGlobal('ResizeObserver', InertResizeObserver);
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800);
@@ -90,21 +90,21 @@ beforeAll(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     width: 1200, height: 800, top: 0, left: 0, bottom: 800, right: 1200, x: 0, y: 0,
     toJSON: () => ({}),
-  } as DOMRect);
+  });
   // jsdom has no scrolling, and the diff scrolls what it opens at into view.
   Element.prototype.scrollIntoView = () => {};
-});
-
-afterAll(() => {
-  Element.prototype.scrollIntoView = scrollIntoView;
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
 afterEach(() => {
   cleanup();
   queryClient?.clear();
   localStorage.clear();
+});
+
+afterAll(() => {
+  Element.prototype.scrollIntoView = scrollIntoView;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function mountPage(url: string) {
@@ -148,7 +148,7 @@ describe('the browser history of the review page', () => {
 
     await waitFor(() => expect(document.body.textContent).toContain('hello, reviewer'), { timeout: 4000 });
     expect(screen.queryByTestId('review-flow')).toBeNull();
-    expect(search(router).mode).toBe('diff');
+    expect(search(router)['mode']).toBe('diff');
 
     await back(router);
     const flow = await screen.findByTestId('review-flow');

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/react';
-import { useTabBadge } from './use-tab-badge';
+import { useTabBadge } from './use-tab-badge.js';
 
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>';
 
@@ -9,7 +9,9 @@ function Page(props: { count: number }) {
   return null;
 }
 
-const iconLink = () => document.querySelector<HTMLLinkElement>('link[rel="icon"]')!;
+function iconLink() {
+  return document.querySelector<HTMLLinkElement>('link[rel="icon"]')!;
+}
 
 beforeEach(() => {
   document.title = 'diffity';
@@ -17,7 +19,7 @@ beforeEach(() => {
   link.rel = 'icon';
   link.setAttribute('href', '/favicon.svg');
   document.head.append(link);
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(ICON))));
+  vi.stubGlobal('fetch', vi.fn<() => Promise<Response>>(() => Promise.resolve(new Response(ICON))));
 });
 
 afterEach(() => {
@@ -53,7 +55,7 @@ describe('useTabBadge', () => {
   });
 
   it('leaves the icon as it was when it cannot be read', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
+    vi.stubGlobal('fetch', vi.fn<() => Promise<never>>(() => Promise.reject(new Error('offline'))));
     render(<Page count={1} />);
 
     await new Promise(resolve => setTimeout(resolve, 10));

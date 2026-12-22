@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ReviewState } from '../lib/api';
+import type { ReviewState } from '../lib/api.js';
 
 export const ARRIVAL_QUERY_KEYS = [['diff'], ['threads'], ['tours'], ['repo-info']];
 

@@ -2,18 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OAuthProvider, hashPresentedClientSecret } from './oauth.js';
 import { sha256 } from './crypto.js';
 import { Users } from './users.js';
-import {
-  connectAgent,
-  login,
-  memoryDb,
-  pkcePair,
-  removeDir,
-  startFakeGitHub,
-  startTestServer,
-  tempDir,
-  type FakeGitHub,
-  type TestServer,
-} from './test/helpers.js';
+import { connectAgent, login, memoryDb, pkcePair, removeDir, startFakeGitHub, startTestServer, tempDir } from './test/helpers.js';
+import type { FakeGitHub, TestServer } from './test/helpers.js';
 import { randomBytes } from 'node:crypto';
 
 let github: FakeGitHub;
@@ -136,19 +126,19 @@ describe('authorization code with PKCE', () => {
 
     const wrong = await token({ grant_type: 'authorization_code', code, code_verifier: pkcePair().verifier, client_id: client.client_id });
     expect(wrong.status).toBe(400);
-    expect(wrong.json.error).toBe('invalid_grant');
+    expect(wrong.json['error']).toBe('invalid_grant');
 
     const ok = await token({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id, redirect_uri: redirectUri });
     expect(ok.status).toBe(200);
     expect(ok.json).toMatchObject({ token_type: 'bearer', expires_in: 3600 });
-    expect(typeof ok.json.access_token).toBe('string');
+    expect(ok.json['access_token']).toBeTypeOf('string');
 
     const replay = await token({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id });
-    expect(replay.json.error).toBe('invalid_grant');
+    expect(replay.json['error']).toBe('invalid_grant');
 
-    const auth = await server.oauth.verifyAccessToken(ok.json.access_token as string);
+    const auth = await server.oauth.verifyAccessToken(ok.json['access_token'] as string);
     const alice = await server.users.findOrCreate('alice@example.com');
-    expect(auth.extra?.userId).toBe(alice.id);
+    expect(auth.extra?.['userId']).toBe(alice.id);
     expect(auth.clientId).toBe(client.client_id);
   });
 
@@ -157,12 +147,12 @@ describe('authorization code with PKCE', () => {
     const other = await register();
     const { verifier, challenge } = pkcePair();
     const code = (await consent(aliceCookie, authorizePath(client.client_id, challenge), 'allow')).searchParams.get('code')!;
-    expect((await token({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: other.client_id })).json.error)
+    expect((await token({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: other.client_id })).json['error'])
       .toBe('invalid_grant');
     const code2 = (await consent(aliceCookie, authorizePath(client.client_id, challenge), 'allow')).searchParams.get('code')!;
     expect((await token({
       grant_type: 'authorization_code', code: code2, code_verifier: verifier, client_id: client.client_id, redirect_uri: 'http://127.0.0.1:9/other',
-    })).json.error).toBe('invalid_grant');
+    })).json['error']).toBe('invalid_grant');
   });
 
   it('issues tokens only for the MCP endpoint', async () => {
@@ -186,13 +176,17 @@ describe('authorization code with PKCE', () => {
     const { challenge } = pkcePair();
     const page = await fetch(`${server.base}${authorizePath(client.client_id, challenge)}`, { headers: { cookie: aliceCookie } });
     const request = /name="request" value="([^"]+)"/.exec(await page.text())![1];
-    const post = (cookie: string, site: string) => fetch(`${server.base}/oauth/consent`, {
+    
+ async function post(cookie: string, site: string): Promise<Response> {
+      return fetch(`${server.base}/oauth/consent`, {
       method: 'POST',
       redirect: 'manual',
       headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': site },
       body: new URLSearchParams({ request, decision: 'allow' }).toString(),
     });
-    expect((await post(aliceCookie, 'cross-site')).status).toBe(403);
+    }
+    
+expect((await post(aliceCookie, 'cross-site')).status).toBe(403);
     expect((await post(bobCookie, 'same-origin')).status).toBe(400);
     expect((await post(aliceCookie, 'same-origin')).status).toBe(302);
     expect((await post(aliceCookie, 'same-origin')).status).toBe(400);
@@ -204,12 +198,12 @@ describe('refresh and revocation', () => {
     const agent = await connectAgent(server.base, aliceCookie);
     const first = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
     expect(first.status).toBe(200);
-    expect(first.json.refresh_token).not.toBe(agent.refreshToken);
-    const second = await token({ grant_type: 'refresh_token', refresh_token: first.json.refresh_token as string, client_id: agent.clientId });
+    expect(first.json['refresh_token']).not.toBe(agent.refreshToken);
+    const second = await token({ grant_type: 'refresh_token', refresh_token: first.json['refresh_token'] as string, client_id: agent.clientId });
     expect(second.status).toBe(200);
-    await expect(server.oauth.verifyAccessToken(second.json.access_token as string)).resolves.toBeTruthy();
+    await expect(server.oauth.verifyAccessToken(second.json['access_token'] as string)).resolves.toBeTruthy();
     const replay = await token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId });
-    expect(replay.json.error).toBe('invalid_grant');
+    expect(replay.json['error']).toBe('invalid_grant');
   });
 
   it('revokes an access token', async () => {
@@ -237,7 +231,7 @@ describe('confidential clients', () => {
     const withHash = await token({
       grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id, client_secret: row.client_secret_hash,
     });
-    expect(withHash.json.error).toBe('invalid_client');
+    expect(withHash.json['error']).toBe('invalid_client');
     const withSecret = await token({
       grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id, client_secret: client.client_secret!,
     });

@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { UserPreferences } from '../../shared/api';
-import { usePreference } from './use-preference';
-import { useTheme } from './use-theme';
+import type { UserPreferences } from '../../shared/api/index.js';
+import { usePreference } from './use-preference.js';
+import { useTheme } from './use-theme.js';
+import { bodyText, requestUrl } from '../test/wire.js';
 
 let store: Map<string, string>;
 let server: UserPreferences | null;
@@ -11,15 +12,15 @@ let patches: UserPreferences[];
 /** Holds the GET until the test lets it answer. */
 let release: () => void;
 
-function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   if (server === null) {
-    return Promise.resolve(new Response(JSON.stringify({ error: 'Not found' }), { status: 404 }));
+    return Response.json({ error: 'Not found' }, { status: 404 });
   }
   if (init?.method === 'PATCH') {
-    const update = JSON.parse(String(init.body)) as UserPreferences;
+    const update = JSON.parse(bodyText(init)) as UserPreferences;
     patches.push(update);
-    server = String(input).includes('missing=1') ? { ...update, ...server } : { ...server, ...update };
-    return Promise.resolve(new Response(JSON.stringify(server), { status: 200 }));
+    server = requestUrl(input).includes('missing=1') ? { ...update, ...server } : { ...server, ...update };
+    return Response.json(server, { status: 200 });
   }
   const answer = JSON.stringify(server);
   return new Promise(resolve => {
@@ -44,7 +45,7 @@ beforeEach(() => {
     setItem: (key: string, value: string) => void store.set(key, value),
     removeItem: (key: string) => void store.delete(key),
   });
-  vi.stubGlobal('fetch', vi.fn(stubbedFetch));
+  vi.stubGlobal('fetch', vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(stubbedFetch));
 });
 
 afterEach(() => {
@@ -81,7 +82,7 @@ describe('a preference', () => {
     store.set('diffity-theme', 'dark');
     const { result } = mount(() => useTheme());
     expect(result.current.theme).toBe('dark');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.dataset['theme']).toBe('dark');
 
     act(() => release());
     await waitFor(() => expect(patches).toEqual([{ theme: 'dark' }]));
@@ -169,7 +170,7 @@ describe('a preference', () => {
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1));
     const answers: (() => void)[] = [];
     vi.mocked(fetch).mockImplementation((_input, init) => new Promise(resolve => {
-      patches.push(JSON.parse(String(init?.body)) as UserPreferences);
+      patches.push(JSON.parse(bodyText(init)) as UserPreferences);
       answers.push(() => resolve(new Response('{}', { status: 200 })));
     }));
 
