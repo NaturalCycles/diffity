@@ -13,7 +13,7 @@ import {
   InvalidTargetError,
   InvalidTokenError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import type { Db } from './db.js';
+import type { Db, Queryable } from './db.js';
 import { randomToken, sha256 } from './crypto.js';
 import { isLoopbackUrl } from './config.js';
 
@@ -233,11 +233,6 @@ export class OAuthProvider implements OAuthServerProvider {
     resource?: URL,
   ): Promise<OAuthTokens> {
     const row = await this.liveCode(client, authorizationCode);
-    // Single use: whoever consumes the row first gets the tokens, and a replay finds nothing.
-    const consumed = await this.db.one('DELETE FROM oauth_codes WHERE code_hash = $1 RETURNING code_hash', [sha256(authorizationCode)]);
-    if (!consumed) {
-      throw new InvalidGrantError('Invalid or expired authorization code');
-    }
     if (redirectUri !== undefined && redirectUri !== row.redirect_uri) {
       throw new InvalidGrantError('redirect_uri does not match the authorization request');
     }
@@ -245,7 +240,17 @@ export class OAuthProvider implements OAuthServerProvider {
       throw new InvalidGrantError('resource does not match the authorization request');
     }
     await this.assertUserAllowed(row.user_id);
-    return this.issueTokens(row.client_id, row.user_id, row.scopes, row.resource, { id: randomToken(), approvedAt: row.approved_at });
+    const tokens = await this.withClientLock(row.client_id, async tx => {
+      // Single use: whoever consumes the row first gets the tokens, and a replay or a revoked code finds nothing.
+      const consumed = await tx.one('DELETE FROM oauth_codes WHERE code_hash = $1 RETURNING code_hash', [sha256(authorizationCode)]);
+      return consumed
+        ? this.issueTokens(tx, row.client_id, row.user_id, row.scopes, row.resource, { id: randomToken(), approvedAt: row.approved_at })
+        : null;
+    });
+    if (!tokens) {
+      throw new InvalidGrantError('Invalid or expired authorization code');
+    }
+    return tokens;
   }
 
   async exchangeRefreshToken(
@@ -261,7 +266,7 @@ export class OAuthProvider implements OAuthServerProvider {
       throw new InvalidGrantError('Invalid or expired refresh token');
     }
     if (row.used_at !== null) {
-      await this.refuseUsedToken(row.grant_id, row.used_at);
+      await this.refuseUsedToken(row, row.used_at);
     }
     if (row.approved_at + this.maxGrantAge < now) {
       throw new InvalidGrantError('This connection was approved too long ago to be refreshed; connect again to approve it');
@@ -276,22 +281,37 @@ export class OAuthProvider implements OAuthServerProvider {
     }
     // Rotated: a public client's refresh token is a bearer secret, and one that is replayed after
     // being used is one that leaked. The used row stays until it expires, so that a replay is recognised.
-    if (!(await this.db.one('UPDATE oauth_tokens SET used_at = $2 WHERE token_hash = $1 AND used_at IS NULL RETURNING token_hash', [hash, now]))) {
-      await this.refuseUsedToken(row.grant_id, now);
-    }
-    return this.issueTokens(row.client_id, row.user_id, scopes ? scopes.join(' ') : row.scopes, row.resource, {
-      id: row.grant_id,
-      approvedAt: row.approved_at,
+    const tokens = await this.withClientLock(row.client_id, async tx => {
+      const consumed = await tx.one('UPDATE oauth_tokens SET used_at = $2 WHERE token_hash = $1 AND used_at IS NULL RETURNING token_hash', [hash, now]);
+      return consumed
+        ? this.issueTokens(tx, row.client_id, row.user_id, scopes ? scopes.join(' ') : row.scopes, row.resource, {
+            id: row.grant_id,
+            approvedAt: row.approved_at,
+          })
+        : null;
     });
+    // Used by a request beside this one, or revoked since it was read.
+    return tokens ?? this.refuseUsedToken(row, now);
   }
 
   /** After the leeway, both the client and whoever replayed its token may hold the newest tokens, so none of them is kept. */
-  private async refuseUsedToken(grantId: string, usedAt: number): Promise<never> {
+  private async refuseUsedToken(row: TokenRow, usedAt: number): Promise<never> {
     if (this.now() - usedAt <= REPLAY_LEEWAY_SECONDS) {
       throw new InvalidGrantError('This refresh token was just used; use the tokens that request returned');
     }
-    await this.db.query('DELETE FROM oauth_tokens WHERE grant_id = $1', [grantId]);
+    await this.withClientLock(row.client_id, tx => tx.query('DELETE FROM oauth_tokens WHERE grant_id = $1', [row.grant_id]));
     throw new InvalidGrantError('This refresh token was already used; every token of this connection is revoked, connect again');
+  }
+
+  /**
+   * Issuing tokens to a client and revoking them take turns, so a revocation cannot miss tokens that a request
+   * beside it is about to issue.
+   */
+  private withClientLock<T>(clientId: string, work: (tx: Queryable) => Promise<T>): Promise<T> {
+    return this.db.transaction(async tx => {
+      await tx.query('SELECT 1 FROM oauth_clients WHERE client_id = $1 FOR UPDATE', [clientId]);
+      return work(tx);
+    });
   }
 
   private async assertUserAllowed(userId: string): Promise<void> {
@@ -300,12 +320,12 @@ export class OAuthProvider implements OAuthServerProvider {
     }
   }
 
-  private async issueTokens(clientId: string, userId: string, scopes: string, resource: string | null, grant: Grant): Promise<OAuthTokens> {
+  private async issueTokens(tx: Queryable, clientId: string, userId: string, scopes: string, resource: string | null, grant: Grant): Promise<OAuthTokens> {
     const accessToken = randomToken();
     const refreshToken = randomToken();
     const now = this.now();
     const createdAt = new Date(now * 1000).toISOString();
-    await this.db.query(
+    await tx.query(
       `INSERT INTO oauth_tokens (token_hash, kind, client_id, user_id, scopes, resource, expires_at, created_at, grant_id, approved_at)
        VALUES ($1, 'access', $3, $4, $5, $6, $7, $9, $10, $11), ($2, 'refresh', $3, $4, $5, $6, $8, $9, $10, $11)`,
       [
@@ -367,9 +387,11 @@ export class OAuthProvider implements OAuthServerProvider {
 
   /** Deletes every token and pending code the client holds for the user; false when it held none. */
   async disconnectClient(userId: string, clientId: string): Promise<boolean> {
-    await this.db.query('DELETE FROM oauth_codes WHERE user_id = $1 AND client_id = $2', [userId, clientId]);
-    const rows = await this.db.query('DELETE FROM oauth_tokens WHERE user_id = $1 AND client_id = $2 RETURNING token_hash', [userId, clientId]);
-    return rows.length > 0;
+    return this.withClientLock(clientId, async tx => {
+      await tx.query('DELETE FROM oauth_codes WHERE user_id = $1 AND client_id = $2', [userId, clientId]);
+      const rows = await tx.query('DELETE FROM oauth_tokens WHERE user_id = $1 AND client_id = $2 RETURNING token_hash', [userId, clientId]);
+      return rows.length > 0;
+    });
   }
 
   /** Expired rows are dead weight; nothing reads them. So is a client registered long ago that holds nothing. */
@@ -402,7 +424,7 @@ function redirectTarget(uri: string): string {
  */
 export function redirectTargetKind(redirectUri: string, knownHosts: string[]): RedirectTargetKind {
   const url = new URL(redirectUri);
-  if (url.protocol === 'http:' && isLoopbackUrl(url)) {
+  if ((url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackUrl(url)) {
     return 'loopback';
   }
   return url.protocol === 'https:' && knownHosts.includes(url.hostname.toLowerCase()) ? 'known' : 'other';

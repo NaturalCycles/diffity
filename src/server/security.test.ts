@@ -19,7 +19,9 @@ import {
   type Fixture,
   type TestServer,
 } from './test/helpers.js';
-import { isPublicAddress } from './outbound.js';
+import type { LookupFunction } from 'node:net';
+import { isPublicAddress, publicLookup } from './outbound.js';
+import { RepoPolicy } from './repo-policy.js';
 
 interface ToolResult {
   isError?: boolean;
@@ -120,6 +122,11 @@ describe('repository copies', () => {
       widgets.sizeKb = 100;
     }
     expect((await call(alice, 'get_diff', { session: created.session })).isError).toBeFalsy();
+  });
+
+  it('should refuse to copy a repository again when GitHub does not describe it', async () => {
+    const policy = new RepoPolicy({ getRepo: async () => null }, { allowedOwners: [], maxRepoMb: 1 });
+    await expect(policy.beforeClone('acme', 'widgets', null)).rejects.toThrow('its size cannot be checked and it is not copied here');
   });
 });
 
@@ -235,6 +242,20 @@ describe('agent credentials after the sign-in rule changes', () => {
   });
 });
 
+describe('revoking beside a refresh', () => {
+  it('should leave the agent without a working token when Revoke and a refresh run at the same time', async () => {
+    const agent = await connectAgent(server.base, aliceCookie, 'Racing Agent');
+    const [refresh] = await Promise.all([
+      token({ grant_type: 'refresh_token', refresh_token: agent.refreshToken, client_id: agent.clientId }),
+      form('/settings/agents/disconnect', { client: agent.clientId }),
+    ]);
+    expect(await mcpStatus(agent.accessToken)).toBe(401);
+    if (refresh.status === 200) {
+      expect(await mcpStatus(refresh.json.access_token as string)).toBe(401);
+    }
+  });
+});
+
 describe('consent page', () => {
   it('should warn about an unknown redirect target and make Cancel the default button', async () => {
     const html = await consentPage('https://attacker.example/cb', 'Claude Code');
@@ -248,7 +269,7 @@ describe('consent page', () => {
   });
 
   it('should show no warning for a loopback or known redirect target', async () => {
-    for (const uri of ['http://127.0.0.1:9/callback', 'https://claude.ai/api/mcp/auth_callback']) {
+    for (const uri of ['http://127.0.0.1:9/callback', 'https://localhost:9/callback', 'https://claude.ai/api/mcp/auth_callback']) {
       const html = await consentPage(uri, 'Claude');
       expect(html).not.toContain('class="warning"');
       const buttons = [...html.matchAll(/name="decision" value="(\w+)"/g)].map(match => match[1]);
@@ -344,6 +365,20 @@ describe('public addresses', () => {
     ['not an address', false],
   ])('should judge %s as public: %s', (address, expected) => {
     expect(isPublicAddress(address)).toBe(expected);
+  });
+});
+
+describe('the lookup of an outbound connection', () => {
+  const resolveTo = (address: string): LookupFunction => (_hostname, _options, callback) => callback(null, address, 4);
+  const lookedUp = (lookup: LookupFunction) =>
+    new Promise<string>(resolve => lookup('routine.example', {}, (err, address) => resolve(err ? err.message : String(address))));
+
+  it('should fail when the host resolves to a private address', async () => {
+    expect(await lookedUp(publicLookup(resolveTo('10.0.0.5')))).toBe('routine.example resolves to 10.0.0.5, which is not a public address');
+  });
+
+  it('should pass a public address on', async () => {
+    expect(await lookedUp(publicLookup(resolveTo('1.1.1.1')))).toBe('1.1.1.1');
   });
 });
 
