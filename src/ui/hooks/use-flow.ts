@@ -7,7 +7,7 @@ import { onPrReadKey } from '../lib/flow-progress.js'
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode } from '../lib/review-mode.js'
 import type { ReviewMode } from '../lib/review-mode.js'
 import { isReviewOutstanding } from '../lib/review-status.js'
-import { useDecisions } from './use-decisions.js'
+import type { ReaderDecisions } from './use-decisions.js'
 
 /** Where the diff should open when the flow hands the reader over to it. */
 export interface DiffTarget {
@@ -212,21 +212,18 @@ export type ChangesScreen = { seenKey: string } | null
  * the "What changed" screen comes before the brief, opens by itself on the brief until it has been
  * seen once, and `next` goes from it to the brief. Whether it opens is settled once, from the
  * decisions known when the brief would first show, so an answer from the server that comes later
- * never changes the screen. `earlierSessions` are the reader's older sessions of the same pull
- * request, whose decisions a first visit starts from.
+ * never changes the screen.
  */
 export function useFlow(
-  sessionId: string,
+  { decided, changeDecision }: ReaderDecisions,
   items: FlowItem[],
   onPr: OnPrThreads = NO_ON_PR_THREADS,
   changes: ChangesScreen = null,
-  earlierSessions: readonly string[] = [],
 ) {
   const { keys: onPrKeys, readKey } = onPr
   const [searchParams, setSearchParams] = useSearchParams()
   const at = searchParams.get(AT_PARAM)
   const screen = useMemo(() => screenAt(at), [at])
-  const { decided, changeDecision } = useDecisions(sessionId, earlierSessions)
   const seenKey = changes?.seenKey ?? null
   const changesUnseen = seenKey !== null && !decided.has(seenKey)
   /** The "What changed" screen for which it is settled whether it opens by itself. */

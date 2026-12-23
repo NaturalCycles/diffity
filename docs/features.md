@@ -204,6 +204,8 @@ runs all of them.
 - [ ] Decisions made before the server kept any are uploaded once. — session-decisions.test.ts: "should upload the ones made before the server kept any, once"
 - [ ] Decisions made in two browsers before the server kept any are all kept. — session-decisions.test.ts: "should keep the old ones of two browsers that decided different items"
 - [ ] A decision the server did not take is sent again on the next page load. — session-decisions.test.ts: "should send a failed change again on the next page load, on top of what the server holds by then"
+- [ ] Decisions the server did not take yet go along to a newer session of the pull request. — session-decisions.test.ts: "should send the unsent changes of an earlier session on a first visit to the newer one"
+- [ ] Two users of one browser do not see or send each other's decisions on a shared session. — session-decisions.test.ts: "should neither show nor send another user’s cached decisions and unsent changes, and keep them for that user"
 - [ ] The flow and the post dialog show the same decisions. — diff-page-smoke.test.tsx: "should be the same ones, also after another browser changed them"
 - [ ] On a decision, Question the author (or `q`) saves a comment on the step's lines. — flow-page.test.tsx: "opens the comment form on Question the author, and saves a thread on the step’s range before moving on"
 - [ ] On a decision, Ask the agent asks about the step's lines and keeps it undecided. — flow-page.test.tsx: "asks the agent about the step on its lines, and stays on it undecided"

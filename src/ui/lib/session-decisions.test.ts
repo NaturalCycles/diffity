@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DecisionsUpdate } from '../../shared/api/index.js'
 import { bodyText } from '../test/wire.js'
-import { loadCachedDecisions, loadDecided, saveDecided } from './flow-progress.js'
+import {
+  decisionsCacheKey,
+  loadCachedDecisions,
+  loadDecided,
+  saveDecided,
+} from './flow-progress.js'
 import { SessionDecisions } from './session-decisions.js'
 
 /** The row the stubbed server holds. */
@@ -121,7 +126,7 @@ describe('the decisions of a session', () => {
     expect(stored).toEqual(keys)
   })
 
-  it('should drop cached ones that were in step with the server when it has none, as another user’s', async () => {
+  it('should not upload cached ones that were merged before, also when the server has none', async () => {
     saveDecided('s1', ['finding:theirs'], { synced: true })
     const decisions = open()
     await settled()
@@ -181,6 +186,68 @@ describe('the decisions of a session', () => {
     expect(patches).toEqual([{ add: ['finding:a'], remove: ['finding:old'] }])
     expect(shown(reloaded)).toEqual(['finding:elsewhere', 'finding:a'])
     expect(loadCachedDecisions('s1', []).unsent).toEqual(new Map())
+  })
+
+  it('should send the unsent changes of an earlier session on a first visit to the newer one', async () => {
+    const older = 'older'
+    saveDecided(older, ['finding:kept', 'finding:offline'], {
+      synced: true,
+      changed: [
+        ['finding:offline', true],
+        ['finding:undone', false],
+      ],
+    })
+    // The older row as the server has it, without the changes it never got, copied to the newer session.
+    stored = ['finding:kept', 'finding:undone']
+    const decisions = open([older])
+    await settled()
+
+    expect(patches).toEqual([{ add: ['finding:offline'], remove: ['finding:undone'] }])
+    expect(shown(decisions)).toEqual(['finding:kept', 'finding:offline'])
+    expect(stored).toEqual(['finding:kept', 'finding:offline'])
+  })
+
+  it('should neither show nor send another user’s cached decisions and unsent changes, and keep them for that user', async () => {
+    stored = ['finding:a']
+    const alices = open([], 'alice')
+    await settled()
+    down = true
+    alices.change('finding:b', true)
+    await settled()
+    close()
+
+    down = false
+    stored = null
+    const bobs = open([], 'bob')
+    expect(shown(bobs)).toEqual([])
+    await settled()
+    bobs.change('finding:c', true)
+    await settled()
+    expect(patches).toEqual([{ add: ['finding:c'], remove: [] }])
+    expect(stored).toEqual(['finding:c'])
+    close()
+
+    stored = ['finding:a']
+    const again = open([], 'alice')
+    expect(shown(again)).toEqual(['finding:a', 'finding:b'])
+    await settled()
+    expect(stored).toEqual(['finding:a', 'finding:b'])
+  })
+
+  it('should give old cached ones that name no user to the first user who opens the session, and to nobody after', async () => {
+    saveDecided('s1', ['finding:old'])
+    const alices = open([], 'alice')
+    await settled()
+    expect(shown(alices)).toEqual(['finding:old'])
+    expect(stored).toEqual(['finding:old'])
+    expect(loadDecided(decisionsCacheKey('s1', 'alice'))).toEqual(new Set(['finding:old']))
+    close()
+
+    stored = null
+    const bobs = open([], 'bob')
+    expect(shown(bobs)).toEqual([])
+    await settled()
+    expect(stored).toBeNull()
   })
 
   it('should upload the old ones before a change when the first read failed', async () => {
@@ -261,8 +328,8 @@ describe('the decisions of a session', () => {
 })
 
 /** Opens the session as a page load does; `close` leaves the page. */
-function open(earlierSessions: string[] = []): SessionDecisions {
-  const decisions = new SessionDecisions('s1', earlierSessions)
+function open(earlierSessions: string[] = [], userId: string | null = null): SessionDecisions {
+  const decisions = new SessionDecisions('s1', earlierSessions, userId)
   close = decisions.subscribe(() => {})
   return decisions
 }

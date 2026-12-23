@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { DiffResponse, RepoInfoResponse } from '../../../shared/api/index.js'
 import type { CommentActions } from '../../hooks/use-comment-actions.js'
+import { useDecisions } from '../../hooks/use-decisions.js'
 import type { FlowReview } from '../../hooks/use-flow-review.js'
 import { useFlowSectionOrder } from '../../hooks/use-flow-section-order.js'
 import { useFlow } from '../../hooks/use-flow.js'
@@ -175,7 +176,8 @@ export function FlowPage(props: FlowPageProps) {
       ),
     [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
   )
-  const flow = useFlow(sessionId, items, onPrThreads, changesScreen, info.earlierSessions)
+  const decisions = useDecisions(sessionId, info.earlierSessions, info.viewerId)
+  const flow = useFlow(decisions, items, onPrThreads, changesScreen)
   const briefShown = flow.screen.kind === 'brief'
   useEffect(() => {
     onBriefShown?.(briefShown)

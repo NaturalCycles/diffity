@@ -25,6 +25,8 @@ interface GitHubDialogProps {
   sessionId: string | null
   /** The reader's older sessions of the same pull request, whose decisions carry over as they do in the flow. */
   earlierSessions?: readonly string[]
+  /** The signed-in user's id. */
+  viewerId?: string
   /** An agent is still writing findings, so the review is not ready to post. */
   reviewInProgress?: boolean
   onPulled: () => void
@@ -32,8 +34,16 @@ interface GitHubDialogProps {
 }
 
 export function GitHubDialog(props: GitHubDialogProps) {
-  const { details, threads, sessionId, earlierSessions, reviewInProgress, onPulled, onClose } =
-    props
+  const {
+    details,
+    threads,
+    sessionId,
+    earlierSessions,
+    viewerId,
+    reviewInProgress,
+    onPulled,
+    onClose,
+  } = props
   const readOnly = useReadOnly()
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
   const { commentCount } = details
@@ -53,7 +63,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
     },
   })
   const { submittable, chosen, canSubmit, movedTo, submitting, updating, setUndecided } = review
-  const { decided } = useDecisions(sessionId, earlierSessions)
+  const { decided } = useDecisions(sessionId, earlierSessions, viewerId)
   // The same rule as the flow's post screen: an agent's finding the reader has not kept is unchecked until they check it.
   useEffect(() => {
     setUndecided(readOnly || !sessionId ? new Set<string>() : undecidedFindingIds(threads, decided))

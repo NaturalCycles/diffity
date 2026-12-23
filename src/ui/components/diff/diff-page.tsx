@@ -107,7 +107,7 @@ export function DiffPage() {
   const sessionId = info?.sessionId ?? null
   const reviewsEnabled = sessionId !== null
   // Asked for with the threads and the walkthroughs, so the flow usually opens with the server's answer.
-  useDecisions(sessionId, info?.earlierSessions)
+  useDecisions(sessionId, info?.earlierSessions, info?.viewerId)
   // A guest sees another user's session through its link and changes nothing on it.
   const readOnly = info?.access === 'guest'
   const [githubDetails, setGithubDetails] = useState<GitHubDetails | null>(null)
@@ -726,6 +726,7 @@ export function DiffPage() {
       agentWorking={liveStatus?.working ?? 0}
       sessionId={sessionId}
       earlierSessions={info?.earlierSessions}
+      viewerId={info?.viewerId}
       onGitHubPulled={refreshAfterPost}
       mode={hasFiles ? review.mode : 'diff'}
       onModeChange={hasFiles ? review.setMode : undefined}

@@ -12,7 +12,7 @@ import type {
   Tour,
 } from '../../../shared/api/index.js'
 import { parseDiff } from '../../../shared/parser/index.js'
-import { saveDecided } from '../../lib/flow-progress.js'
+import { loadDecided, saveDecided } from '../../lib/flow-progress.js'
 import { bodyText, makeThread, makeComment, requestUrl } from '../../test/wire.js'
 import { DiffPage } from './diff-page.js'
 
@@ -565,7 +565,11 @@ describe('the decisions in the flow and in the post dialog', () => {
       }
       if (pathname === '/api/info') {
         return Promise.resolve(
-          Response.json({ ...info, github: { owner: 'acme', repo: 'widgets' } }),
+          Response.json({
+            ...info,
+            github: { owner: 'acme', repo: 'widgets' },
+            viewerId: 'reader',
+          }),
         )
       }
       if (pathname === '/api/github/details') {
@@ -592,6 +596,8 @@ describe('the decisions in the flow and in the post dialog', () => {
         await screen.findByRole('button', { name: /Keep for the PR/ }, { timeout: 4000 }),
       )
       await waitFor(() => expect(decided).toEqual(['finding:t1']))
+      expect(loadDecided('reader/s1')).toEqual(new Set(['finding:t1']))
+      expect(loadDecided('s1')).toEqual(new Set())
 
       fireEvent.click(screen.getByRole('button', { name: 'Diff' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Post review…' }))

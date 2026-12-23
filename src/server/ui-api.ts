@@ -234,7 +234,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.get(
     '/info',
-    handle(async ({ session, access }, _req, res) => {
+    handle(async ({ user, session, access }, _req, res) => {
       const guest = access === 'guest'
       res.json({
         name: `${session.owner}/${session.repo}`,
@@ -251,6 +251,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         headSha: session.headSha,
         update: await service.reviewUpdate(session),
         earlierSessions: await earlierSessions(session, access),
+        viewerId: user.id,
         access,
         ...(guest ? { sharedBy: (await users.get(session.userId))?.name ?? 'another user' } : {}),
       } satisfies RepoInfoResponse)

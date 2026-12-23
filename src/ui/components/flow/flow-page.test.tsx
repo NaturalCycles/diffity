@@ -2909,9 +2909,9 @@ describe('a review updated for a newer head', () => {
   it('should stay on the brief when the server already knows the "What changed" screen was seen', async () => {
     serverDecided = ['changes:bbbbbbb', 'finding:kept']
     // As on the page: the decisions are asked for before the threads and walkthroughs let the flow show.
-    const leave = sessionDecisions('s1', []).subscribe(() => {})
+    const leave = sessionDecisions('s1', [], null).subscribe(() => {})
     try {
-      await waitFor(() => expect(sessionDecisions('s1', []).snapshot().size).toBe(2))
+      await waitFor(() => expect(sessionDecisions('s1', [], null).snapshot().size).toBe(2))
       const router = mount({ threads: carriedThreads, infoExtra: updated() })
 
       expect(current()).toBe('Brief')

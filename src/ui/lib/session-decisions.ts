@@ -1,7 +1,7 @@
 import { MAX_DECISION_KEYS_PER_REQUEST } from '../../shared/api/index.js'
 import type { DecisionsUpdate } from '../../shared/api/index.js'
 import { apiPath } from './base.js'
-import { loadCachedDecisions, saveDecided } from './flow-progress.js'
+import { decisionsCacheKey, loadCachedDecisions, saveDecided } from './flow-progress.js'
 
 /**
  * The reader's decisions on one session, as every part of the page shows them. The server holds
@@ -14,7 +14,8 @@ import { loadCachedDecisions, saveDecided } from './flow-progress.js'
  */
 export class SessionDecisions {
   private decided: ReadonlySet<string>
-  /** The cached copy came from the server or was taken by it, so it is not old data to upload. */
+  private readonly cacheKey: string
+  /** The cached copy was merged into what the server holds on an earlier visit, so it is not merged again. */
   private readonly cacheSynced: boolean
   /** Key to whether it was decided (true) or taken back (false). */
   private readonly unsent: Map<string, boolean>
@@ -25,11 +26,9 @@ export class SessionDecisions {
   private syncing = false
   private readonly listeners = new Set<() => void>()
 
-  constructor(
-    private readonly sessionId: string,
-    earlierSessionIds: readonly string[],
-  ) {
-    const cached = loadCachedDecisions(sessionId, earlierSessionIds)
+  constructor(sessionId: string, earlierSessionIds: readonly string[], userId: string | null) {
+    this.cacheKey = decisionsCacheKey(sessionId, userId)
+    const cached = loadCachedDecisions(sessionId, earlierSessionIds, userId)
     this.decided = cached.decided
     this.cacheSynced = cached.synced
     this.unsent = cached.unsent
@@ -40,7 +39,7 @@ export class SessionDecisions {
   /** While anyone is subscribed, the decisions are read again each time the window gets the focus. */
   readonly subscribe = (listener: () => void): (() => void) => {
     if (this.listeners.size === 0) {
-      openSessions.set(this.sessionId, this)
+      openSessions.set(this.cacheKey, this)
       globalThis.addEventListener('focus', this.refresh)
       document.addEventListener('visibilitychange', this.refreshIfVisible)
       this.refresh()
@@ -49,7 +48,7 @@ export class SessionDecisions {
     return () => {
       this.listeners.delete(listener)
       if (this.listeners.size === 0) {
-        openSessions.delete(this.sessionId)
+        openSessions.delete(this.cacheKey)
         globalThis.removeEventListener('focus', this.refresh)
         document.removeEventListener('visibilitychange', this.refreshIfVisible)
       }
@@ -64,7 +63,7 @@ export class SessionDecisions {
     }
     this.unsent.set(key, isDecided)
     this.show(withChanges(this.decided, [[key, isDecided]]))
-    saveDecided(this.sessionId, this.decided, { changed: [[key, isDecided]] })
+    saveDecided(this.cacheKey, this.decided, { changed: [[key, isDecided]] })
     void this.sync()
   }
 
@@ -139,7 +138,7 @@ export class SessionDecisions {
 
   private accept(stored: string[], sent: [string, boolean][] = []): void {
     this.show(withChanges(new Set(stored), this.unsent))
-    saveDecided(this.sessionId, this.decided, { synced: true, changed: this.unsent, sent })
+    saveDecided(this.cacheKey, this.decided, { synced: true, changed: this.unsent, sent })
   }
 
   /** Keeps the shown set when nothing in it changed, so that what depends on it does not run again. */
@@ -154,20 +153,25 @@ export class SessionDecisions {
   }
 }
 
-/** The sessions whose decisions the page shows, so that all its parts share one state. */
+/** The decisions the page shows, by cache key, so that all its parts share one state. */
 const openSessions = new Map<string, SessionDecisions>()
 
-/** `earlierSessionIds` are the reader's older sessions of the same pull request, newest first. */
+/**
+ * `earlierSessionIds` are the reader's older sessions of the same pull request, newest first.
+ * `userId` is the signed-in user's.
+ */
 export function sessionDecisions(
   sessionId: string,
   earlierSessionIds: readonly string[],
+  userId: string | null,
 ): SessionDecisions {
-  const open = openSessions.get(sessionId)
+  const cacheKey = decisionsCacheKey(sessionId, userId)
+  const open = openSessions.get(cacheKey)
   if (open) {
     return open
   }
-  const created = new SessionDecisions(sessionId, earlierSessionIds)
-  openSessions.set(sessionId, created)
+  const created = new SessionDecisions(sessionId, earlierSessionIds, userId)
+  openSessions.set(cacheKey, created)
   return created
 }
 
