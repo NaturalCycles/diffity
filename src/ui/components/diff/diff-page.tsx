@@ -5,6 +5,7 @@ import type { ReviewResult } from '../../../shared/api/index.js'
 import { useAnswerAlerts } from '../../hooks/use-answer-alerts.js'
 import { useAutoPull } from '../../hooks/use-auto-pull.js'
 import { useCommentActions } from '../../hooks/use-comment-actions.js'
+import { useDecisions } from '../../hooks/use-decisions.js'
 import { useDiff } from '../../hooks/use-diff.js'
 import { useFlowReview } from '../../hooks/use-flow-review.js'
 import { useReviewMode, useReviewWaiting } from '../../hooks/use-flow.js'
@@ -105,6 +106,8 @@ export function DiffPage() {
 
   const sessionId = info?.sessionId ?? null
   const reviewsEnabled = sessionId !== null
+  // Asked for with the threads and the walkthroughs, so the flow usually opens with the server's answer.
+  useDecisions(sessionId, info?.earlierSessions)
   // A guest sees another user's session through its link and changes nothing on it.
   const readOnly = info?.access === 'guest'
   const [githubDetails, setGithubDetails] = useState<GitHubDetails | null>(null)

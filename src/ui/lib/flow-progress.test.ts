@@ -4,7 +4,7 @@ import type { Finding } from './findings.js'
 import {
   evictOldest,
   loadDecided,
-  loadDecidedOrEarlier,
+  loadCachedDecisions,
   onPrReadKey,
   saveDecided,
 } from './flow-progress.js'
@@ -39,16 +39,16 @@ describe('flow progress in localStorage', () => {
       'old',
       's1',
     ])
-    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set())
+    expect(loadCachedDecisions('s1', ['old']).decided).toEqual(new Set())
   })
 
   it('keeps an empty set carried from an earlier session, whatever is decided there later', () => {
     saveDecided('old', ['finding:a'])
     saveDecided('old', [])
-    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set())
+    expect(loadCachedDecisions('s1', ['old']).decided).toEqual(new Set())
 
     saveDecided('old', ['finding:a'])
-    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set())
+    expect(loadCachedDecisions('s1', ['old']).decided).toEqual(new Set())
   })
 
   it('writes nothing for a session that never had a decision', () => {
@@ -56,7 +56,7 @@ describe('flow progress in localStorage', () => {
 
     expect(store.has('diffity-flow')).toBe(false)
     saveDecided('old', ['finding:a'])
-    expect(loadDecidedOrEarlier('s1', ['old'])).toEqual(new Set(['finding:a']))
+    expect(loadCachedDecisions('s1', ['old']).decided).toEqual(new Set(['finding:a']))
   })
 
   it('reads garbage, another version or a wrong shape as nothing decided', () => {

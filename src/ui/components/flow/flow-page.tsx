@@ -274,7 +274,7 @@ export function FlowPage(props: FlowPageProps) {
     }
   }, [edit, commentActions])
 
-  /** Keeping a finding keeps it as the reader last worded it. Agreeing to a step is only marked in the browser. */
+  /** Keeping a finding keeps it as the reader last worded it. Agreeing to a step only marks it decided for the reader. */
   const keep = useCallback(() => {
     if (current && readOnly && current.kind === 'finding') {
       toast.info(READ_ONLY_KEY_NOTE)
@@ -603,7 +603,6 @@ export function FlowPage(props: FlowPageProps) {
               onPr={onPr.length}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               decided={decidedCounts}
-              savedInBrowser={!readOnly}
               details={githubDetails}
               reviewInProgress={reviewInProgress}
               leaving={leaving}

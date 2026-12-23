@@ -3,6 +3,7 @@ import type { Request, Response, Router } from 'express'
 import {
   isThreadStatus,
   parseCreateThreadRequest,
+  parseDecisionsUpdate,
   parseDeleteThreadsRequest,
   parseEditCommentRequest,
   parsePreferencesUpdate,
@@ -17,6 +18,8 @@ import type {
   FileContentResponse,
   AdvanceResponse,
   CopySessionResponse,
+  DecisionsResponse,
+  DecisionsUpdateResponse,
   LiveStatusResponse,
   ParseResult,
   RepoInfoResponse,
@@ -27,6 +30,7 @@ import type {
   Comment,
 } from '../shared/api/index.js'
 import { splitLines } from './anchor.js'
+import type { Decisions } from './decisions.js'
 import type { Live } from './live.js'
 import { requestReview, requestUpdateIfDue } from './review-request.js'
 import { UnknownStepError } from './reviews.js'
@@ -41,20 +45,24 @@ export interface UiApiDeps {
   live: Live
   routine: Routine
   users: Users
+  decisions: Decisions
   userFor: (req: Request) => Promise<User | null>
 }
 
 interface Scoped {
   user: User
   session: ReviewSessionRecord
-  /** A guest reads the session's data as its owner and may change nothing but make a copy. */
+  /** A guest reads the session's data as its owner and may change nothing of it; see `GUEST_WRITES`. */
   access: SessionAccess
 }
 
 export const READ_ONLY_MESSAGE = 'This session is shared with you read-only. Copy it to work on it.'
 
-/** The one request a guest may make other than a read. */
-const GUEST_WRITE = { method: 'POST', path: '/copy' }
+/** What a guest may send other than a read: a copy goes to a session of their own, and their decisions are theirs. */
+const GUEST_WRITES = [
+  { method: 'POST', path: '/copy' },
+  { method: 'PATCH', path: '/decisions' },
+]
 
 function fail(
   res: Response,
@@ -75,7 +83,7 @@ function parsed<T>(res: Response, result: ParseResult<T>): T | null {
 
 /** The `/api/*` subset the review UI needs, scoped to one session of the signed-in user. */
 export function uiApiRouter(deps: UiApiDeps): Router {
-  const { service, live, routine, users } = deps
+  const { service, live, routine, users, decisions } = deps
   const reviews = service.reviews
   const router = express.Router({ mergeParams: true })
   router.use(express.json({ limit: '2mb' }))
@@ -99,7 +107,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     return (
       req.method !== 'GET' &&
       req.method !== 'HEAD' &&
-      !(req.method === GUEST_WRITE.method && req.path === GUEST_WRITE.path)
+      !GUEST_WRITES.some(write => req.method === write.method && req.path === write.path)
     )
   }
 
@@ -159,6 +167,14 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     if (!(await live.status(user.id, session.id)).listening) {
       await routine.fire(user.id, session, 'ask')
     }
+  }
+
+  /** The earlier sessions are the owner's, so a guest is told of none. */
+  async function earlierSessions(
+    session: ReviewSessionRecord,
+    access: SessionAccess,
+  ): Promise<string[]> {
+    return access === 'guest' ? [] : service.earlierSessions(session)
   }
 
   function sessionMatches(res: Response, session: ReviewSessionRecord, asked: unknown): boolean {
@@ -234,10 +250,33 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         postedReview: session.postedReview,
         headSha: session.headSha,
         update: await service.reviewUpdate(session),
-        earlierSessions: guest ? [] : await service.earlierSessions(session),
+        earlierSessions: await earlierSessions(session, access),
         access,
         ...(guest ? { sharedBy: (await users.get(session.userId))?.name ?? 'another user' } : {}),
       } satisfies RepoInfoResponse)
+    }),
+  )
+
+  router.get(
+    '/decisions',
+    handle(async ({ user, session, access }, _req, res) => {
+      const earlier = await earlierSessions(session, access)
+      res.json({
+        decided: await decisions.load(user.id, session.id, earlier),
+      } satisfies DecisionsResponse)
+    }),
+  )
+
+  router.patch(
+    '/decisions',
+    handle(async ({ user, session, access }, req, res) => {
+      const update = parsed(res, parseDecisionsUpdate(req.body))
+      if (update) {
+        const earlier = await earlierSessions(session, access)
+        res.json({
+          decided: await decisions.update(user.id, session.id, earlier, update),
+        } satisfies DecisionsUpdateResponse)
+      }
     }),
   )
 

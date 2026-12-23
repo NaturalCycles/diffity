@@ -11,6 +11,9 @@ interface FlowEntry {
   seq: number
   /** The keys of the flow items the reader has decided on. */
   decided: string[]
+  /** Absent in entries from before the server kept decisions; see `CachedDecisions`. */
+  synced?: boolean
+  unsent?: Record<string, boolean>
 }
 
 interface FlowStore {
@@ -40,56 +43,106 @@ export function changesSeenKey(headSha: string): string {
   return `changes:${headSha.slice(0, 7)}`
 }
 
+/** The browser's copy of the reader's decisions on a session. */
+export interface CachedDecisions {
+  decided: Set<string>
+  /** False for decisions the server never held, such as those from before it kept any. */
+  synced: boolean
+  /** The changes the server has not taken yet: the key, and whether it was decided or taken back. */
+  unsent: Map<string, boolean>
+}
+
 /**
- * The decisions kept for the session. On a first visit, with nothing kept for it yet, they are the
- * ones kept for the newest of `earlierSessionIds` that has any, so decisions made at an older head
- * of the pull request carry to the newer one however the reader got there. They are then kept for
- * this session too.
+ * The copy kept for the session. On a first visit, with nothing kept for it yet, it is the one kept
+ * for the newest of `earlierSessionIds` that has any, as on the server, so decisions made at an
+ * older head of the pull request carry to the newer one. They are then kept for this session too.
  */
-export function loadDecidedOrEarlier(
+export function loadCachedDecisions(
   sessionId: string,
   earlierSessionIds: readonly string[],
-): Set<string> {
+): CachedDecisions {
   const { entries } = readStore()
-  if (entries[sessionId]) {
-    return loadDecided(sessionId)
+  const earlier = entries[sessionId] ? undefined : earlierSessionIds.find(id => entries[id])
+  if (earlier !== undefined) {
+    const decided = decidedOf(entries[earlier])
+    const synced = entries[earlier].synced === true
+    writeDecided(sessionId, decided, { synced }, true)
+    return { decided, synced, unsent: new Map() }
   }
-  const earlier = earlierSessionIds.find(id => entries[id])
-  if (earlier === undefined) {
-    return new Set()
+  const entry = entries[sessionId]
+  return {
+    decided: decidedOf(entry),
+    synced: entry?.synced === true,
+    unsent: new Map(Object.entries(entry?.unsent ?? {})),
   }
-  const decided = loadDecided(earlier)
-  writeDecided(sessionId, decided, true)
-  return decided
 }
 
-/** Which items of a session's review flow the reader has decided on, kept in this browser only. */
+/** Which items of a session's review flow this browser's copy holds as decided. */
 export function loadDecided(sessionId: string): Set<string> {
-  const decided = readStore().entries[sessionId]?.decided
-  return new Set(Array.isArray(decided) ? decided.filter(key => typeof key === 'string') : [])
+  return decidedOf(readStore().entries[sessionId])
 }
 
-export function saveDecided(sessionId: string, decided: Iterable<string>): void {
-  writeDecided(sessionId, decided, false)
+interface SaveOptions {
+  /** Marks the copy as in step with the server; without it the mark stays as it was. */
+  synced?: boolean
+  /** Changes to keep as unsent. */
+  changed?: Iterable<[string, boolean]>
+  /** Changes the server has taken. One that was reversed since stays unsent. */
+  sent?: Iterable<[string, boolean]>
+}
+
+export function saveDecided(
+  sessionId: string,
+  decided: Iterable<string>,
+  opt: SaveOptions = {},
+): void {
+  writeDecided(sessionId, decided, opt, false)
+}
+
+function decidedOf(entry: FlowEntry | undefined): Set<string> {
+  const decided = entry?.decided
+  return new Set(Array.isArray(decided) ? decided.filter(key => typeof key === 'string') : [])
 }
 
 /**
  * An emptied entry is kept, so that a session whose last decision was taken back is not read as a first visit.
  * `always` writes an empty entry for a session that has none too, for decisions carried from an earlier session.
+ * The unsent changes are read again before the write, since another tab may have added some.
  */
-function writeDecided(sessionId: string, decided: Iterable<string>, always: boolean): void {
+function writeDecided(
+  sessionId: string,
+  decided: Iterable<string>,
+  opt: SaveOptions,
+  always: boolean,
+): void {
   try {
     const store = readStore()
+    const previous = store.entries[sessionId]
+    const unsent = new Map(Object.entries(previous?.unsent ?? {}))
+    for (const [key, isDecided] of opt.sent ?? []) {
+      if (unsent.get(key) === isDecided) {
+        unsent.delete(key)
+      }
+    }
+    for (const [key, isDecided] of opt.changed ?? []) {
+      unsent.set(key, isDecided)
+    }
     const keys = [...decided]
-    if (keys.length === 0 && !always && !store.entries[sessionId]) {
+    if (keys.length === 0 && unsent.size === 0 && !always && !previous) {
       return
     }
     store.seq += 1
-    store.entries[sessionId] = { updatedAt: Date.now(), seq: store.seq, decided: keys }
+    store.entries[sessionId] = {
+      updatedAt: Date.now(),
+      seq: store.seq,
+      decided: keys,
+      synced: opt.synced ?? previous?.synced ?? false,
+      unsent: Object.fromEntries(unsent),
+    }
     store.entries = evictOldest(store.entries)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
   } catch {
-    // Storage full, disabled, or unavailable: the progress lasts until the page reloads.
+    // Storage full, disabled, or unavailable: the page keeps the decisions and still sends them.
   }
 }
 

@@ -336,6 +336,20 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_oauth_tokens_grant ON oauth_tokens(grant_id);
     `,
   },
+  {
+    version: 17,
+    // The user is the one who decided, who for a shared session is not the session's owner.
+    sql: `
+      CREATE TABLE flow_decisions (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        decided TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, session_id)
+      );
+      CREATE INDEX idx_flow_decisions_session ON flow_decisions(session_id);
+    `,
+  },
 ]
 
 /** Any constant; two instances starting together take turns migrating. */

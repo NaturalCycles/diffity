@@ -75,8 +75,8 @@ reason.
 - Every session, thread, comment and tour belongs to one user: a store query takes the user id, and
   another user's id answers as not found. The one exception is `ReviewService.viewSession`: a user
   whose GitHub token can read the repository sees another user's session read-only by its full id,
-  and the UI API refuses every request of theirs but reads and `POST /copy`. Keep the isolation
-  tests passing.
+  and the UI API refuses every request of theirs but reads, `POST /copy` and `PATCH /decisions`,
+  which changes only their own decisions. Keep the isolation tests passing.
 - Schema changes are new numbered migrations in `src/server/db.ts`; never edit an applied one.
 - Every user-visible change adds an entry at the top of `src/server/changelog.ts` in the same pull
   request, with the next id: a title of a few words and one or two terse plain sentences on what it

@@ -54,6 +54,7 @@ describe('migrations', () => {
         'live_requests',
         'live_tokens',
         'automation_tokens',
+        'flow_decisions',
         'schema_version',
       ]),
     )

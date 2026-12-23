@@ -125,11 +125,7 @@ describe('the comments to post', () => {
     const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/a.ts:10' })
     expect(box.checked).toBe(false)
     expect(screen.getByText('not decided')).toBeTruthy()
-    expect(
-      screen.getByText(
-        'Findings you have not kept are not checked. Your decisions are saved in this browser only.',
-      ),
-    ).toBeTruthy()
+    expect(screen.getByText('Findings you have not kept are not checked.')).toBeTruthy()
   })
 
   it('should check an agent finding the reader kept in an earlier session of the pull request', () => {

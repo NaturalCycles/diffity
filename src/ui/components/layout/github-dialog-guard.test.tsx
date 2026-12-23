@@ -107,9 +107,12 @@ describe('the comments already on the pull request', () => {
   it('should pull them into the session from Pull from PR, and have the page read the session again', async () => {
     const requests: { path: string; method: string; body: string }[] = []
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = requestUrl(input)
+      const path = new URL(requestUrl(input), 'http://localhost').pathname
+      if (path === '/api/decisions') {
+        return Promise.resolve(Response.json({ decided: ['finding:t1'] }))
+      }
       requests.push({
-        path: new URL(url, 'http://localhost').pathname,
+        path,
         method: init?.method ?? 'GET',
         body: bodyText(init),
       })
