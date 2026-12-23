@@ -10,6 +10,7 @@ import { isAllowedEmail } from './config.js'
 import type { Config } from './config.js'
 import { openDb } from './db.js'
 import type { Db } from './db.js'
+import { Decisions } from './decisions.js'
 import { Mirrors, githubRemoteUrl } from './git.js'
 import type { RemoteUrlBuilder } from './git.js'
 import { GitHubAppAccess, GitHubAppBot } from './github-app.js'
@@ -113,6 +114,7 @@ export async function startServer(
     service,
     live,
     routine,
+    decisions: new Decisions(db),
     devLogin: config.devLogin ? new DevLoginProvider(config) : null,
     iap: config.iapAudience
       ? new IapLogin({ ...config, iapAudience: config.iapAudience }, overrides.iapKeys)

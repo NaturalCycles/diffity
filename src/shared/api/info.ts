@@ -40,9 +40,11 @@ export interface RepoInfoResponse {
   update?: ReviewUpdate | null
   /**
    * The ids of the user's sessions of the same pull request created before this one, newest first.
-   * The flow takes the reader's decisions from the newest of them on a first visit.
+   * On a first visit the reader's decisions start as those of the newest of them that has any.
    */
   earlierSessions?: string[]
+  /** The signed-in user's id, which keeps the browser's copies of several users' decisions apart. */
+  viewerId?: string
   /** `guest`: the signed-in user opened another user's session through its link and sees it read-only. */
   access?: SessionAccess
   /** For a guest: the display name of the user the session belongs to. */

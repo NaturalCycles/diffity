@@ -322,6 +322,12 @@ describe('deleting sessions not updated for a while', () => {
       `INSERT INTO live_tokens (token_hash, user_id, session_id, expires_at, scope) VALUES ('t', $1, $2, $3, 'session')`,
       [alice, old.id, NOW + DAY_MS],
     )
+    await db.query('INSERT INTO flow_decisions VALUES ($1, $2, $3, $4)', [
+      alice,
+      old.id,
+      '[]',
+      iso(0),
+    ])
     await db.query('UPDATE threads SET updated_at = $1 WHERE id = $2', [iso(30), thread.id])
     await db.query('UPDATE comments SET created_at = $1', [iso(30)])
     await db.query('UPDATE tours SET created_at = $1', [iso(30)])
@@ -336,6 +342,7 @@ describe('deleting sessions not updated for a while', () => {
       'tour_steps',
       'live_requests',
       'live_tokens',
+      'flow_decisions',
     ]) {
       expect({ table, rows: (await db.query(`SELECT 1 FROM ${table}`)).length }).toEqual({
         table,

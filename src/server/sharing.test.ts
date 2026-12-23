@@ -327,11 +327,13 @@ describe('a session shared by its link', () => {
     const owner = (await api(`${base}/info`, { cookie: aliceCookie })).body as RepoInfoResponse
     expect(owner.access).toBe('owner')
     expect(owner.sharedBy).toBeUndefined()
+    expect(owner.viewerId).toBe(aliceId)
     expect(info).toMatchObject({
       access: 'guest',
       sharedBy: (await server.users.get(aliceId))!.name,
       sessionId: session.id,
       earlierSessions: [],
+      viewerId: bobId,
       fileGroups: owner.fileGroups,
       review: owner.review,
       postedReview: owner.postedReview,

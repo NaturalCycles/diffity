@@ -3,10 +3,11 @@ import { useSearchParams } from 'react-router'
 import type { ReviewRun } from '../../shared/api/index.js'
 import { firstItemKey, nextItemKey, nextToDecideKey, previousItemKey } from '../lib/flow-items.js'
 import type { FlowItem, FlowItemKind } from '../lib/flow-items.js'
-import { loadDecidedOrEarlier, onPrReadKey, saveDecided } from '../lib/flow-progress.js'
+import { onPrReadKey } from '../lib/flow-progress.js'
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode } from '../lib/review-mode.js'
 import type { ReviewMode } from '../lib/review-mode.js'
 import { isReviewOutstanding } from '../lib/review-status.js'
+import type { ReaderDecisions } from './use-decisions.js'
 
 /** Where the diff should open when the flow hands the reader over to it. */
 export interface DiffTarget {
@@ -200,37 +201,42 @@ export type ChangesScreen = { seenKey: string } | null
 
 /**
  * The reader's place in the review flow, held in the URL's `at` (absent on the brief) so Back
- * steps through the screens, and what they have decided, which is kept in this browser per
- * session. An item that leaves the queue while it is shown, such as a finding resolved elsewhere,
- * gives way to the next item after it that is still to decide, or to posting when there is none; an `at` naming an item that is not in the queue
- * shows the brief, or the threads already on the pull request when it names one of those.
+ * steps through the screens, and what they have decided (see `useDecisions`). An item that leaves
+ * the queue while it is shown, such as a finding resolved elsewhere, gives way to the next item
+ * after it that is still to decide, or to posting when there is none; an `at` naming an item that
+ * is not in the queue shows the brief, or the threads already on the pull request when it names one
+ * of those.
  * `onPr.keys` are the item keys those threads would have, and `onPr.readKey` is kept among the
  * decided keys once their screen is shown (see `onPrReadKey`). From their screen, `next` goes to
  * posting and `previous` to the last item, or to the brief when the queue is empty. With `changes`,
  * the "What changed" screen comes before the brief, opens by itself on the brief until it has been
- * seen once, and `next` goes from it to the brief. On a first visit the decisions start as those
- * kept for the newest of `earlierSessions`, the reader's older sessions of the same pull request.
+ * seen once, and `next` goes from it to the brief. Whether it opens is settled once, from the
+ * decisions known when the brief would first show, so an answer from the server that comes later
+ * never changes the screen.
  */
 export function useFlow(
-  sessionId: string,
+  { decided, changeDecision }: ReaderDecisions,
   items: FlowItem[],
   onPr: OnPrThreads = NO_ON_PR_THREADS,
   changes: ChangesScreen = null,
-  earlierSessions: readonly string[] = [],
 ) {
   const { keys: onPrKeys, readKey } = onPr
   const [searchParams, setSearchParams] = useSearchParams()
   const at = searchParams.get(AT_PARAM)
   const screen = useMemo(() => screenAt(at), [at])
-  const [decided, setDecided] = useState<Set<string>>(() =>
-    loadDecidedOrEarlier(sessionId, earlierSessions),
-  )
-  const changesUnseen = changes !== null && !decided.has(changes.seenKey)
+  const seenKey = changes?.seenKey ?? null
+  const changesUnseen = seenKey !== null && !decided.has(seenKey)
+  /** The "What changed" screen for which it is settled whether it opens by itself. */
+  const settledFor = useRef<string | null>(null)
   useEffect(() => {
-    if (changesUnseen && at === null) {
+    if (seenKey === null || at !== null || settledFor.current === seenKey) {
+      return
+    }
+    settledFor.current = seenKey
+    if (changesUnseen) {
       setSearchParams(prev => withParam(prev, AT_PARAM, CHANGES_SCREEN), { replace: true })
     }
-  }, [changesUnseen, at, setSearchParams])
+  }, [seenKey, changesUnseen, at, setSearchParams])
   /** The item last shown, with the keys of the items that came after it then. */
   const lastShown = useRef<{ key: string; after: string[] } | null>(null)
 
@@ -343,33 +349,19 @@ export function useFlow(
     }
   }, [current, shown.kind, items, setScreen])
 
-  const markDecided = useCallback(
-    (key: string) => {
-      setDecided(prev => {
-        if (prev.has(key)) {
-          return prev
-        }
-        const updated = new Set(prev).add(key)
-        saveDecided(sessionId, updated)
-        return updated
-      })
-    },
-    [sessionId],
-  )
-
-  const onPrShown = shown.kind === 'onPr'
+  const onPrUnread = shown.kind === 'onPr' && !decided.has(readKey)
   useEffect(() => {
-    if (onPrShown) {
-      markDecided(readKey)
+    if (onPrUnread) {
+      changeDecision(readKey, true)
     }
-  }, [onPrShown, readKey, markDecided])
+  }, [onPrUnread, readKey, changeDecision])
 
-  const changesSeenKey = shown.kind === 'changes' ? (changes?.seenKey ?? null) : null
+  const unseenShown = shown.kind === 'changes' && changesUnseen
   useEffect(() => {
-    if (changesSeenKey !== null) {
-      markDecided(changesSeenKey)
+    if (unseenShown && seenKey !== null) {
+      changeDecision(seenKey, true)
     }
-  }, [changesSeenKey, markDecided])
+  }, [unseenShown, seenKey, changeDecision])
 
   // A dismissal calls `decideLeft` after its request, from an older render. The reader may have gone to another item
   // and decided it meanwhile, so the screen and the decisions are read as they are now.
@@ -381,7 +373,7 @@ export function useFlow(
       if (!current) {
         return
       }
-      markDecided(current.decidedKey)
+      changeDecision(current.decidedKey, true)
       const now = latest.current
       if (now.screen.kind !== 'item' || now.screen.key !== current.key) {
         return
@@ -389,7 +381,7 @@ export function useFlow(
       const key = nextToDecideKey(items, current.key, now.decided)
       setScreen(key === null ? { kind: 'post' } : { kind: 'item', key }, { replace })
     },
-    [current, items, markDecided, setScreen],
+    [current, items, changeDecision, setScreen],
   )
 
   /**
@@ -406,20 +398,7 @@ export function useFlow(
   const decideLeft = useCallback(() => decideShown(true), [decideShown])
 
   /** Returns an item to the ones still to decide, such as a dismissed finding the reader restored. */
-  const undecide = useCallback(
-    (key: string) => {
-      setDecided(prev => {
-        if (!prev.has(key)) {
-          return prev
-        }
-        const updated = new Set(prev)
-        updated.delete(key)
-        saveDecided(sessionId, updated)
-        return updated
-      })
-    },
-    [sessionId],
-  )
+  const undecide = useCallback((key: string) => changeDecision(key, false), [changeDecision])
 
   const start = useCallback(
     (kind: FlowItemKind) => {

@@ -12,8 +12,8 @@ import type {
   Tour,
 } from '../../../shared/api/index.js'
 import { parseDiff } from '../../../shared/parser/index.js'
-import { saveDecided } from '../../lib/flow-progress.js'
-import { makeThread, makeComment, requestUrl } from '../../test/wire.js'
+import { loadDecided, saveDecided } from '../../lib/flow-progress.js'
+import { bodyText, makeThread, makeComment, requestUrl } from '../../test/wire.js'
 import { DiffPage } from './diff-page.js'
 
 // Shiki loads a wasm highlighter in an effect; the page renders plain tokens while it is null,
@@ -545,6 +545,71 @@ describe('posting from the diff', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       fireEvent.click(screen.getByRole('button', { name: 'Post review…' }))
       expect(await screen.findByText('6 comments on GitHub')).toBeTruthy()
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch)
+      localStorage.clear()
+    }
+  })
+})
+
+describe('the decisions in the flow and in the post dialog', () => {
+  it('should be the same ones, also after another browser changed them', async () => {
+    let decided: string[] = []
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(requestUrl(input), 'http://localhost')
+      if (pathname === '/api/decisions') {
+        if (init?.method === 'PATCH') {
+          decided = [...decided, ...(JSON.parse(bodyText(init)) as { add: string[] }).add]
+        }
+        return Promise.resolve(Response.json({ decided }))
+      }
+      if (pathname === '/api/info') {
+        return Promise.resolve(
+          Response.json({
+            ...info,
+            github: { owner: 'acme', repo: 'widgets' },
+            viewerId: 'reader',
+          }),
+        )
+      }
+      if (pathname === '/api/github/details') {
+        return Promise.resolve(
+          Response.json({
+            prNumber: 7,
+            prTitle: 'Greet the reviewer',
+            prUrl: 'https://github.com/acme/widgets/pull/7',
+            prCreatedAt: '2026-12-01T00:00:00Z',
+            headSha: 'abc1234567',
+            commentCount: 0,
+            prAuthor: 'octo-author',
+            viewerDidAuthor: false,
+            prBody: '',
+            reviews: [],
+          } satisfies GitHubDetails),
+        )
+      }
+      return stubbedFetch(input)
+    })
+    try {
+      mountDiffPage('/diff?mode=flow&at=finding%3At1')
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Keep for the PR/ }, { timeout: 4000 }),
+      )
+      await waitFor(() => expect(decided).toEqual(['finding:t1']))
+      expect(loadDecided('reader/s1')).toEqual(new Set(['finding:t1']))
+      expect(loadDecided('s1')).toEqual(new Set())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Diff' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Post review…' }))
+      const dialog = within(screen.getByRole('dialog'))
+      expect(
+        dialog.getByRole<HTMLInputElement>('checkbox', { name: /^Include src\/greeter\.ts/ })
+          .checked,
+      ).toBe(true)
+
+      decided = []
+      fireEvent.focus(globalThis as unknown as Window)
+      expect(await dialog.findByText('not decided')).toBeTruthy()
     } finally {
       vi.stubGlobal('fetch', stubbedFetch)
       localStorage.clear()

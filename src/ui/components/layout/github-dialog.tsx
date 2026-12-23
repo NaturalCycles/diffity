@@ -2,14 +2,14 @@ import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { useDecisions } from '../../hooks/use-decisions.js'
 import { useReviewSubmission } from '../../hooks/use-review-submission.js'
 import { pullCommentsFromGitHub } from '../../lib/api.js'
 import type { GitHubDetails } from '../../lib/api.js'
 import { isOwnThread, undecidedFindingIds } from '../../lib/flow-items.js'
-import { loadDecidedOrEarlier } from '../../lib/flow-progress.js'
 import { pullOutcome } from '../../lib/pull-outcome.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
-import { SAVED_IN_BROWSER, wasSubmitted } from '../../lib/review-submission.js'
+import { wasSubmitted } from '../../lib/review-submission.js'
 import type { CommentThread } from '../comments/types.js'
 import { DownloadIcon } from '../icons/download-icon.js'
 import { GitHubIcon } from '../icons/github-icon.js'
@@ -25,6 +25,8 @@ interface GitHubDialogProps {
   sessionId: string | null
   /** The reader's older sessions of the same pull request, whose decisions carry over as they do in the flow. */
   earlierSessions?: readonly string[]
+  /** The signed-in user's id. */
+  viewerId?: string
   /** An agent is still writing findings, so the review is not ready to post. */
   reviewInProgress?: boolean
   onPulled: () => void
@@ -32,8 +34,16 @@ interface GitHubDialogProps {
 }
 
 export function GitHubDialog(props: GitHubDialogProps) {
-  const { details, threads, sessionId, earlierSessions, reviewInProgress, onPulled, onClose } =
-    props
+  const {
+    details,
+    threads,
+    sessionId,
+    earlierSessions,
+    viewerId,
+    reviewInProgress,
+    onPulled,
+    onClose,
+  } = props
   const readOnly = useReadOnly()
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
   const { commentCount } = details
@@ -53,14 +63,11 @@ export function GitHubDialog(props: GitHubDialogProps) {
     },
   })
   const { submittable, chosen, canSubmit, movedTo, submitting, updating, setUndecided } = review
+  const { decided } = useDecisions(sessionId, earlierSessions, viewerId)
   // The same rule as the flow's post screen: an agent's finding the reader has not kept is unchecked until they check it.
   useEffect(() => {
-    setUndecided(
-      readOnly || !sessionId
-        ? new Set<string>()
-        : undecidedFindingIds(threads, loadDecidedOrEarlier(sessionId, earlierSessions ?? [])),
-    )
-  }, [readOnly, sessionId, earlierSessions, threads, setUndecided])
+    setUndecided(readOnly || !sessionId ? new Set<string>() : undecidedFindingIds(threads, decided))
+  }, [readOnly, sessionId, decided, threads, setUndecided])
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -239,10 +246,9 @@ export function GitHubDialog(props: GitHubDialogProps) {
                 ))}
               </ul>
             )}
-            {!readOnly && (
+            {!readOnly && review.undecided.size > 0 && (
               <div className="text-[11px] text-text-secondary mt-1.5">
-                {review.undecided.size > 0 && 'Findings you have not kept are not checked. '}
-                {SAVED_IN_BROWSER}
+                Findings you have not kept are not checked.
               </div>
             )}
           </div>

@@ -75,9 +75,6 @@ export function submitLabel(event: ReviewEvent, comments: number, withSummary = 
   return withSummary ? `${REVIEW_EVENT_LABELS[event]} with summary` : REVIEW_EVENT_LABELS[event]
 }
 
-/** Said where the reader keeps or dismisses findings: nothing about those decisions reaches the server. */
-export const SAVED_IN_BROWSER = 'Your decisions are saved in this browser only.'
-
 /**
  * A plain comment needs something to say, and so does a review to finish on GitHub. A verdict does
  * not: an approval with nothing attached is a normal thing to send, and the forge accepts it.

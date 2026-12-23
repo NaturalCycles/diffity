@@ -53,13 +53,15 @@ on their lines. **Flow** is a short queue: a brief of the change, then each deci
 change and open finding with only the lines it is about, then a screen that posts to the pull
 request. On each item the reader keeps a finding for the pull request or agrees with a decision
 (`k`), marks a finding not a problem (`x`, which dismisses it), asks the agent or questions the
-author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept in
-the browser. On a decision or an interface change, **Ask the agent** (no key) asks the agent about
-the step's lines; the step stays shown and undecided, and lists that conversation under its code.
-The conversation belongs to that step only, even where other steps cover the same lines. The reader
-can reorder the decisions, interface changes and findings by dragging a section's heading in the
-left rail by its handle, or with the arrow keys on the handle; the queue follows that order in every
-review.
+author (`q`), or decides later (`j`). `shift+j` or `p` goes back. Which items are decided is kept
+per user and session on the server, with a copy in the browser that shows until the server answers.
+A change the server did not take is sent again with the next change, the next focus of the window,
+or the next page load. The page reads the decisions again when its window gets the focus. On a
+decision or an interface change, **Ask the agent** (no key) asks the agent about the step's lines;
+the step stays shown and undecided, and lists that conversation under its code. The conversation
+belongs to that step only, even where other steps cover the same lines. The reader can reorder the
+decisions, interface changes and findings by dragging a section's heading in the left rail by its
+handle, or with the arrow keys on the handle; the queue follows that order in every review.
 
 The reader's preferences (the section order, the theme, line wrapping and hiding whitespace) are
 kept per user on the server, with a copy in the browser that the page uses until the server answers
@@ -158,10 +160,10 @@ they opened. A user who has a connection but cannot read the repository gets "No
 A guest sees the session read-only, in its current state, as the owner sees it: the findings as the
 owner left them, the walkthrough, the file groups and the discussions with the agent. Every control
 that changes the session is shown greyed out, with the tooltip "Copy the session to do this", and
-the server refuses every request from a guest that is not a read. Navigation, the switch between
-Flow and Diff, and marking items decided in the browser keep working. A guest gets no answer alerts
-and no agent status, and the page does not pull comments from GitHub or move to a newer head for
-them.
+the server refuses every request from a guest that would change the session. Navigation, the switch
+between Flow and Diff, and marking items decided keep working; a guest's decisions are their own,
+and neither the owner nor another guest sees them. A guest gets no answer alerts and no agent
+status, and the page does not pull comments from GitHub or move to a newer head for them.
 
 A banner, "Shared by <name> · read-only", offers **Copy session**. It makes the guest's own session
 of the same change, without asking GitHub again, copies the review into it (threads with their

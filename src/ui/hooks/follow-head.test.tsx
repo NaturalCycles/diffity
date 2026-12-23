@@ -35,7 +35,10 @@ function stubServer(answers: Record<string, (body: unknown) => Response>): Call[
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestUrl(input)
     const body = init?.body ? JSON.parse(bodyText(init)) : undefined
-    calls.push({ url, method: init?.method ?? 'GET', body })
+    // The post dialog also reads the reader's decisions, which these tests do not count.
+    if (!url.endsWith('/api/decisions')) {
+      calls.push({ url, method: init?.method ?? 'GET', body })
+    }
     const path = Object.keys(answers).find(key => url.endsWith(key))
     return path ? answers[path](body) : Response.json({ error: 'Not found' }, { status: 404 })
   })

@@ -18,6 +18,7 @@ import type { ChangelogEntry } from './changelog.js'
 import { isAllowedEmail } from './config.js'
 import type { Config } from './config.js'
 import { randomToken } from './crypto.js'
+import type { Decisions } from './decisions.js'
 import { GitHubConnectError } from './github-app.js'
 import type { GitHubAppAccess } from './github-app.js'
 import {
@@ -72,6 +73,7 @@ export interface AppDeps {
   service: ReviewService
   live: Live
   routine: Routine
+  decisions: Decisions
   devLogin: DevLoginProvider | null
   /** When set, identity comes from IAP's header on every request, and there is no login form. */
   iap: IapLogin | null
@@ -1533,7 +1535,7 @@ export function createApp(deps: AppDeps): express.Express {
       res.set('Cache-Control', 'no-store')
       next()
     },
-    uiApiRouter({ service, live, routine, users, userFor }),
+    uiApiRouter({ service, live, routine, users, decisions: deps.decisions, userFor }),
   )
 
   /** For the getting-started guide's last step; written once. */

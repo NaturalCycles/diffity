@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 48,
+    date: '2026-12-23',
+    title: 'Decisions follow you between browsers',
+    text: 'What you decided in a review is saved with your account, so you can go on in another browser or on your phone. Decisions you already made in this browser are kept.',
+  },
+  {
     id: 47,
     date: '2026-12-22',
     title: 'Easier to read on phones and with a screen reader',

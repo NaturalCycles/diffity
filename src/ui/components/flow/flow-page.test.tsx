@@ -7,6 +7,7 @@ import { Toaster } from 'sonner'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type {
   CommentThread,
+  DecisionsUpdate,
   DiffResponse,
   GitHubDetails,
   PostedReview,
@@ -26,6 +27,7 @@ import type * as ClampModule from '../../lib/clamp.js'
 import { saveDecided } from '../../lib/flow-progress.js'
 import { ReadOnlyContext } from '../../lib/read-only.js'
 import type { ReviewMode } from '../../lib/review-mode.js'
+import { sessionDecisions } from '../../lib/session-decisions.js'
 import { hasReviewDraft, saveReviewDraft } from '../../lib/session-head.js'
 import { makeComment, makeThread, requestUrl, bodyText } from '../../test/wire.js'
 import { FlowPage } from './flow-page.js'
@@ -151,6 +153,11 @@ let queryClient: QueryClient
 /** Answers a request in place of the stub, for a test that needs a write to fail or wait. */
 let answer: ((method: string, path: string) => Promise<Response> | undefined) | null
 
+/** The decisions the server holds of the reader on the session; null when it has none. */
+let serverDecided: string[] | null
+/** What the page sent about the reader's decisions; `requests` holds every other request. */
+let decisionUpdates: DecisionsUpdate[]
+
 async function failure(status = 500): Promise<Response> {
   return Response.json(
     { error: 'The server is down' },
@@ -162,7 +169,9 @@ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   const url = requestUrl(input)
   const { pathname } = new URL(url, 'http://localhost')
   const method = (init?.method ?? 'GET').toUpperCase()
-  requests.push({ method, path: pathname, body: init?.body ? JSON.parse(bodyText(init)) : null })
+  if (pathname !== '/api/decisions') {
+    requests.push({ method, path: pathname, body: init?.body ? JSON.parse(bodyText(init)) : null })
+  }
   const answered = answer?.(method, pathname)
   if (answered) {
     return answered
@@ -172,6 +181,16 @@ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promi
     return Response.json(value, { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
+  if (pathname === '/api/decisions') {
+    if (method === 'PATCH') {
+      const update = JSON.parse(bodyText(init)) as DecisionsUpdate
+      decisionUpdates.push(update)
+      serverDecided = [...new Set([...(serverDecided ?? []), ...(update.add ?? [])])].filter(
+        key => !update.remove?.includes(key),
+      )
+    }
+    return json({ decided: serverDecided })
+  }
   if (pathname.startsWith('/api/file/') && pathname.includes('view.ts')) {
     return json({
       path: pathname,
@@ -344,6 +363,8 @@ function current(): string {
 beforeEach(() => {
   requests = []
   answer = null
+  serverDecided = null
+  decisionUpdates = []
   const store = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => store.get(key) ?? null,
@@ -2885,6 +2906,49 @@ describe('a review updated for a newer head', () => {
     expect(kept?.textContent).toContain('decided')
   })
 
+  it('should stay on the brief when the server already knows the "What changed" screen was seen', async () => {
+    serverDecided = ['changes:bbbbbbb', 'finding:kept']
+    // As on the page: the decisions are asked for before the threads and walkthroughs let the flow show.
+    const leave = sessionDecisions('s1', [], null).subscribe(() => {})
+    try {
+      await waitFor(() => expect(sessionDecisions('s1', [], null).snapshot().size).toBe(2))
+      const router = mount({ threads: carriedThreads, infoExtra: updated() })
+
+      expect(current()).toBe('Brief')
+      expect(router.state.location.search).not.toContain('at=')
+    } finally {
+      leave()
+    }
+  })
+
+  it('should not leave the "What changed" screen when the server’s answer comes after it opened', async () => {
+    serverDecided = ['changes:bbbbbbb', 'finding:kept']
+    const router = mount({ threads: carriedThreads, infoExtra: updated() })
+    expect(screen.getByTestId('changes-screen')).toBeTruthy()
+
+    await waitFor(() =>
+      expect(rail().getByText('The name is vague.').closest('button')?.textContent).toContain(
+        'decided',
+      ),
+    )
+    expect(screen.getByTestId('changes-screen')).toBeTruthy()
+    expect(router.state.location.search).toContain('at=changes')
+  })
+
+  it('should not leave the brief when the server does not know that "What changed" was seen', async () => {
+    saveDecided('s1', ['changes:bbbbbbb'], { synced: true })
+    serverDecided = ['finding:kept']
+    mount({ threads: carriedThreads, infoExtra: updated() })
+    expect(current()).toBe('Brief')
+
+    await waitFor(() =>
+      expect(rail().getByText('The name is vague.').closest('button')?.textContent).toContain(
+        'decided',
+      ),
+    )
+    expect(current()).toBe('Brief')
+  })
+
   it('says on the brief that carried findings are not checked yet before the update', () => {
     // Before the update no verdict is at this head, so the server sends none.
     const notChecked = carriedThreads
@@ -3128,13 +3192,52 @@ describe('the reader’s own comments', () => {
     expect(text.indexOf('Your comments')).toBeLessThan(text.indexOf('Why one?'))
   })
 
-  it('should be labelled your comment on the post screen, which says where decisions are kept', () => {
+  it('should be labelled your comment on the post screen', () => {
     mount({ threads: [...threads, own] }, '/diff?mode=flow&at=post')
 
     expect(
       screen.getByRole('checkbox', { name: 'Include src/core.ts:2' }).closest('li')?.textContent,
     ).toContain('your comment')
-    expect(screen.getByText('Your decisions are saved in this browser only.')).toBeTruthy()
+  })
+})
+
+describe('the decisions kept on the server', () => {
+  it('should be sent one by one as the reader decides and reads', async () => {
+    const user = userEvent.setup({ delay: null })
+    const posted = { ...finding('posted', 'src/core.ts', 5, 'P2: Theirs.'), githubCommentId: 7 }
+    mount({ threads: [...threads, posted] }, '/diff?mode=flow&at=finding%3Amajor')
+
+    await user.click(screen.getByRole('button', { name: /Keep for the PR/ }))
+    await user.click(rail().getByRole('button', { name: /Already on the PR/ }))
+    await waitFor(() =>
+      expect(decisionUpdates).toEqual([
+        { add: ['finding:major'], remove: [] },
+        { add: [expect.stringMatching(/^on-pr:/)], remove: [] },
+      ]),
+    )
+  })
+
+  it('should be taken back there when the reader undoes a dismissal', async () => {
+    const user = userEvent.setup({ delay: null })
+    mountChanging(threads, '/diff?mode=flow&at=finding%3Amajor')
+    await user.click(screen.getByRole('button', { name: /Not a problem/ }))
+    await waitFor(() => expect(serverDecided).toEqual(['finding:major']))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo (z)' }))
+    await waitFor(() => expect(serverDecided).toEqual([]))
+    expect(decisionUpdates.at(-1)).toEqual({ add: [], remove: ['finding:major'] })
+  })
+
+  it('should show in the contents what was decided in another browser once the window gets the focus, on the same screen', async () => {
+    serverDecided = ['finding:minor']
+    mount({ threads }, '/diff?mode=flow&at=finding%3Amajor')
+    await waitFor(() => expect(rail().getAllByText('decided')).toHaveLength(1))
+
+    serverDecided = ['finding:major', 'finding:minor']
+    act(() => void globalThis.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(rail().getAllByText('decided')).toHaveLength(2))
+    expect(current()).toContain('The flag is always true.')
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy()
   })
 })
 

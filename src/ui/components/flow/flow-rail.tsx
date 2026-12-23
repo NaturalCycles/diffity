@@ -17,7 +17,7 @@ interface FlowRailProps {
   onReopen: (finding: Finding) => void
   screen: FlowScreen
   currentKey: string | null
-  decided: Set<string>
+  decided: ReadonlySet<string>
   /** The threads already on the pull request: how many, and whether their screen has been opened. */
   onPr: { count: number; read: boolean }
   /** The review was updated for a newer head, so its "What changed" screen leads the flow. */

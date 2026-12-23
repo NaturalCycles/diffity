@@ -5,7 +5,7 @@ import { buildFindings } from './findings.js'
 import { buildChanges, isUnchanged } from './flow-changes.js'
 import { buildFlowItems, countFlowItems, findingDecidedKey } from './flow-items.js'
 import type { FlowSession } from './flow-items.js'
-import { changesSeenKey, loadDecided, loadDecidedOrEarlier, saveDecided } from './flow-progress.js'
+import { changesSeenKey, loadDecided, loadCachedDecisions, saveDecided } from './flow-progress.js'
 import { reviewStatus } from './review-status.js'
 
 const HEAD_B = 'b'.repeat(40)
@@ -207,7 +207,7 @@ describe('decisions on a first visit to a session', () => {
     saveDecided('oldest', ['finding:a'])
     saveDecided('older', ['finding:b', 'step:c'])
 
-    expect(loadDecidedOrEarlier('new', ['missing', 'older', 'oldest'])).toEqual(
+    expect(loadCachedDecisions('new', ['missing', 'older', 'oldest']).decided).toEqual(
       new Set(['finding:b', 'step:c']),
     )
     expect(loadDecided('new')).toEqual(new Set(['finding:b', 'step:c']))
@@ -217,11 +217,11 @@ describe('decisions on a first visit to a session', () => {
     saveDecided('older', ['finding:b'])
     saveDecided('new', ['finding:own'])
 
-    expect(loadDecidedOrEarlier('new', ['older'])).toEqual(new Set(['finding:own']))
+    expect(loadCachedDecisions('new', ['older']).decided).toEqual(new Set(['finding:own']))
   })
 
   it('are none without an earlier session that has any', () => {
-    expect(loadDecidedOrEarlier('new', ['older'])).toEqual(new Set())
+    expect(loadCachedDecisions('new', ['older']).decided).toEqual(new Set())
     expect(loadDecided('new')).toEqual(new Set())
   })
 
