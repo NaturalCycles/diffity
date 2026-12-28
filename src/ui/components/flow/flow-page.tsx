@@ -18,7 +18,6 @@ import { buildChanges } from '../../lib/flow-changes.js'
 import {
   answerTo,
   asidesAt,
-  asideSteps,
   buildFlowItems,
   findingDecidedKey,
   findingKey,
@@ -28,6 +27,7 @@ import {
   positionOf,
   progressByPart,
   questionOn,
+  stepThreads,
   threadsOnPr,
   undecidedFindingIds,
 } from '../../lib/flow-items.js'
@@ -243,17 +243,17 @@ export function FlowPage(props: FlowPageProps) {
     // A form left open would take the focus when the reader comes back, and scroll down to it.
     setFormFor(null)
   }, [shownScreen])
-  const stepsForAsides = useMemo(
+  const steps = useMemo(
     () =>
-      asideSteps(
+      stepThreads(
         items.flatMap(item => (item.step ? [item.step] : [])),
         tours,
       ),
     [items, tours],
   )
   const conversation = useMemo(
-    () => (current?.step ? asidesAt(threads, current.step, stepsForAsides) : []),
-    [threads, current, stepsForAsides],
+    () => (current?.step ? asidesAt(threads, current.step, steps) : []),
+    [threads, current, steps],
   )
   // An edit is kept while the reader is on another screen, where no field shows it, so it is held as unsaved work.
   const drafting = draft !== null
@@ -306,8 +306,8 @@ export function FlowPage(props: FlowPageProps) {
 
   const answer = current ? answerTo(current, decided) : null
   const askedAuthor = useMemo(
-    () => (current?.step ? questionOn(current.step, threads) : null),
-    [current, threads],
+    () => (current?.step ? questionOn(current.step, threads, steps) : null),
+    [current, threads, steps],
   )
 
   /** Takes the decision on the shown item back; the reader stays on it. */
@@ -458,6 +458,8 @@ export function FlowPage(props: FlowPageProps) {
           body,
           DEFAULT_AUTHOR,
           anchorOf(current),
+          false,
+          current.step?.id,
         )
         setFormFor(null)
         flow.decide('questioned')

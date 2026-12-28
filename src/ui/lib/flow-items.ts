@@ -165,16 +165,18 @@ function answerKey(decidedKey: string, answer: ItemAnswer): string {
 }
 
 /**
- * The text of the comment in which the reader questioned the author about `step`: their latest on
- * exactly its lines. Null once it was deleted or left out of the review.
+ * The text of the comment in which the reader questioned the author about `step`: their latest that
+ * belongs to it. Null once it was deleted or left out of the review.
  */
-export function questionOn(step: TourStep, threads: CommentThread[]): string | null {
-  const lines = rangeKey(step.filePath, step.startLine, step.endLine)
+export function questionOn(
+  step: TourStep,
+  threads: CommentThread[],
+  steps: StepThreads,
+): string | null {
   let latest: CommentThread | null = null
   for (const thread of threads) {
     if (
-      thread.side === 'new' &&
-      rangeKey(thread.filePath, thread.startLine, thread.endLine) === lines &&
+      stepOf(thread, steps) === step.id &&
       thread.status !== 'dismissed' &&
       // Every comment brought in from GitHub counts as a person's, not only the reader's.
       originOf(thread) !== 'github' &&
@@ -192,8 +194,8 @@ export function threadsOnPr(findings: Finding[], prAuthor: string | null): Findi
   return findings.filter(finding => !isToDecide(finding) && !isPrAuthors(finding, prAuthor))
 }
 
-/** Which step each conversation with the agent shows on; built by `asideSteps`. */
-export interface AsideSteps {
+/** Which step each thread made on a step belongs to; built by `stepThreads`. */
+export interface StepThreads {
   /** Every step of the session's walkthroughs, shown in the flow or not. */
   ids: ReadonlySet<string>
   /** The first step in flow order on each file and line range, by `rangeKey`. */
@@ -202,24 +204,23 @@ export interface AsideSteps {
 
 /**
  * The conversations with the agent about a step: threads without a review comment, so never
- * posted. A thread asked on a step that still exists shows on that step only. Any other shows on
- * the first step, in flow order, with exactly its file and lines.
+ * posted.
  */
 export function asidesAt(
   threads: CommentThread[],
   step: TourStep,
-  steps: AsideSteps,
+  steps: StepThreads,
 ): CommentThread[] {
   return threads.filter(
     thread =>
       thread.comments.length > 0 &&
       !thread.comments.some(comment => comment.kind === 'review') &&
-      asideStepOf(thread, steps) === step.id,
+      stepOf(thread, steps) === step.id,
   )
 }
 
 /** `flowSteps` in the flow's order, and `tours` for every step that still exists. */
-export function asideSteps(flowSteps: TourStep[], tours: Tour[] | undefined): AsideSteps {
+export function stepThreads(flowSteps: TourStep[], tours: Tour[] | undefined): StepThreads {
   const firstByRange = new Map<string, string>()
   for (const step of flowSteps) {
     const key = rangeKey(step.filePath, step.startLine, step.endLine)
@@ -233,7 +234,11 @@ export function asideSteps(flowSteps: TourStep[], tours: Tour[] | undefined): As
   }
 }
 
-function asideStepOf(thread: CommentThread, steps: AsideSteps): string | null {
+/**
+ * A thread made on a step that still exists belongs to that step only. Any other belongs to the first step, in flow
+ * order, with exactly its file and lines.
+ */
+function stepOf(thread: CommentThread, steps: StepThreads): string | null {
   if (thread.stepId && steps.ids.has(thread.stepId)) {
     return thread.stepId
   }

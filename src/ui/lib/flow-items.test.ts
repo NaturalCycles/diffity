@@ -6,7 +6,6 @@ import {
   answerChanges,
   answerTo,
   asidesAt,
-  asideSteps,
   buildFlowItems,
   countFlowItems,
   firstItemKey,
@@ -17,6 +16,7 @@ import {
   previousItemKey,
   progressByPart,
   questionOn,
+  stepThreads,
   threadsOnPr,
 } from './flow-items.js'
 import type { FlowItemKind, KnownAnswer } from './flow-items.js'
@@ -302,10 +302,14 @@ describe('questionOn', () => {
     ['none brought in from GitHub', [{ ...asked, githubCommentId: 1 }], null],
     ['none on other lines', [{ ...asked, endLine: 4 }], null],
     ['none on the old side', [{ ...asked, side: 'old' as const }], null],
+    ['none asked on another step with the same lines', [{ ...asked, stepId: 'd2' }], null],
     ['no finding of the agent', [agents], null],
     ['no question to the agent', [aside], null],
   ])('should find %s', (_case, threads, expected) => {
-    expect(questionOn(step('d1', 2, 'decision'), threads)).toBe(expected)
+    const first = step('d1', 2, 'decision')
+    const second = step('d2', 3, 'decision')
+    const steps = stepThreads([first, second], [tour([first, second])])
+    expect(questionOn(first, threads, steps)).toBe(expected)
   })
 })
 
@@ -319,7 +323,7 @@ describe('asidesAt', () => {
   const second = at('d2', 2, 4, 6)
   const third = at('d3', 3, 4, 6)
   const walk = tour([first, second, third])
-  const steps = asideSteps(
+  const steps = stepThreads(
     buildFlowItems([], walk).flatMap(item => (item.step ? [item.step] : [])),
     [walk],
   )

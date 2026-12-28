@@ -771,6 +771,7 @@ describe('a decision', () => {
       body: 'Why one more?',
       author: { type: 'user' },
       anchorContent: '  return a + 1;\n}',
+      stepId: 'd1',
     })
     expect(rail().getByText('you asked the author')).toBeTruthy()
   })
@@ -3463,7 +3464,7 @@ describe('the decisions kept on the server', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Undo (z)' }))
     await waitFor(() => expect(serverDecided).toEqual([]))
-    expect(decisionUpdates.at(-1)).toEqual({ add: [], remove: ['finding:major'] })
+    expect(decisionUpdates.at(-1)?.remove).toContain('finding:major')
   })
 
   it('should show in the contents what was decided in another browser once the window gets the focus, on the same screen', async () => {

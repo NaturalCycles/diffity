@@ -61,20 +61,19 @@ export class SessionDecisions {
   /** Marks an item decided, or takes the decision back. */
   readonly change = (key: string, isDecided: boolean): void => this.changeAll([[key, isDecided]])
 
-  /** As `change`, for keys that change together: they show at once and go in one request. */
+  /**
+   * As `change`, for keys that change together: they show at once and go in one request. When one of them changes, all
+   * are sent, because the server may hold one that another browser added and this one does not show yet.
+   */
   readonly changeAll = (changes: readonly DecisionChange[]): void => {
-    // Before the server has answered, it may hold a decision that is not shown yet.
-    const changed = changes.filter(
-      ([key, isDecided]) => this.decided.has(key) !== isDecided || !this.loaded,
-    )
-    if (changed.length === 0) {
+    if (this.loaded && changes.every(([key, isDecided]) => this.decided.has(key) === isDecided)) {
       return
     }
-    for (const [key, isDecided] of changed) {
+    for (const [key, isDecided] of changes) {
       this.unsent.set(key, isDecided)
     }
-    this.show(withChanges(this.decided, changed))
-    saveDecided(this.cacheKey, this.decided, { changed })
+    this.show(withChanges(this.decided, changes))
+    saveDecided(this.cacheKey, this.decided, { changed: changes })
     void this.sync()
   }
 
