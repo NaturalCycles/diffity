@@ -24,7 +24,10 @@ interface FileTreeProps {
   activeFile: string | null
   reviewedFiles: Set<string>
   commentCountsByFile: Map<string, number>
-  commentedFilesOnly: boolean
+  /** Limits the tree to these files; null shows every file. */
+  onlyPaths: ReadonlySet<string> | null
+  /** What an empty tree says when no search is set. */
+  emptyText: string
   onFileClick: (path: string) => void
   onExpandedStateChange?: (allExpanded: boolean) => void
 }
@@ -41,7 +44,8 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileT
     activeFile,
     reviewedFiles,
     commentCountsByFile,
-    commentedFilesOnly,
+    onlyPaths,
+    emptyText,
     onFileClick,
     onExpandedStateChange,
   } = props
@@ -60,14 +64,9 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileT
     setExpandedDirs(new Set(collectAllDirPaths(tree)))
   }
 
-  const commentedPaths = useMemo(() => new Set(commentCountsByFile.keys()), [commentCountsByFile])
-
   const baseTree = useMemo(() => {
-    if (!commentedFilesOnly) {
-      return tree
-    }
-    return filterTreeToPaths(tree, commentedPaths)
-  }, [tree, commentedFilesOnly, commentedPaths])
+    return onlyPaths ? filterTreeToPaths(tree, onlyPaths) : tree
+  }, [tree, onlyPaths])
 
   const displayTree = useMemo(() => {
     if (!search) {
@@ -77,11 +76,11 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileT
   }, [baseTree, search])
 
   const effectiveExpandedDirs = useMemo(() => {
-    if (search || commentedFilesOnly) {
+    if (search || onlyPaths) {
       return new Set(collectAllDirPaths(displayTree))
     }
     return expandedDirs
-  }, [search, commentedFilesOnly, displayTree, expandedDirs])
+  }, [search, onlyPaths, displayTree, expandedDirs])
 
   const allDirPaths = useMemo(() => collectAllDirPaths(tree), [tree])
 
@@ -117,7 +116,7 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileT
     <div className="flex-1 overflow-y-auto py-1">
       {displayTree.length === 0 ? (
         <div className="px-4 py-6 text-center text-xs text-text-muted">
-          {emptyMessage(search, commentedFilesOnly)}
+          {search ? 'No matching files' : emptyText}
         </div>
       ) : (
         displayTree.map(node => (
@@ -137,10 +136,3 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileT
     </div>
   )
 })
-
-function emptyMessage(search: string, commentedFilesOnly: boolean): string {
-  if (search) {
-    return 'No matching files'
-  }
-  return commentedFilesOnly ? 'No files with open comments' : 'No files'
-}

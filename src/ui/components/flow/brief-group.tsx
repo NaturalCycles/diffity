@@ -13,6 +13,9 @@ import { SeverityChip } from './severity-chip.js'
 
 interface BriefGroupProps {
   group: GroupSummary
+  /** The files of the change that no step shows and the reader has not marked Viewed. */
+  notShown: ReadonlySet<string>
+  viewedFiles: ReadonlySet<string>
   filesByPath: Map<string, DiffFile>
   theme: 'light' | 'dark'
   rankOf: (severity: string | null) => number
@@ -29,10 +32,21 @@ const PREVIEW_FILES = 3
  * files, each with its findings, and a small file's change shows in place.
  */
 export function BriefGroup(props: BriefGroupProps) {
-  const { group, filesByPath, theme, rankOf, unreviewed, onOpenFile, onReviewFinding } = props
+  const {
+    group,
+    notShown,
+    viewedFiles,
+    filesByPath,
+    theme,
+    rankOf,
+    unreviewed,
+    onOpenFile,
+    onReviewFinding,
+  } = props
   const [expanded, setExpanded] = useState(group.hasFinding)
   const [showAll, setShowAll] = useState(false)
   const shown = showAll ? group.files : group.files.slice(0, PREVIEW_FILES)
+  const notShownCount = group.files.filter(path => notShown.has(path)).length
   const nothingOpen = !group.hasFinding && group.onPr.length === 0
 
   return (
@@ -76,6 +90,11 @@ export function BriefGroup(props: BriefGroupProps) {
         <span className="text-xs text-text-secondary">
           {plural(group.lines, 'line')} · {plural(group.files.length, 'file')}
         </span>
+        {notShownCount > 0 && (
+          <span className="text-xs text-text-secondary">
+            {plural(notShownCount, 'file')} not shown
+          </span>
+        )}
       </button>
       {(group.note || group.example) && (
         <div className="flex flex-col gap-3 pb-3.5 pl-5 sm:pl-12 pr-5">
@@ -98,6 +117,7 @@ export function BriefGroup(props: BriefGroupProps) {
               file={filesByPath.get(path)}
               findings={group.findings.filter(finding => finding.thread.filePath === path)}
               onPr={group.onPr.filter(finding => finding.thread.filePath === path)}
+              mark={fileMark(path, notShown, viewedFiles)}
               theme={theme}
               rankOf={rankOf}
               onOpenFile={onOpenFile}
@@ -121,11 +141,24 @@ export function BriefGroup(props: BriefGroupProps) {
   )
 }
 
+function fileMark(
+  path: string,
+  notShown: ReadonlySet<string>,
+  viewedFiles: ReadonlySet<string>,
+): FileRowProps['mark'] {
+  if (viewedFiles.has(path)) {
+    return 'viewed'
+  }
+  return notShown.has(path) ? 'not shown' : null
+}
+
 interface FileRowProps {
   path: string
   file: DiffFile | undefined
   findings: Finding[]
   onPr: Finding[]
+  /** Whether the reader marked the file Viewed, or no step shows it; null otherwise. */
+  mark: 'viewed' | 'not shown' | null
   theme: 'light' | 'dark'
   rankOf: (severity: string | null) => number
   onOpenFile: (path: string) => void
@@ -133,7 +166,7 @@ interface FileRowProps {
 }
 
 function FileRow(props: FileRowProps) {
-  const { path, file, findings, onPr, theme, rankOf, onOpenFile, onReviewFinding } = props
+  const { path, file, findings, onPr, mark, theme, rankOf, onOpenFile, onReviewFinding } = props
   const [open, setOpen] = useState(false)
   const inPlace = opensInPlace(file)
   const name = (
@@ -147,21 +180,25 @@ function FileRow(props: FileRowProps) {
 
   return (
     <li className="flex flex-col gap-2 min-w-0">
-      {inPlace ? (
-        <button
-          type="button"
-          className={rowClass}
-          aria-expanded={open}
-          onClick={() => setOpen(prev => !prev)}
-        >
-          <ChevronIcon expanded={open} />
-          <span>{name}</span>
-        </button>
-      ) : (
-        <button type="button" className={rowClass} onClick={() => onOpenFile(path)}>
-          {name}
-        </button>
-      )}
+      <div className="flex items-baseline gap-2">
+        {inPlace ? (
+          <button
+            type="button"
+            className={rowClass}
+            aria-expanded={open}
+            onClick={() => setOpen(prev => !prev)}
+          >
+            <ChevronIcon expanded={open} />
+            {/* The button's baseline is then the path's, which the mark beside it aligns with. */}
+            <span className="self-baseline">{name}</span>
+          </button>
+        ) : (
+          <button type="button" className={rowClass} onClick={() => onOpenFile(path)}>
+            {name}
+          </button>
+        )}
+        {mark && <span className="shrink-0 text-xs text-text-secondary">{mark}</span>}
+      </div>
       {open && file && (
         <section
           className="border border-border rounded-lg bg-bg overflow-hidden"

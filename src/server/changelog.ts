@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 53,
+    date: '2026-12-28',
+    title: 'See what the steps leave out',
+    text: 'The Brief says how many of the files the steps show parts of, and leads to the others in the diff. The Post screen lists what is still open, and says it once more when you choose Approve. Files you mark Viewed are now saved with your account.',
+  },
+  {
     id: 52,
     date: '2026-12-28',
     title: 'Try an example review',

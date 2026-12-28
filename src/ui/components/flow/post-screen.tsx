@@ -5,10 +5,11 @@ import type { LinkInReview } from '../../hooks/use-link-in-review.js'
 import type { ReviewSubmission } from '../../hooks/use-review-submission.js'
 import type { GitHubDetails } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
+import type { FileNotShown } from '../../lib/coverage.js'
 import { useExample } from '../../lib/example.js'
 import type { Finding } from '../../lib/findings.js'
 import { isOwnThread } from '../../lib/flow-items.js'
-import type { FlowCounts } from '../../lib/flow-items.js'
+import type { FlowItem, ReviewProgress } from '../../lib/flow-items.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { reviewLinkLine } from '../../lib/review-link.js'
 import { findingOf } from '../../lib/review-submission.js'
@@ -17,11 +18,13 @@ import { GENERAL_THREAD_FILE_PATH } from '../comments/types.js'
 import { CheckIcon } from '../icons/check-icon.js'
 import { GitHubIcon } from '../icons/github-icon.js'
 import { ExamplePostNote } from '../layout/example-post-note.js'
+import { ApproveNote, DecidedLine } from '../layout/open-points.js'
 import { ReviewEventButtons } from '../layout/review-event-buttons.js'
 import { OnPrLink, postedLink, postedSentence } from './brief.js'
 import { ClampedMarkdown } from './clamped-markdown.js'
 import { FlowButton, flowButtonClass } from './flow-button.js'
 import { SeverityChip } from './severity-chip.js'
+import { StillOpen } from './still-open.js'
 
 interface PostScreenProps {
   /** The flow's findings not on the pull request yet, which give the rows their severity and order. */
@@ -32,8 +35,16 @@ interface PostScreenProps {
   /** How many threads are already on the pull request, read on their own screen. */
   onPr: number
   onOpenOnPr: () => void
-  /** What the reader decided on in each part of the flow. */
-  decided: Pick<FlowCounts, 'findings' | 'decisions' | 'interfaces'>
+  /** How far the reader is in each part of the flow. */
+  progress: ReviewProgress
+  /** The decisions and interface changes the reader has not decided. */
+  undecidedSteps: FlowItem[]
+  /** The files that no step shows and that the reader has not marked Viewed. */
+  filesNotShown: FileNotShown[]
+  /** Goes to an item of the flow by its key. */
+  onOpenItem: (key: string) => void
+  /** Opens the diff at a file. */
+  onOpenFile: (path: string) => void
   /** Null when the session has no pull request to post to. */
   details: GitHubDetails | null
   reviewInProgress: boolean
@@ -63,7 +74,11 @@ export function PostScreen(props: PostScreenProps) {
     onRestore,
     onPr,
     onOpenOnPr,
-    decided,
+    progress,
+    undecidedSteps,
+    filesNotShown,
+    onOpenItem,
+    onOpenFile,
     details,
     reviewInProgress,
     leaving,
@@ -106,12 +121,16 @@ export function PostScreen(props: PostScreenProps) {
         <h1 className="text-3xl font-bold leading-tight text-text">
           {heading(ready, allPosted ? posted : null)}
         </h1>
-        <p className="text-text-secondary">
-          You went through {plural(decided.findings, 'finding')},{' '}
-          {plural(decided.decisions, 'decision')} and{' '}
-          {plural(decided.interfaces, 'interface change')}.
-        </p>
+        <DecidedLine progress={progress} />
       </section>
+
+      <StillOpen
+        findings={progress.finding.total - progress.finding.decided}
+        steps={undecidedSteps}
+        files={filesNotShown}
+        onOpenItem={onOpenItem}
+        onOpenFile={onOpenFile}
+      />
 
       {(rows.length + dismissed.length > 0 || onPr > 0) && (
         <div className="flex flex-col gap-3">
@@ -239,6 +258,14 @@ export function PostScreen(props: PostScreenProps) {
       )}
 
       <div className="flex flex-col gap-2">
+        {details && !readOnly && !details.viewerDidAuthor && (
+          <ApproveNote
+            progress={progress}
+            filesNotShown={filesNotShown.length}
+            approving={review.event === 'APPROVE'}
+            className="text-sm"
+          />
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <FlowButton
             variant={allPosted ? 'secondary' : 'primary'}

@@ -5,9 +5,11 @@ import type { DiffFile } from '../../../shared/parser/index.js'
 import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js'
 import { appBase } from '../../lib/base.js'
 import { cn } from '../../lib/cn.js'
+import { coverageSentence } from '../../lib/coverage.js'
+import type { Coverage } from '../../lib/coverage.js'
 import { openExample } from '../../lib/example.js'
 import type { GroupSummary } from '../../lib/file-groups.js'
-import type { FlowItemKind, PartProgress } from '../../lib/flow-items.js'
+import type { FlowItemKind, PartProgress, ReviewProgress } from '../../lib/flow-items.js'
 import { CheckIcon } from '../icons/check-icon.js'
 import { AskInChatHint } from '../layout/review-banner.js'
 import { ExampleBadge } from '../ui/example-badge.js'
@@ -30,7 +32,7 @@ interface BriefProps {
   /** The reader's own comments not on the pull request yet, counted apart from the findings. */
   ownComments: number
   /** How much of each part is decided; the findings that left the queue count there too. */
-  progress: Record<FlowItemKind, PartProgress>
+  progress: ReviewProgress
   /** Threads already on the pull request, read on their own screen. */
   onPr: number
   /** The head the findings were carried from, while the agent has not updated them for this head yet. */
@@ -47,6 +49,12 @@ interface BriefProps {
   /** The order the reader chose for the three parts, which the entry cards follow. */
   sectionOrder: readonly FlowItemKind[]
   groups: GroupSummary[]
+  /** Which files the steps show; null until there is a finished review. */
+  coverage: Coverage | null
+  /** The files the reader marked Viewed. */
+  viewedFiles: ReadonlySet<string>
+  /** Opens the diff with its file list limited to the files the steps do not show. */
+  onOpenNotShown: () => void
   filesByPath: Map<string, DiffFile>
   theme: 'light' | 'dark'
   /** Opens the part's first item still to decide, or its first item when none is. */
@@ -76,6 +84,9 @@ export function Brief(props: BriefProps) {
     posted,
     sectionOrder,
     groups,
+    coverage,
+    viewedFiles,
+    onOpenNotShown,
     filesByPath,
     theme,
     onRequestReview,
@@ -95,6 +106,8 @@ export function Brief(props: BriefProps) {
   const begun = sectionOrder.some(kind => progress[kind].decided > 0)
   const mainLabel = begun ? 'Continue →' : 'Start here →'
   const allDecided = begun && main === undefined && !unreviewed && !posted
+
+  const notShown = new Set(coverage?.notShown.map(file => file.path))
 
   const allFindings = findings + findingsGone.onPr + findingsGone.dismissed
   const gone = [
@@ -234,9 +247,7 @@ export function Brief(props: BriefProps) {
           <h2 className="grow text-sm font-semibold text-text-secondary">
             Everything in the change, by purpose
           </h2>
-          <span className="text-xs text-text-secondary">
-            Open a group for its files and findings
-          </span>
+          {coverage && <CoverageLine coverage={coverage} onOpenNotShown={onOpenNotShown} />}
         </div>
         <ul
           className="border border-border rounded-lg bg-bg-secondary overflow-hidden divide-y divide-border"
@@ -246,6 +257,8 @@ export function Brief(props: BriefProps) {
             <BriefGroup
               key={group.title}
               group={group}
+              notShown={notShown}
+              viewedFiles={viewedFiles}
               filesByPath={filesByPath}
               theme={theme}
               rankOf={rankOf}
@@ -257,6 +270,29 @@ export function Brief(props: BriefProps) {
         </ul>
       </section>
     </div>
+  )
+}
+
+/** How many of the change's files the steps show, and the way to the others. */
+function CoverageLine(props: { coverage: Coverage; onOpenNotShown: () => void }) {
+  const { coverage, onOpenNotShown } = props
+  const others = coverage.notShown.length
+  return (
+    <p className="text-xs text-text-secondary" data-testid="coverage">
+      {coverageSentence(coverage)}
+      {others > 0 && (
+        <>
+          {' '}
+          <button
+            type="button"
+            className="font-semibold text-accent hover:text-accent-hover cursor-pointer whitespace-nowrap"
+            onClick={onOpenNotShown}
+          >
+            See the other {others.toLocaleString('en-US')} →
+          </button>
+        </>
+      )}
+    </p>
   )
 }
 

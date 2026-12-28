@@ -4,40 +4,34 @@ import type { DiffResponse, RepoInfoResponse } from '../../../shared/api/index.j
 import type { CommentActions } from '../../hooks/use-comment-actions.js'
 import { useDecisions } from '../../hooks/use-decisions.js'
 import type { FlowReview } from '../../hooks/use-flow-review.js'
-import { useFlowSectionOrder } from '../../hooks/use-flow-section-order.js'
 import { useFlow } from '../../hooks/use-flow.js'
 import type { DiffTarget, FlowScreen } from '../../hooks/use-flow.js'
 import { useFlowKeyboard } from '../../hooks/use-keyboard.js'
+import type { ReviewQueue } from '../../hooks/use-review-queue.js'
 import type { GitHubDetails, Tour } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js'
 import { EXAMPLE_ASK_TITLE, useExample } from '../../lib/example.js'
-import { resolveFileGroups, summariseGroups } from '../../lib/file-groups.js'
-import { buildFindings, countBySeverity, isOwnAgentFinding } from '../../lib/findings.js'
+import { summariseGroups } from '../../lib/file-groups.js'
+import { buildFindings, countBySeverity } from '../../lib/findings.js'
 import type { Finding } from '../../lib/findings.js'
 import { buildChanges } from '../../lib/flow-changes.js'
 import {
   answerTo,
   asidesAt,
-  buildFlowItems,
   findingDecidedKey,
   findingKey,
   isOwnComment,
-  isPrAuthors,
-  isToDecide,
   positionOf,
-  progressByPart,
   questionOn,
   stepThreads,
-  threadsOnPr,
   undecidedFindingIds,
 } from '../../lib/flow-items.js'
-import type { FlowItem, FlowSession } from '../../lib/flow-items.js'
+import type { FlowItem } from '../../lib/flow-items.js'
 import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress.js'
 import { READ_ONLY_KEY_NOTE, useReadOnly } from '../../lib/read-only.js'
 import { isUnreviewed } from '../../lib/review-status.js'
 import { holdUnsavedWork } from '../../lib/sign-in.js'
-import { pickActiveTour } from '../../lib/tour-order.js'
 import type { CommentThread } from '../comments/types.js'
 import { DEFAULT_AUTHOR } from '../comments/types.js'
 import { Brief } from './brief.js'
@@ -55,9 +49,11 @@ interface FlowPageProps {
   sessionId: string
   threads: CommentThread[]
   tours: Tour[] | undefined
+  /** What there is to decide, and which files the review did not show. */
+  queue: ReviewQueue
+  /** The files the reader marked Viewed. */
+  viewedFiles: ReadonlySet<string>
   githubDetails: GitHubDetails | null
-  /** The details are still being fetched; null details after that mean the request failed. */
-  githubDetailsLoading: boolean
   theme: 'light' | 'dark'
   commentActions: CommentActions
   reviewInProgress: boolean
@@ -67,6 +63,8 @@ interface FlowPageProps {
   pullNote: string | null
   onOpenInDiff: (target: DiffTarget) => void
   onOpenDiff: () => void
+  /** Opens the diff with its file list limited to the files the steps do not show, at the first of them. */
+  onOpenNotShown: () => void
   /** Asks an agent for a review; absent where the reader may not. */
   onRequestReview?: () => void
   /** The review the post screen puts together, held by the page. */
@@ -98,8 +96,9 @@ export function FlowPage(props: FlowPageProps) {
     sessionId,
     threads,
     tours,
+    queue,
+    viewedFiles,
     githubDetails,
-    githubDetailsLoading,
     theme,
     commentActions,
     reviewInProgress,
@@ -107,62 +106,42 @@ export function FlowPage(props: FlowPageProps) {
     pullNote,
     onOpenInDiff,
     onOpenDiff,
+    onOpenNotShown,
     onRequestReview,
     flowReview,
     onBriefShown,
   } = props
   const severities = info.severities
   const readOnly = useReadOnly()
+  const {
+    diffPaths,
+    findings,
+    toDecide,
+    onPr,
+    dismissed,
+    findingsGone,
+    update,
+    session,
+    activeTour,
+    items,
+    sectionOrder,
+    setSectionOrder,
+    fileGroups,
+    progress,
+    coverage,
+  } = queue
   const example = useExample()
-  const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff])
   const filesByPath = useMemo(
     () => new Map(diff.files.map(file => [getFilePath(file), file])),
     [diff],
   )
-  const prAuthor = (info.github && githubDetails?.prAuthor) || null
-  // While the pull request's author is being fetched, a thread from GitHub could be one of theirs.
-  const authorPending = !!info.github && !githubDetails && githubDetailsLoading
-  const findings = useMemo(
-    () =>
-      buildFindings(threads, severities, diffPaths).filter(
-        finding =>
-          !(authorPending && finding.origin === 'github') && !isPrAuthors(finding, prAuthor),
-      ),
-    [threads, severities, diffPaths, authorPending, prAuthor],
-  )
-  const toDecide = useMemo(() => findings.filter(isToDecide), [findings])
   const agentFindings = useMemo(
     () => toDecide.filter(finding => !isOwnComment(finding)),
     [toDecide],
   )
-  const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor])
   const onPrThreads = useMemo(
     () => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }),
     [onPr],
-  )
-  const dismissed = useMemo(
-    () => buildFindings(threads, severities, diffPaths, 'dismissed'),
-    [threads, severities, diffPaths],
-  )
-  const agentDismissed = useMemo(
-    () => dismissed.filter(finding => isOwnAgentFinding(finding.thread)),
-    [dismissed],
-  )
-  const findingsGone = useMemo(
-    () => ({
-      onPr: onPr.filter(finding => isOwnAgentFinding(finding.thread)).length,
-      dismissed: agentDismissed.length,
-    }),
-    [onPr, agentDismissed],
-  )
-  const { sectionOrder, setSectionOrder } = useFlowSectionOrder()
-  const activeTour = useMemo(() => pickActiveTour(tours), [tours])
-  // The agent's update of a carried review counts once it is done; until then the carried findings are as they were.
-  const update = info.review?.state === 'done' ? (info.update ?? null) : null
-  const session = useMemo<FlowSession>(() => ({ updated: update !== null }), [update])
-  const items = useMemo(
-    () => buildFlowItems(findings, activeTour, sectionOrder, session),
-    [findings, activeTour, sectionOrder, session],
   )
   const changes = useMemo(
     () =>
@@ -185,14 +164,12 @@ export function FlowPage(props: FlowPageProps) {
   const unreviewed = isUnreviewed(info, tours, threads)
   const groups = useMemo(
     () =>
-      summariseGroups(
-        resolveFileGroups(diffPaths, info.fileGroups),
-        diff.files,
-        toDecide,
-        getFilePath,
-        { onPr, dismissed: agentDismissed, items },
-      ),
-    [diffPaths, info.fileGroups, diff.files, toDecide, onPr, agentDismissed, items],
+      summariseGroups(fileGroups, diff.files, toDecide, getFilePath, {
+        onPr,
+        dismissed: findingsGone.dismissed,
+        items,
+      }),
+    [fileGroups, diff.files, toDecide, onPr, findingsGone, items],
   )
   const decisions = useDecisions(sessionId, info.earlierSessions, info.viewerId)
   const flow = useFlow(decisions, items, onPrThreads, changesScreen)
@@ -522,22 +499,9 @@ export function FlowPage(props: FlowPageProps) {
     onUndo: undoDismissal,
   })
 
-  const decidedCounts = useMemo(
-    () => ({
-      findings: [...findings, ...dismissed].filter(finding =>
-        decided.has(findingDecidedKey(finding)),
-      ).length,
-      decisions: items.filter(item => item.kind === 'decision' && decided.has(item.decidedKey))
-        .length,
-      interfaces: items.filter(item => item.kind === 'interface' && decided.has(item.decidedKey))
-        .length,
-    }),
-    [findings, items, dismissed, decided],
-  )
-
-  const progress = useMemo(
-    () => progressByPart(items, decided, findingsGone.onPr + findingsGone.dismissed),
-    [items, decided, findingsGone],
+  const undecidedSteps = useMemo(
+    () => items.filter(item => item.kind !== 'finding' && !decided.has(item.decidedKey)),
+    [items, decided],
   )
 
   const position = current ? positionOf(items, current.key) : null
@@ -590,7 +554,10 @@ export function FlowPage(props: FlowPageProps) {
               severityCounts={countBySeverity(agentFindings, severities)}
               severities={severities}
               findings={agentFindings.length}
-              findingsGone={findingsGone}
+              findingsGone={{
+                onPr: findingsGone.onPr.length,
+                dismissed: findingsGone.dismissed.length,
+              }}
               ownComments={toDecide.length - agentFindings.length}
               progress={progress}
               onPr={onPr.length}
@@ -602,6 +569,9 @@ export function FlowPage(props: FlowPageProps) {
               onOpenDiff={onOpenDiff}
               sectionOrder={sectionOrder}
               groups={groups}
+              coverage={coverage}
+              viewedFiles={viewedFiles}
+              onOpenNotShown={onOpenNotShown}
               filesByPath={filesByPath}
               theme={theme}
               onStart={flow.start}
@@ -675,7 +645,11 @@ export function FlowPage(props: FlowPageProps) {
               onRestore={readOnly ? undefined : finding => void restore(finding)}
               onPr={onPr.length}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
-              decided={decidedCounts}
+              progress={progress}
+              undecidedSteps={undecidedSteps}
+              filesNotShown={coverage?.notShown ?? []}
+              onOpenItem={key => flow.setScreen({ kind: 'item', key })}
+              onOpenFile={path => onOpenInDiff({ filePath: path })}
               details={githubDetails}
               reviewInProgress={reviewInProgress}
               leaving={leaving}

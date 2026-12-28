@@ -66,6 +66,11 @@ even where other steps cover the same lines. The reader can reorder the decision
 and findings by dragging a section's heading in the left rail by its handle, or with the arrow keys
 on the handle; the queue follows that order in every review.
 
+The steps show only parts of some files. Once the review is done, the brief says of how many files
+the steps show parts, and its link opens the diff with the file list limited to the other files. A
+file leaves that list when the reader marks it Viewed in the diff. The marks are kept with the
+reader's answers and drop when the file's change differs.
+
 The reader's preferences (the section order, the theme, line wrapping and hiding whitespace) are
 kept per user on the server, with a copy in the browser that the page uses until the server answers
 and when no server or signed-in user is there.
@@ -74,7 +79,10 @@ The last screen posts the review itself. It lists the comments to post, each wit
 checked by default; an unchecked one is not sent. The reader picks the review type (Comment, Approve
 or Request changes), can add a summary with **Write a summary**, and submits with one button that
 says what it does, such as "Approve with 2 comments". The posted comments then leave the list, and
-the screen stays open. In the diff, the toolbar's GitHub dialog posts the same way.
+the screen stays open. In the diff, the toolbar's GitHub dialog posts the same way. The last screen
+also says how many items of each part are decided, and lists what is still open: the undecided items
+and the files that no step shows and the reader has not marked Viewed. With Approve chosen, the
+screen and the dialog say in one line what the approval leaves open; it never blocks the post.
 
 The page opens in the mode named by `?mode=flow` or `?mode=diff`, else in the reader's last choice
 on that session, else in the flow, also when no agent has reviewed the session yet. Before an
@@ -174,9 +182,10 @@ A guest sees the session read-only, in its current state, as the owner sees it: 
 owner left them, the walkthrough, the file groups and the discussions with the agent. Every control
 that changes the session is shown greyed out, with the tooltip "Copy the session to do this", and
 the server refuses every request from a guest that would change the session. Navigation, the switch
-between Flow and Diff, and marking items decided keep working; a guest's decisions are their own,
-and neither the owner nor another guest sees them. A guest gets no answer alerts and no agent
-status, and the page does not pull comments from GitHub or move to a newer head for them.
+between Flow and Diff, marking items decided, and marking files Viewed keep working; a guest's
+decisions and marks are their own, and neither the owner nor another guest sees them. A guest gets
+no answer alerts and no agent status, and the page does not pull comments from GitHub or move to a
+newer head for them.
 
 A banner, "Shared by <name> · read-only", offers **Copy session**. It makes the guest's own session
 of the same change, without asking GitHub again, copies the review into it (threads with their
