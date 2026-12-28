@@ -1066,12 +1066,15 @@ export class Reviews {
           | 'submitted_at'
           | 'github_comment_id'
           | 'revised_head_sha'
-          | 'created_at'
-        > & { author_type: string | null }
+        > & { author_type: string; created_at: string | null }
       >(
-        `SELECT t.id, t.session_id, t.file_path, t.status, t.submitted_at, t.github_comment_id, t.revised_head_sha, t.created_at,
-                (SELECT c.author_type FROM comments c WHERE c.thread_id = t.id AND c.kind = 'review' ORDER BY c.seq LIMIT 1) AS author_type
-           FROM threads t WHERE t.user_id = $1 AND t.session_id = ANY($2)`,
+        `SELECT t.id, t.session_id, t.file_path, t.status, t.submitted_at, t.github_comment_id, t.revised_head_sha,
+                c.author_type, c.created_at
+           FROM threads t LEFT JOIN LATERAL (
+             SELECT author_type, created_at FROM comments
+              WHERE thread_id = t.id AND kind = 'review' ORDER BY seq LIMIT 1
+           ) c ON true
+          WHERE t.user_id = $1 AND t.session_id = ANY($2)`,
         [userId, sessionIds],
       ),
       this.db.query<{ id: string; sessionId: string; createdAt: string }>(
@@ -1088,11 +1091,16 @@ export class Reviews {
         submittedAt: row.submitted_at,
         githubCommentId: row.github_comment_id,
         revision: row.revised_head_sha,
-        createdAt: row.created_at,
         comments:
-          row.author_type === null
+          row.created_at === null
             ? []
-            : [{ kind: 'review', author: { type: authorType(row.author_type) } }],
+            : [
+                {
+                  kind: 'review',
+                  author: { type: authorType(row.author_type) },
+                  createdAt: row.created_at,
+                },
+              ],
       })
     }
     const stepsByTour = new Map<string, StepFacts[]>()

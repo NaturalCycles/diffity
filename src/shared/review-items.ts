@@ -22,11 +22,12 @@ export type FindingOrigin = 'local' | 'posted' | 'github'
 export interface CommentFacts {
   kind: Comment['kind']
   author: Pick<Comment['author'], 'type'>
+  createdAt: string
 }
 
 export interface ThreadFacts extends Pick<
   CommentThread,
-  'id' | 'filePath' | 'status' | 'submittedAt' | 'githubCommentId' | 'revision' | 'createdAt'
+  'id' | 'filePath' | 'status' | 'submittedAt' | 'githubCommentId' | 'revision'
 > {
   comments: CommentFacts[]
 }
@@ -37,6 +38,7 @@ export type StepFacts = Pick<TourStep, 'id' | 'kind' | 'revision' | 'createdAt'>
 export interface ItemToDecide {
   kind: FlowItemKind
   decidedKey: string
+  /** Of a finding, when its comment was written: a thread can start as a talk with the agent. */
   createdAt: string
 }
 
@@ -70,18 +72,21 @@ export function itemsToDecide(
   threads: ThreadFacts[],
   activeTour: { steps: StepFacts[] } | null,
 ): ItemToDecide[] {
-  const items: ItemToDecide[] = threads
-    .filter(
-      thread =>
-        thread.status === 'open' &&
-        isOwnAgentFinding(thread) &&
-        isToDecide({ origin: originOf(thread) }),
-    )
-    .map(thread => ({
-      kind: 'finding',
-      decidedKey: threadDecidedKey(thread),
-      createdAt: thread.createdAt,
-    }))
+  const items: ItemToDecide[] = []
+  for (const thread of threads) {
+    const comment = findingComment(thread)
+    if (
+      thread.status === 'open' &&
+      comment?.author.type === 'agent' &&
+      isToDecide({ origin: originOf(thread) })
+    ) {
+      items.push({
+        kind: 'finding',
+        decidedKey: threadDecidedKey(thread),
+        createdAt: comment.createdAt,
+      })
+    }
+  }
   for (const step of activeTour?.steps ?? []) {
     if (step.kind !== 'stop') {
       items.push({ kind: step.kind, decidedKey: stepDecidedKey(step), createdAt: step.createdAt })
@@ -99,16 +104,16 @@ function hasLeftDecided(thread: ThreadFacts): boolean {
 }
 
 /**
- * An open finding of the agent, or comment of the reader, that is not on the pull request. What the
- * agent wrote on the change as a whole is a note to the reader, who need not post it.
+ * The open finding of the agent, or comment of the reader, in the thread that is not on the pull
+ * request, or null. What the agent wrote on the change as a whole is a note to the reader, who need
+ * not post it.
  */
-export function isUnposted(thread: ThreadFacts): boolean {
+export function unpostedComment(thread: ThreadFacts): CommentFacts | null {
+  if (thread.status !== 'open' || originOf(thread) !== 'local') {
+    return null
+  }
   const comment = thread.comments.find(({ kind }) => kind === 'review')
-  return (
-    thread.status === 'open' &&
-    originOf(thread) === 'local' &&
-    (comment?.author.type === 'user' || findingComment(thread) !== null)
-  )
+  return comment?.author.type === 'user' ? comment : findingComment(thread)
 }
 
 /** A finding not on the pull request yet, so the reader keeps or dismisses it. */

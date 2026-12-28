@@ -1,5 +1,5 @@
 import type { PostedReviewEvent, ReviewState } from '../shared/api/index.js'
-import { isUnposted, itemsToDecide, reviewProgress } from '../shared/review-items.js'
+import { itemsToDecide, reviewProgress, unpostedComment } from '../shared/review-items.js'
 import type { PartProgress } from '../shared/review-items.js'
 import type { Decisions } from './decisions.js'
 import type { PrSessionSummary, Reviews } from './reviews.js'
@@ -51,8 +51,8 @@ export async function sessionBadges(
     const parts = Object.values(reviewProgress(threads, activeTour, decided))
     const posted = session.postedReview
 
-    function isNew({ createdAt }: { createdAt: string }): boolean {
-      return posted !== null && createdAt > posted.at
+    function isNew(added: { createdAt: string } | null): boolean {
+      return posted !== null && added !== null && added.createdAt > posted.at
     }
 
     return sessionBadge({
@@ -63,7 +63,7 @@ export async function sessionBadges(
       total: parts.reduce((sum, part) => sum + part.total, 0),
       decided: parts.reduce((sum, part) => sum + part.decided, 0),
       newSincePost:
-        threads.some(thread => isNew(thread) && isUnposted(thread)) ||
+        threads.some(thread => isNew(unpostedComment(thread))) ||
         itemsToDecide(threads, activeTour).some(
           item => isNew(item) && !decided.has(item.decidedKey),
         ),

@@ -289,6 +289,24 @@ describe('the reader’s progress on the server', () => {
         badge: 'progress: Ready to post',
       },
       {
+        name: 'a finding that came after the post in an older talk with the agent',
+        prepare: async ({ keys }) => {
+          const id = await finding(sid, { author: { name: 'alice', type: 'user' }, kind: 'aside' })
+          await decide(alice, sid, keys)
+          await posted('APPROVE')
+          await server.service.reviews.addReply(
+            alice.id,
+            id,
+            'P2: A finding.',
+            { name: 'Agent', type: 'agent' },
+            'review',
+            AFTER_THE_POST,
+          )
+          await decide(alice, sid, [`finding:${id}`, `kept:finding:${id}`])
+        },
+        badge: 'progress: Ready to post',
+      },
+      {
         name: 'a comment on the whole change the reader wrote after the post',
         prepare: async ({ keys }) => {
           await decide(alice, sid, keys)

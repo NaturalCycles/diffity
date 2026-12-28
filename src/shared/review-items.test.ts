@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { itemsToDecide, originOf, pickActiveTour, reviewProgress } from './review-items.js'
 import type { StepFacts, ThreadFacts } from './review-items.js'
 
+const WRITTEN = '2026-12-01T10:00:00.000Z'
+
 function finding(id: string, overrides: Partial<ThreadFacts> = {}): ThreadFacts {
   return {
     id,
@@ -9,14 +11,13 @@ function finding(id: string, overrides: Partial<ThreadFacts> = {}): ThreadFacts 
     status: 'open',
     submittedAt: null,
     githubCommentId: null,
-    createdAt: '2026-12-01T10:00:00.000Z',
-    comments: [{ kind: 'review', author: { type: 'agent' } }],
+    comments: [{ kind: 'review', author: { type: 'agent' }, createdAt: WRITTEN }],
     ...overrides,
   }
 }
 
 function step(id: string, kind: StepFacts['kind'], revision: string | null = null): StepFacts {
-  return { id, kind, revision, createdAt: '2026-12-01T10:00:00.000Z' }
+  return { id, kind, revision, createdAt: WRITTEN }
 }
 
 const POSTED = { submittedAt: '2026-12-02T10:00:00.000Z', githubCommentId: 7 }
@@ -42,12 +43,12 @@ describe('what there is to decide in a review', () => {
     },
     {
       name: 'a comment the reader wrote',
-      thread: { comments: [{ kind: 'review', author: { type: 'user' } }] },
+      thread: { comments: [{ kind: 'review', author: { type: 'user' }, createdAt: WRITTEN }] },
       counted: { total: 0, decided: 0 },
     },
     {
       name: 'a conversation with the agent',
-      thread: { comments: [{ kind: 'aside', author: { type: 'agent' } }] },
+      thread: { comments: [{ kind: 'aside', author: { type: 'agent' }, createdAt: WRITTEN }] },
       counted: { total: 0, decided: 0 },
     },
     {
