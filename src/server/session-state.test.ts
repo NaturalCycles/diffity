@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { GENERAL_THREAD_FILE_PATH } from '../shared/api/index.js'
 import type { NextPullResponse, PostedReviewEvent, TourStepKind } from '../shared/api/index.js'
 import { sessionBadge } from './session-state.js'
 import type { SessionBadgeKind, SessionState } from './session-state.js'
@@ -286,6 +287,28 @@ describe('the reader’s progress on the server', () => {
           })
         },
         badge: 'progress: Ready to post',
+      },
+      {
+        name: 'a comment on the whole change the reader wrote after the post',
+        prepare: async ({ keys }) => {
+          await decide(alice, sid, keys)
+          await posted('APPROVE')
+          await finding(sid, {
+            createdAt: AFTER_THE_POST,
+            filePath: GENERAL_THREAD_FILE_PATH,
+            author: { name: 'alice', type: 'user' },
+          })
+        },
+        badge: 'progress: Ready to post',
+      },
+      {
+        name: 'a note of the agent on the whole change after the post',
+        prepare: async ({ keys }) => {
+          await decide(alice, sid, keys)
+          await posted('APPROVE')
+          await finding(sid, { createdAt: AFTER_THE_POST, filePath: GENERAL_THREAD_FILE_PATH })
+        },
+        badge: 'done: Approved',
       },
       {
         name: 'a finding that came after the post and was marked not a problem',

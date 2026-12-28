@@ -98,9 +98,17 @@ function hasLeftDecided(thread: ThreadFacts): boolean {
   )
 }
 
-/** An open comment on the code, of the agent or the reader, that is not on the pull request. */
+/**
+ * An open finding of the agent, or comment of the reader, that is not on the pull request. What the
+ * agent wrote on the change as a whole is a note to the reader, who need not post it.
+ */
 export function isUnposted(thread: ThreadFacts): boolean {
-  return thread.status === 'open' && originOf(thread) === 'local' && findingComment(thread) !== null
+  const comment = thread.comments.find(({ kind }) => kind === 'review')
+  return (
+    thread.status === 'open' &&
+    originOf(thread) === 'local' &&
+    (comment?.author.type === 'user' || findingComment(thread) !== null)
+  )
 }
 
 /** A finding not on the pull request yet, so the reader keeps or dismisses it. */
