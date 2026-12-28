@@ -169,8 +169,12 @@ class InertResizeObserver {
   disconnect() {}
 }
 
+// jsdom has no scrolling of its own.
+const scrollIntoView = Element.prototype.scrollIntoView
+
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InertResizeObserver)
+  Element.prototype.scrollIntoView = () => {}
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800)
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1200)
   info = exampleInfo
@@ -187,6 +191,7 @@ afterEach(() => {
   cleanup()
   queryClient?.clear()
   vi.restoreAllMocks()
+  Element.prototype.scrollIntoView = scrollIntoView
 })
 
 afterAll(() => {
