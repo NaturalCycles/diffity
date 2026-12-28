@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 55,
+    date: '2026-12-28',
+    title: 'Your progress on Sessions',
+    text: 'Each session on the Sessions page says how far you are: ready to read, how many items you have decided, ready to post, or what you posted. After you post a review, the Post screen names the next pull request that is waiting for you and opens it with one click.',
+  },
+  {
     id: 54,
     date: '2026-12-28',
     title: 'The pull request on the brief',

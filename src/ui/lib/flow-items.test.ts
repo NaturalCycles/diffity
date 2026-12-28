@@ -14,7 +14,6 @@ import {
   nextToDecideKey,
   positionOf,
   previousItemKey,
-  progressByPart,
   questionOn,
   stepThreads,
   threadsOnPr,
@@ -258,15 +257,6 @@ describe('coming back to a review', () => {
       expect(firstToDecideKey(items, new Set(decided), kind)).toBe(expected)
     },
   )
-
-  it('should count what is decided in each part, not the answers, and the findings that left the queue', () => {
-    const decided = new Set(['step:d1', 'agreed:step:d1', 'finding:late', 'kept:finding:late'])
-    expect(progressByPart(items, decided, 3)).toEqual({
-      decision: { total: 2, decided: 1 },
-      interface: { total: 1, decided: 0 },
-      finding: { total: 5, decided: 4 },
-    })
-  })
 })
 
 describe('questionOn', () => {

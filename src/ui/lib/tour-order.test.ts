@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Tour, TourStep } from './api.js'
-import { pickActiveTour, orderPathsByTour, readingOrderTours, stopsByPath } from './tour-order.js'
+import { orderPathsByTour, readingOrderTours, stopsByPath } from './tour-order.js'
 
 function step(filePath: string, sortOrder: number, annotation = ''): TourStep {
   return {
@@ -94,27 +94,6 @@ describe('stopsByPath', () => {
 
   it('is empty without a walkthrough', () => {
     expect(stopsByPath(null, ['a.ts']).size).toBe(0)
-  })
-})
-
-describe('pickActiveTour', () => {
-  it('takes the most recent walkthrough', () => {
-    const older = tour([], { id: 'old', createdAt: '2026-08-21T09:00:00.000Z' })
-    const newer = tour([], { id: 'new', createdAt: '2026-08-21T11:00:00.000Z' })
-
-    expect(pickActiveTour([older, newer])?.id).toBe('new')
-    expect(pickActiveTour([newer, older])?.id).toBe('new')
-  })
-
-  it('includes one that is still being written', () => {
-    const building = tour([], { id: 'building', status: 'building' })
-
-    expect(pickActiveTour([building])?.id).toBe('building')
-  })
-
-  it('returns null when there is none', () => {
-    expect(pickActiveTour([])).toBeNull()
-    expect(pickActiveTour(undefined)).toBeNull()
   })
 })
 

@@ -102,7 +102,8 @@ once the review is done. The browser tab shows the pull request's title and `own
 (else the session's description and repository name), after `◌` while the agent works, `●` when its
 review is done and no review was posted to the pull request from the session since that review
 started, or `✓` once one was. The last screen of the flow shows the last review posted from the
-session, with a link to it on GitHub.
+session, with a link to it on GitHub, and below it the next pull request that waits for the reader's
+review, with a button that opens the session on it or creates one.
 
 The agent shapes the flow with two tools. `tour_step` takes an optional `kind`: `stop` (the default)
 is a stop in the reading order, `decision` is a choice the author made that the reader should agree
@@ -133,23 +134,27 @@ that would reach GitHub or an agent.
 
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
 GitHub's search with the user's own access (cached for a minute). Each row shows the title, the pull
-request, its author and when it was updated, and on the right the state of the user's session on it
-(**Reviewing**, **Reviewed**, **Not picked up**, or **New commits** when the pull request moved past
-it), then **Open**; without a session, one button creates it (**Review** when an agent can be
-reached, which also asks for the review, else **Create session**); the first session on a repository
-clones it, which can take half a minute. Below it the page lists the user's own open pull requests.
-On **Settings** the user filters the review list: titles containing any of a list of patterns (one
-per line, ignoring case) are left out, and drafts are unless they tick **List drafts too**. Both
-lists leave out the repositories the user skips and the pull requests they hide: the `⋯` menu at the
-end of a row has **Hide this pull request** and **Skip repository owner/name**, and Settings lists
-every repository seen in the two lists with a checkbox (unchecked is skipped) and the hidden pull
-requests with **Show again**. The note under a list, "N hidden by your filters" for what the user's
-own filters left out and "N drafts hidden" for drafts left out by default, links there. The
-`list_review_requests` tool answers the same filtered list, so an agent can be asked to review what
-is waiting.
+request, its author and when it was updated, and on the right the state of the user's session on it,
+then **Open**. The state is **New commits** when the pull request moved past the session, or when
+everything is decided in a review of an earlier commit and no agent was asked about the newer ones,
+**Reviewing** or **Not picked up** until the agent is done, and then how far the user is: **Ready to
+read**, **3 of 12 decided**, **Ready to post**, or what was posted (**Approved**, **Changes
+requested**, **Comments posted**, or **Sent to GitHub**). Without a session, one button creates it
+(**Review** when an agent can be reached, which also asks for the review, else **Create session**);
+the first session on a repository clones it, which can take half a minute. Below it the page lists
+the user's own open pull requests. On **Settings** the user filters the review list: titles
+containing any of a list of patterns (one per line, ignoring case) are left out, and drafts are
+unless they tick **List drafts too**. Both lists leave out the repositories the user skips and the
+pull requests they hide: the `⋯` menu at the end of a row has **Hide this pull request** and **Skip
+repository owner/name**, and Settings lists every repository seen in the two lists with a checkbox
+(unchecked is skipped) and the hidden pull requests with **Show again**. The note under a list, "N
+hidden by your filters" for what the user's own filters left out and "N drafts hidden" for drafts
+left out by default, links there. The `list_review_requests` tool answers the same filtered list, so
+an agent can be asked to review what is waiting.
 
-Below the lists, **Your review sessions** shows each session with when it was last updated: the
-newest time it was created, reviewed, posted, polled by an agent, sent to the routine, or got a
+Below the lists, **Your review sessions** shows each session with the same state, the commit it is
+of, "older commit" when there is a newer session of the pull request, and when it was last updated:
+the newest time it was created, reviewed, posted, polled by an agent, sent to the routine, or got a
 thread, comment, walkthrough or agent request (opening it does not count). The waste basket on a
 session row, and **Delete session…** in the `⋯` menu of a pull request row with a session, delete
 the session with everything in it after asking first. Once an hour the server deletes the sessions

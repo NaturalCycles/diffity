@@ -1,9 +1,9 @@
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import type { CommentThread, RepoInfoResponse } from '../../shared/api/index.js'
+import { isOwnAgentFinding } from '../../shared/review-items.js'
 import { isReviewPending } from '../hooks/use-review-arrival.js'
 import type { ReviewRun, ReviewState, Tour } from './api.js'
-import { isOwnAgentFinding } from './findings.js'
 
 dayjs.extend(relativeTime)
 

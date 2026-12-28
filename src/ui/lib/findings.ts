@@ -1,11 +1,6 @@
-import { GENERAL_THREAD_FILE_PATH } from '../../shared/api/index.js'
 import type { CommentThread, ThreadStatus } from '../../shared/api/index.js'
-
-/**
- * Where a finding stands with the pull request: `local` is still to be posted, `posted` went out
- * from here, `github` was written on GitHub and brought in.
- */
-export type FindingOrigin = 'local' | 'posted' | 'github'
+import { findingComment, originOf } from '../../shared/review-items.js'
+import type { FindingOrigin } from '../../shared/review-items.js'
 
 export interface Finding {
   thread: CommentThread
@@ -61,29 +56,9 @@ export function buildFindings(
   )
 }
 
-export function originOf(thread: CommentThread): FindingOrigin {
-  if (thread.submittedAt) {
-    return 'posted'
-  }
-  return thread.githubCommentId == null ? 'local' : 'github'
-}
-
 /** An open finding an agent wrote, here or brought in from GitHub. */
 export function isOpenAgentFinding(thread: CommentThread): boolean {
-  return (
-    thread.status === 'open' &&
-    findingBody(thread) !== null &&
-    thread.comments.find(comment => comment.kind === 'review')?.author.type === 'agent'
-  )
-}
-
-/** A finding an agent wrote on this session, whatever became of it; the ones brought in from GitHub do not count. */
-export function isOwnAgentFinding(thread: CommentThread): boolean {
-  return (
-    originOf(thread) !== 'github' &&
-    findingBody(thread) !== null &&
-    thread.comments.find(comment => comment.kind === 'review')?.author.type === 'agent'
-  )
+  return thread.status === 'open' && findingComment(thread)?.author.type === 'agent'
 }
 
 /** The open findings an agent wrote on this session, leaving out the ones brought in from GitHub. */
@@ -94,14 +69,7 @@ export function countOwnAgentFindings(threads: CommentThread[]): number {
 
 /** The body of the comment that makes the thread a finding, or null when it is not one. */
 export function findingBody(thread: CommentThread): string | null {
-  if (thread.filePath === GENERAL_THREAD_FILE_PATH) {
-    return null
-  }
-  const first = thread.comments.find(comment => comment.kind === 'review')
-  if (!first || (first.author.type !== 'agent' && first.author.type !== 'user')) {
-    return null
-  }
-  return first.body
+  return findingComment(thread)?.body ?? null
 }
 
 /**

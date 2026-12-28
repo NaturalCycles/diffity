@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useLoaderData } from 'react-router'
 import type { ReviewResult } from '../../../shared/api/index.js'
+import { pickActiveTour } from '../../../shared/review-items.js'
 import { useAnswerAlerts } from '../../hooks/use-answer-alerts.js'
 import { useAutoPull } from '../../hooks/use-auto-pull.js'
 import { useCommentActions } from '../../hooks/use-comment-actions.js'
@@ -47,12 +48,7 @@ import { canAskForReview, canReviewAgain, isUnreviewed } from '../../lib/review-
 import { tourMarks, marksByPath, focusRangesFromMarks } from '../../lib/tour-marks.js'
 import type { TourFocusRange } from '../../lib/tour-marks.js'
 import { TOUR_NOT_STARTED, clampTourStep } from '../../lib/tour-navigation.js'
-import {
-  pickActiveTour,
-  orderPathsByTour,
-  readingOrderTours,
-  stopsByPath,
-} from '../../lib/tour-order.js'
+import { orderPathsByTour, readingOrderTours, stopsByPath } from '../../lib/tour-order.js'
 import { fingerprintFiles } from '../../lib/viewed-storage.js'
 import { repoInfoOptions } from '../../queries/info.js'
 import { liveStatusOptions } from '../../queries/live.js'

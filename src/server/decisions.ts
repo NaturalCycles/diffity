@@ -26,6 +26,25 @@ export class Decisions {
   }
 
   /**
+   * What `load` would answer for each of the user's own sessions, without storing a copy: a session
+   * the user has not opened yet reads as the newest earlier one that has decisions. A session
+   * without any is left out.
+   */
+  async loadAll(userId: string, sessionIds: string[]): Promise<Map<string, string[]>> {
+    const rows = await this.db.query<{ session_id: string; decided: string }>(
+      `SELECT DISTINCT ON (s.id) s.id AS session_id, d.decided
+         FROM sessions s
+         JOIN sessions p ON p.user_id = s.user_id AND (p.id = s.id OR (
+           p.repo_id = s.repo_id AND p.pr_number = s.pr_number AND (p.created_at, p.seq) < (s.created_at, s.seq)))
+         JOIN flow_decisions d ON d.session_id = p.id AND d.user_id = s.user_id
+        WHERE s.user_id = $1 AND s.id = ANY($2)
+        ORDER BY s.id, p.created_at DESC, p.seq DESC`,
+      [userId, sessionIds],
+    )
+    return new Map(rows.map(row => [row.session_id, JSON.parse(row.decided) as string[]]))
+  }
+
+  /**
    * Merges the change into what is stored, with the row locked between the read and the write, so
    * two changes at once do not lose one of them. An emptied row stays.
    */

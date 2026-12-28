@@ -1,10 +1,17 @@
 import type { CommentSide, CommentThread, Tour, TourStep } from '../../shared/api/index.js'
-import { isOpenAgentFinding, originOf } from './findings.js'
+import {
+  isToDecide,
+  originOf,
+  stepDecidedKey,
+  threadDecidedKey,
+} from '../../shared/review-items.js'
+import type { FlowItemKind } from '../../shared/review-items.js'
+import { isOpenAgentFinding } from './findings.js'
 import type { Finding } from './findings.js'
 import { DEFAULT_SECTION_ORDER } from './flow-section-order.js'
 import type { DecisionChange } from './session-decisions.js'
 
-export type FlowItemKind = 'finding' | 'decision' | 'interface'
+export type { FlowItemKind, PartProgress, ReviewProgress } from '../../shared/review-items.js'
 
 /** How an item differs after the agent updated a review carried from an older head. */
 export type FlowItemChange = 'new' | 'changed'
@@ -36,15 +43,6 @@ export type ItemAnswer = 'agreed' | 'questioned' | 'kept'
 
 /** `decided`: the reader decided on the item, and which answer they gave is not known. */
 export type KnownAnswer = ItemAnswer | 'decided'
-
-/** How much of one part of the flow the reader has decided. */
-export interface PartProgress {
-  total: number
-  decided: number
-}
-
-/** How far the reader is in each part of the flow. */
-export type ReviewProgress = Record<FlowItemKind, PartProgress>
 
 export interface FlowCounts {
   findings: number
@@ -117,11 +115,6 @@ export function undecidedFindingIds(
       )
       .map(thread => thread.id),
   )
-}
-
-/** A finding not on the pull request yet, so the reader keeps or dismisses it. */
-export function isToDecide(finding: Finding): boolean {
-  return finding.origin === 'local'
 }
 
 /**
@@ -265,13 +258,11 @@ function findingItem(finding: Finding, session: FlowSession): FlowItem {
 }
 
 function stepItem(step: TourStep, kind: 'decision' | 'interface'): FlowItem {
-  const key = `step:${step.id}`
-  const change = step.change ?? null
   return {
-    key,
-    decidedKey: decidedKeyOf(key, step.revision ?? null),
+    key: `step:${step.id}`,
+    decidedKey: stepDecidedKey(step),
     kind,
-    change,
+    change: step.change ?? null,
     filePath: step.filePath,
     side: 'new',
     startLine: step.startLine,
@@ -299,15 +290,6 @@ export function findingChange(
 /** The finding's decided key; see `FlowItem.decidedKey`. */
 export function findingDecidedKey(finding: Finding): string {
   return threadDecidedKey(finding.thread)
-}
-
-function threadDecidedKey(thread: CommentThread): string {
-  return decidedKeyOf(`finding:${thread.id}`, thread.revision ?? null)
-}
-
-/** The one place the revision goes on a decided key. */
-function decidedKeyOf(key: string, revision: string | null): string {
-  return revision ? `${key}@${revision.slice(0, 7)}` : key
 }
 
 /** The key after `key`, or null past the last item. An unknown key starts at the first item. */
@@ -366,27 +348,6 @@ export function positionOf(
     candidate => candidate.kind === item.kind && candidate.own === item.own,
   )
   return { index: sameKind.indexOf(item) + 1, total: sameKind.length }
-}
-
-/**
- * How far the reader is in each part of the flow, without their own comments, which need no decision. `findingsGone`
- * are the findings that left the queue with a decision, so they count as decided.
- */
-export function progressByPart(
-  items: FlowItem[],
-  decided: ReadonlySet<string>,
-  findingsGone: number,
-): ReviewProgress {
-  const progress: ReviewProgress = {
-    finding: { total: findingsGone, decided: findingsGone },
-    decision: { total: 0, decided: 0 },
-    interface: { total: 0, decided: 0 },
-  }
-  for (const item of items.filter(({ own }) => !own)) {
-    progress[item.kind].total += 1
-    progress[item.kind].decided += decided.has(item.decidedKey) ? 1 : 0
-  }
-  return progress
 }
 
 export function countFlowItems(items: FlowItem[], decided: Set<string>): FlowCounts {
