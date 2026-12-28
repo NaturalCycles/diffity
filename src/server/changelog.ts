@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 51,
+    date: '2026-12-28',
+    title: 'Try an example review',
+    text: 'The Sessions page can open a finished review of an invented change, so you can try every step before you set anything up. Nothing in it reaches GitHub, and you can delete it like any session.',
+  },
+  {
     id: 50,
     date: '2026-12-28',
     title: 'A clearer start',

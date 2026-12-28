@@ -19,10 +19,12 @@ import { isAllowedEmail } from './config.js'
 import type { Config } from './config.js'
 import { randomToken } from './crypto.js'
 import type { Decisions } from './decisions.js'
+import { isExample } from './example.js'
 import {
   NEW_TOKEN_URL,
   agentStepDone,
   connectProcedure,
+  exampleButton,
   gettingStarted,
   gitHubSavedNotice,
   nextStep,
@@ -1332,7 +1334,7 @@ export function createApp(deps: AppDeps): express.Express {
       .map(
         session => `
       <tr>
-        <td><a class="row-title" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">${escapeHtml(describeSession(session))}</a>
+        <td><a class="row-title" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">${escapeHtml(describeSession(session))}${isExample(session) ? ' <span class="badge">Example</span>' : ''}</a>
           <div class="row-meta">${escapeHtml(`${session.owner}/${session.repo}`)} <span class="sep" aria-hidden="true">·</span> <span class="nowrap">updated ${relativeTime(session.updatedAt, now)}</span></div></td>
         <td class="row-actions"><div class="actions">${reviewBadge(session.review.state, false)}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">Open</a>${deleteSessionMenu(session.id)}</div></td>
       </tr>`,
@@ -1355,6 +1357,7 @@ export function createApp(deps: AppDeps): express.Express {
     const noSessions = settings.gettingStartedDismissed
       ? '<p>Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.</p>'
       : '<p class="muted">Your sessions show here once you follow the getting-started steps above.</p>'
+    const example = exampleButton('It needs no GitHub access and no agent.')
     const nothingListed = requests.count === 0 && own.count === 0
     const html =
       guide +
@@ -1371,7 +1374,7 @@ export function createApp(deps: AppDeps): express.Express {
             `<table class="rows"><thead class="sr-only"><tr><th>Session</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`,
             sessions.length,
           )
-        : section('No review sessions yet', noSessions))
+        : section('No review sessions yet', noSessions + example))
     const fetched = [requests.fetchedAt, own.fetchedAt].filter((at): at is number => at !== null)
     return {
       html,
@@ -1449,6 +1452,16 @@ export function createApp(deps: AppDeps): express.Express {
         user,
       )
     }
+  })
+
+  /** Opens the user's session of the invented example, made when they have none. */
+  app.post('/example', sameOrigin, async (req, res) => {
+    const user = await userFor(req)
+    if (!user) {
+      await notSignedIn(res, '/')
+      return
+    }
+    res.redirect(303, `/s/${await service.exampleSession(user)}/`)
   })
 
   app.post('/sessions/:id/review-request', sameOrigin, async (req, res) => {

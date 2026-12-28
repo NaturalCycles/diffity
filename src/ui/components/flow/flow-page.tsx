@@ -11,6 +11,7 @@ import { useFlowKeyboard } from '../../hooks/use-keyboard.js'
 import type { GitHubDetails, Tour } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js'
+import { EXAMPLE_ASK_TITLE, useExample } from '../../lib/example.js'
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups.js'
 import { buildFindings, countBySeverity } from '../../lib/findings.js'
 import type { Finding } from '../../lib/findings.js'
@@ -109,6 +110,7 @@ export function FlowPage(props: FlowPageProps) {
   } = props
   const severities = info.severities
   const readOnly = useReadOnly()
+  const example = useExample()
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff])
   const filesByPath = useMemo(
     () => new Map(diff.files.map(file => [getFilePath(file), file])),
@@ -471,9 +473,14 @@ export function FlowPage(props: FlowPageProps) {
     onKeep: keep,
     onNotAProblem: notAProblem,
     onQuestion: () => {
-      if (current && !readOnly) {
-        setFormFor({ key: current.key, form: current.kind === 'finding' ? 'ask' : 'question' })
+      if (!current || readOnly) {
+        return
       }
+      if (example && current.kind === 'finding') {
+        toast.info(EXAMPLE_ASK_TITLE)
+        return
+      }
+      setFormFor({ key: current.key, form: current.kind === 'finding' ? 'ask' : 'question' })
     },
     onNext: flow.next,
     onPrevious: flow.previous,

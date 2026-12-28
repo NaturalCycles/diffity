@@ -5,6 +5,7 @@ import {
   AgentListeningContext,
   AgentReachableContext,
 } from '../../lib/agent-listening.js'
+import { useExample } from '../../lib/example.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { RoutineCallFailed } from './routine-call-failed.js'
 
@@ -19,7 +20,7 @@ interface CommentFormProps {
   submitLabel?: string
   autoFocus?: boolean
   lineLabel?: string
-  /** Hands the text to the agent as a question; offered only where it is given. */
+  /** Hands the text to the agent as a question; offered only where it is given, and not on the example. */
   onAsk?: Send
 }
 
@@ -31,8 +32,9 @@ export function CommentForm(props: CommentFormProps) {
     submitLabel = 'Comment',
     autoFocus = true,
     lineLabel,
-    onAsk,
   } = props
+  const example = useExample()
+  const onAsk = example ? undefined : props.onAsk
   const listening = useContext(AgentListeningContext)
   const called = useContext(AgentCalledContext)
   const reachable = useContext(AgentReachableContext) || listening

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Db } from './db.js'
+import { isExample } from './example.js'
 import type { Live } from './live.js'
 import { fetchPublic, resolvedUrlProblem } from './outbound.js'
 import type { ReviewSessionRecord } from './reviews.js'
@@ -45,12 +46,8 @@ export class Routine {
     return !!settings.url && settings.keySet
   }
 
-  /**
-   * A patch session's head exists only on this server, and the session token reads no code, so a run could not see
-   * what it is asked about.
-   */
   async callableFor(userId: string, session: ReviewSessionRecord): Promise<boolean> {
-    return session.kind !== 'patch' && (await this.configured(userId))
+    return isFetchable(session) && (await this.configured(userId))
   }
 
   /** Fires the user's routine for the session unless none is configured or one fired within the cooldown; never throws. */
@@ -60,7 +57,7 @@ export class Routine {
     kind: RoutineFireKind,
     now = Date.now(),
   ): Promise<RoutineFireResult> {
-    if (session.kind === 'patch') {
+    if (!isFetchable(session)) {
       return 'unfetchable'
     }
     try {
@@ -151,4 +148,12 @@ export class Routine {
       return err instanceof Error ? err.message : String(err)
     }
   }
+}
+
+/**
+ * The head of a patch session and the example exist only on this server, and the session token reads no code, so a
+ * run could not see what it is asked about.
+ */
+function isFetchable(session: ReviewSessionRecord): boolean {
+  return session.kind !== 'patch' && !isExample(session)
 }

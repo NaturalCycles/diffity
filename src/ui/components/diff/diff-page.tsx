@@ -40,7 +40,6 @@ import type { ViewMode } from '../../lib/diff-utils.js'
 import { getHunkHeaders, scrollToElement } from '../../lib/dom-utils.js'
 import { countOwnAgentFindings } from '../../lib/findings.js'
 import { PLAIN_TITLE, pageTitle } from '../../lib/page-title.js'
-import { ReadOnlyContext } from '../../lib/read-only.js'
 import { readReadingPosition, writeReadingPosition } from '../../lib/reading-position.js'
 import { canAskForReview, canReviewAgain, isUnreviewed } from '../../lib/review-status.js'
 import { tourMarks, marksByPath, focusRangesFromMarks } from '../../lib/tour-marks.js'
@@ -76,6 +75,7 @@ import { PageLoader } from '../layout/skeleton.js'
 import { Toolbar } from '../layout/toolbar.js'
 import { DiffView } from './diff-view.js'
 import type { DiffViewHandle } from './diff-view.js'
+import { SessionLimits } from './session-limits.js'
 import { TourStepper } from './tour-stepper.js'
 
 // oxlint-disable-next-line complexity -- the page component holds the state its parts share
@@ -110,6 +110,7 @@ export function DiffPage() {
   useDecisions(sessionId, info?.earlierSessions, info?.viewerId)
   // A guest sees another user's session through its link and changes nothing on it.
   const readOnly = info?.access === 'guest'
+  const example = info?.example === true
   const [githubDetails, setGithubDetails] = useState<GitHubDetails | null>(null)
   /** False once the request for the details has ended, with or without them. */
   const [githubDetailsLoading, setGithubDetailsLoading] = useState(true)
@@ -588,7 +589,7 @@ export function DiffPage() {
   )
   const pullNote = useAutoPull(
     sessionId,
-    !readOnly && !!info?.github && !!githubDetails,
+    !readOnly && !example && !!info?.github && !!githubDetails,
     refreshThreads,
   )
   const flowReview = useFlowReview({
@@ -739,7 +740,7 @@ export function DiffPage() {
 
   if (!hasFiles) {
     return (
-      <ReadOnlyContext.Provider value={readOnly}>
+      <SessionLimits readOnly={readOnly} example={example}>
         <div className="flex flex-col h-screen bg-bg text-text font-sans">
           {toolbar}
           {readOnly && <SharedBanner sharedBy={info?.sharedBy ?? 'another user'} />}
@@ -755,12 +756,12 @@ export function DiffPage() {
           </div>
           {shortcuts}
         </div>
-      </ReadOnlyContext.Provider>
+      </SessionLimits>
     )
   }
 
   return (
-    <ReadOnlyContext.Provider value={readOnly}>
+    <SessionLimits readOnly={readOnly} example={example}>
       <AgentListeningContext.Provider value={agentListening}>
         <AgentCalledContext.Provider value={agentCalled}>
           <AgentReachableContext.Provider value={agentReachable}>
@@ -904,6 +905,6 @@ export function DiffPage() {
           </AgentReachableContext.Provider>
         </AgentCalledContext.Provider>
       </AgentListeningContext.Provider>
-    </ReadOnlyContext.Provider>
+    </SessionLimits>
   )
 }

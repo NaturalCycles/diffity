@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import type { DiffFile } from '../../../shared/parser/index.js'
 import type { CommentActions } from '../../hooks/use-comment-actions.js'
 import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size.js'
+import { useAskLockedTitle } from '../../lib/example.js'
 import type { FlowItem } from '../../lib/flow-items.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { CommentBubble } from '../comments/comment-bubble.js'
@@ -50,6 +51,7 @@ export function FindingCard(props: FindingCardProps) {
     onOpenInDiff,
   } = props
   const readOnly = useReadOnly()
+  const askLocked = useAskLockedTitle()
   const finding = item.finding
   if (!finding) {
     return null
@@ -165,8 +167,8 @@ export function FindingCard(props: FindingCardProps) {
         <FlowButton
           shortcut="q"
           onClick={() => onAskingChange(true)}
-          disabled={asking || readOnly}
-          title={readOnly ? READ_ONLY_TITLE : undefined}
+          disabled={asking || !!askLocked}
+          title={askLocked}
         >
           Ask the agent
         </FlowButton>

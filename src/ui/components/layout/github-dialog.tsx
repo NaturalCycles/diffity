@@ -6,6 +6,7 @@ import { useDecisions } from '../../hooks/use-decisions.js'
 import { useReviewSubmission } from '../../hooks/use-review-submission.js'
 import { pullCommentsFromGitHub } from '../../lib/api.js'
 import type { GitHubDetails } from '../../lib/api.js'
+import { useExample } from '../../lib/example.js'
 import { isOwnThread, undecidedFindingIds } from '../../lib/flow-items.js'
 import { pullOutcome } from '../../lib/pull-outcome.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
@@ -15,6 +16,7 @@ import { DownloadIcon } from '../icons/download-icon.js'
 import { GitHubIcon } from '../icons/github-icon.js'
 import { UploadIcon } from '../icons/upload-icon.js'
 import { XIcon } from '../icons/x-icon.js'
+import { ExamplePostNote } from './example-post-note.js'
 import { ReviewEventButtons } from './review-event-buttons.js'
 
 dayjs.extend(relativeTime)
@@ -45,6 +47,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
     onClose,
   } = props
   const readOnly = useReadOnly()
+  const example = useExample()
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
   const { commentCount } = details
   const [pulling, setPulling] = useState(false)
@@ -304,7 +307,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
               />
               <button
                 onClick={() => void review.submit()}
-                disabled={readOnly || submitting || !canSubmit}
+                disabled={readOnly || example || submitting || !canSubmit}
                 title={lockedTitle}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-button text-white hover:bg-button-hover transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
@@ -318,6 +321,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
             </div>
           )}
 
+          {example && <ExamplePostNote className="text-xs text-text" />}
+
           <div className="flex items-center justify-between py-2.5 px-3 bg-bg-secondary rounded-lg">
             <div>
               <div className="text-xs font-medium text-text">
@@ -325,7 +330,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
               </div>
               <div className="text-[11px] text-text-muted mt-0.5">Review comments on the PR</div>
             </div>
-            {commentCount > 0 && sessionId && (
+            {commentCount > 0 && sessionId && !example && (
               <button
                 onClick={handlePull}
                 disabled={readOnly || pulling}
@@ -342,26 +347,28 @@ export function GitHubDialog(props: GitHubDialogProps) {
             )}
           </div>
 
-          <a
-            href={details.prUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-center gap-1.5 w-full py-2 text-xs text-text-muted hover:text-text transition-colors"
-          >
-            Open on GitHub
-            <svg
-              className="w-3 h-3"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          {!example && (
+            <a
+              href={details.prUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-1.5 w-full py-2 text-xs text-text-muted hover:text-text transition-colors"
             >
-              <path d="M6 3h7v7" />
-              <path d="M13 3L6 10" />
-            </svg>
-          </a>
+              Open on GitHub
+              <svg
+                className="w-3 h-3"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M6 3h7v7" />
+                <path d="M13 3L6 10" />
+              </svg>
+            </a>
+          )}
         </div>
       </div>
     </div>

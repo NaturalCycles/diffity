@@ -1,4 +1,5 @@
 import type { AutomationTokens } from './automation.js'
+import { isExample } from './example.js'
 import { MAX_COUNTED_REPOS } from './github.js'
 import { escapeHtml } from './html.js'
 import type { Live } from './live.js'
@@ -56,7 +57,11 @@ export async function agentStepDone(
   ])
   if (
     status.lastPollAt !== null ||
-    sessions.some(session => session.review.startedAt !== null || session.review.doneAt !== null)
+    sessions.some(
+      session =>
+        !isExample(session) &&
+        (session.review.startedAt !== null || session.review.doneAt !== null),
+    )
   ) {
     await deps.users.markGuideStep(userId, 'agentUsed')
     return true
@@ -146,6 +151,7 @@ export function gettingStarted(input: {
     <h2 id="getting-started">Getting started</h2>
     <p>An agent reviews a pull request, and you read its review here as a guided flow: a brief of the change, the
       author’s decisions, interface changes and findings, and at the end you post what you keep to GitHub.</p>
+    ${exampleButton('It needs no setup. The code and the review are invented.')}
     <ol class="steps">${[
       guideStep({ id: 'gitHub', number: 1, state: stateOf('gitHub'), ...gitHubStep }),
       guideStep({
@@ -181,6 +187,11 @@ export function gettingStarted(input: {
   return next === null
     ? `<details class="set-up" data-section="getting-started"><summary>You are set up. Show the guide</summary>${guide}</details>`
     : guide
+}
+
+/** Opens the user's example review in a new tab, like the links to their sessions. `text` stands beside the button. */
+export function exampleButton(text: string): string {
+  return `<form method="post" action="/example" target="_blank" class="try-example"><button type="submit" class="btn btn-secondary">Try an example review</button> <span class="muted">${text}</span></form>`
 }
 
 /** SESSIONS_SCRIPT reads `data-step` and `data-state` to keep a step as the user left it across a refresh. */

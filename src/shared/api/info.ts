@@ -26,6 +26,8 @@ export interface RepoInfoResponse {
   sessionId: string
   review?: ReviewRun | null
   github: GitHubRemote | null
+  /** The session is the invented example: nothing on it reaches GitHub or an agent. */
+  example?: boolean
   /** The pull request has a newer head than this session shows. */
   movedOn?: MovedOn | null
   /** The severity labels findings start with, most severe first. */

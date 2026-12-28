@@ -105,6 +105,23 @@ runs all of them.
 - [ ] "Read a review" is not ticked by another user's session. — http.test.ts: "should not tick Read a review when another user opens a shared session"
 - [ ] The guide can be dismissed and shown again, per user and only from this site. — http.test.ts: "is dismissed and shown again, per user and only from this site"
 
+## Example review
+
+- [ ] "Try an example review" stands in the guide and in "No review sessions yet", and the example is listed among the sessions with the badge "Example". — example.test.ts: "should be offered to a new user, and listed with its badge once opened"
+- [ ] The example opens as a finished review of an invented change, also for a user without GitHub access and without an agent. — example.test.ts: "should answer with a redirect to a finished review of the user"
+- [ ] The example keeps what the user did in it until they delete it; the next one starts afresh. — example.test.ts: "should keep what the reader did in it, until they delete it"
+- [ ] The example has findings, decisions with a question and its answer, an interface change, groups, a reading order, and a comment by another reviewer. — example.test.ts: "should have one of everything a reader meets in a review"
+- [ ] Every item of the example points at lines that its diff shows. — example.test.ts: "should point every finding, step, and group at lines of the change"
+- [ ] The example is made again after a deploy emptied the disk. — example.test.ts: "should still show its files and context after the mirror is deleted"
+- [ ] Nothing in the example reaches GitHub or an agent: posting, pulling comments, a newer head, a review request, and a question to the agent are refused with the reason. — example.test.ts: "should refuse $name"
+- [ ] The name of the example's repository cannot be used for a session, a skipped repository, or a hidden pull request. — example.test.ts: "should not be a repository to review for an agent: $slug"
+- [ ] Another user cannot open the example of a user. — example.test.ts: "should not be found by another user, who has a token of their own"
+- [ ] The example does not tick a step of the getting-started guide. — example.test.ts: "should not count as a step of the getting-started guide"
+- [ ] The brief and the toolbar of the example show "Example", and nothing links to GitHub. — example-session.test.tsx: "should be marked on the brief and in the toolbar, with no link to GitHub"
+- [ ] The Post screen of the example shows everything with its buttons disabled, says why, and links to the setup guide. — example-session.test.tsx: "should show the Post screen with its buttons disabled, and the way to a real review"
+- [ ] "Ask the agent" is disabled in the example, with the reason. — example-session.test.tsx: "should say why the agent cannot be asked on $name"
+- [ ] The brief of a session that no agent has reviewed links to the example. — example-session.test.tsx: "should open the example in a tab of its own"
+
 ## Settings
 
 - [ ] A pasted GitHub token is stored encrypted and removed on request. — http.test.ts: "keeps a pasted GitHub token encrypted, and removes it on request"

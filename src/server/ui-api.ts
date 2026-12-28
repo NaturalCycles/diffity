@@ -31,12 +31,13 @@ import type {
 } from '../shared/api/index.js'
 import { splitLines } from './anchor.js'
 import type { Decisions } from './decisions.js'
+import { isExample } from './example.js'
 import type { Live } from './live.js'
 import { requestReview, requestUpdateIfDue } from './review-request.js'
 import { UnknownStepError } from './reviews.js'
 import type { ReviewSessionRecord } from './reviews.js'
 import type { Routine } from './routine.js'
-import { describeSession, ServiceError } from './service.js'
+import { describeSession, refuseExample, ServiceError } from './service.js'
 import type { ReviewService } from './service.js'
 import type { User, Users } from './users.js'
 
@@ -57,6 +58,9 @@ interface Scoped {
 }
 
 export const READ_ONLY_MESSAGE = 'This session is shared with you read-only. Copy it to work on it.'
+
+/** Why the example refuses a question, after "This is an example, so". */
+const NO_ANSWER = 'no agent answers questions about it'
 
 /** What a guest may send other than a read: a copy goes to a session of their own, and their decisions are theirs. */
 const GUEST_WRITES = [
@@ -237,7 +241,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     handle(async ({ user, session, access }, _req, res) => {
       const guest = access === 'guest'
       const reviewed = session.review.startedAt !== null || session.review.doneAt !== null
-      if (!guest && reviewed) {
+      if (!guest && reviewed && !isExample(session)) {
         // Here and not where the page is served, because a review can arrive while the page is open.
         await users.markGuideStep(user.id, 'reviewPageOpened')
       }
@@ -249,6 +253,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         sessionId: session.id,
         review: session.review,
         github: session.prNumber === null ? null : { owner: session.owner, repo: session.repo },
+        ...(isExample(session) ? { example: true } : {}),
         movedOn: await service.movedOn(session),
         severities: await service.severities(session),
         fileGroups: session.fileGroups,
@@ -347,6 +352,9 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       if (!body || !sessionMatches(res, session, body.sessionId)) {
         return
       }
+      if (body.ask) {
+        refuseExample(session, NO_ANSWER)
+      }
       const thread = await reviews.createThread({
         userId: user.id,
         sessionId: session.id,
@@ -386,6 +394,9 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       const body = thread && parsed(res, parseReplyRequest(req.body))
       if (!thread || !body) {
         return
+      }
+      if (body.ask) {
+        refuseExample(scoped.session, NO_ANSWER)
       }
       const kind = body.ask ? 'aside' : (body.kind ?? 'review')
       const reply = await reviews.addReply(
@@ -471,7 +482,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   router.get(
     '/live/status',
     handle(async ({ user, session, access }, _req, res) => {
-      if (access === 'guest') {
+      if (access === 'guest' || isExample(session)) {
         res.json({
           listening: false,
           lastPollAt: null,
@@ -493,6 +504,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
   router.post(
     '/live/retry',
     handle(async ({ user, session }, _req, res) => {
+      refuseExample(session, NO_ANSWER)
       const status = await live.status(user.id, session.id)
       if (!status.listening && (await live.hasWaitingQuestion(user.id, session.id))) {
         await routine.fire(user.id, session, 'ask')

@@ -1,6 +1,7 @@
 import type { Live } from './live.js'
 import type { ReviewSessionRecord, Reviews } from './reviews.js'
 import type { Routine } from './routine.js'
+import { refuseExample } from './service.js'
 
 /** Hands the session to the agent waiting on the user's queue, and calls the user's routine for it. */
 export async function requestReview(
@@ -9,6 +10,7 @@ export async function requestReview(
   userId: string,
   session: ReviewSessionRecord,
 ): Promise<void> {
+  refuseExample(session, 'no agent can review it')
   await live.queueReview(userId, session.id)
   await routine.fire(userId, session, 'review')
 }

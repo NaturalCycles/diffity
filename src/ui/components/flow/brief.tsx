@@ -1,12 +1,16 @@
 import { useContext } from 'react'
+import { toast } from 'sonner'
 import type { PostedReview } from '../../../shared/api/index.js'
 import type { DiffFile } from '../../../shared/parser/index.js'
 import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js'
+import { appBase } from '../../lib/base.js'
 import { cn } from '../../lib/cn.js'
+import { openExample } from '../../lib/example.js'
 import type { GroupSummary } from '../../lib/file-groups.js'
 import type { FlowItemKind } from '../../lib/flow-items.js'
 import { CheckIcon } from '../icons/check-icon.js'
 import { AskInChatHint } from '../layout/review-banner.js'
+import { ExampleBadge } from '../ui/example-badge.js'
 import { BriefGroup } from './brief-group.js'
 import { FlowButton } from './flow-button.js'
 import { SeverityChip } from './severity-chip.js'
@@ -97,7 +101,12 @@ export function Brief(props: BriefProps) {
         <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
           Brief
         </div>
-        <h1 className="text-3xl font-bold leading-tight text-text break-words">{title}</h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="text-3xl font-bold leading-tight text-text break-words min-w-0">
+            {title}
+          </h1>
+          <ExampleBadge />
+        </div>
         {summary && <p className="max-w-[64ch] text-base text-text-secondary">{summary}</p>}
         <div className="text-sm text-text-secondary">
           {plural(files, 'file')} · {linesChanged.toLocaleString('en-US')} line
@@ -244,12 +253,35 @@ function ReviewNextStep(props: {
           <AskInChatHint prUrl={prUrl} />
         </p>
       )}
-      <div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <FlowButton variant="secondary" onClick={onOpenDiff}>
           Read the plain diff
         </FlowButton>
+        {/* Only the hosted server serves a review under a base path, and only it has the example. */}
+        {appBase() !== '' && <ExampleLink />}
       </div>
     </div>
+  )
+}
+
+/** A button, because opening the example may have to make it first. */
+function ExampleLink() {
+  function open() {
+    openExample().catch((err: unknown) => {
+      toast.error('Could not open the example', {
+        description: err instanceof Error ? err.message : 'Unknown error',
+      })
+    })
+  }
+
+  return (
+    <button
+      type="button"
+      className="text-sm text-accent hover:text-accent-hover cursor-pointer"
+      onClick={open}
+    >
+      See an example of a finished review
+    </button>
   )
 }
 

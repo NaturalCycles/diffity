@@ -105,6 +105,12 @@ last step is done once the user opens a session whose review an agent has starte
 button that shows the guide again. After a token is saved, Settings says how many repositories
 GitHub lists for it.
 
+**Try an example review** in the guide opens a finished review of an invented pull request, for
+which the user needs no GitHub access and no agent. It is a session of the user's own
+(`src/server/example.ts`), of the repository `example.diffity/shop`. GitHub allows no dot in the
+name of an owner, so this name can never be a real repository. The server refuses everything in it
+that would reach GitHub or an agent.
+
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
 GitHub's search with the user's own access (cached for a minute). Each row shows the title, the pull
 request, its author and when it was updated, and on the right the state of the user's session on it

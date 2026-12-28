@@ -6,6 +6,7 @@ import type { GitHubDetails } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
 import { getFilePath } from '../../lib/diff-utils.js'
 import type { ViewMode } from '../../lib/diff-utils.js'
+import { useExample } from '../../lib/example.js'
 import { useReadOnly } from '../../lib/read-only.js'
 import type { ReviewMode } from '../../lib/review-mode.js'
 import { hasReviewDraft } from '../../lib/session-head.js'
@@ -27,6 +28,7 @@ import { TrashIcon } from '../icons/trash-icon.js'
 import { UnifiedViewIcon } from '../icons/unified-view-icon.js'
 import { UploadIcon } from '../icons/upload-icon.js'
 import { ConfirmDialog } from '../ui/confirm-dialog.js'
+import { ExampleBadge } from '../ui/example-badge.js'
 import { SegmentedToggle } from '../ui/segmented-toggle.js'
 import type { SegmentedToggleOption } from '../ui/segmented-toggle.js'
 import { GitHubDialog } from './github-dialog.js'
@@ -189,6 +191,7 @@ export function Toolbar(props: ToolbarProps) {
     onReviewAgain,
   } = props
   const readOnly = useReadOnly()
+  const example = useExample()
   // A review being posted when the reader moved to the pull request's current head picks up where it was.
   // In the flow, its post screen takes the draft up instead.
   const [showGitHub, setShowGitHub] = useState(
@@ -221,6 +224,7 @@ export function Toolbar(props: ToolbarProps) {
     <div className="flex items-center gap-3 px-4 py-1.5 bg-bg-secondary border-b border-border font-sans text-xs">
       <div className="flex items-center gap-2.5 min-w-0 shrink">
         {repoName && <span className="font-semibold text-text text-sm truncate">{repoName}</span>}
+        <ExampleBadge />
         {branch && (
           <span className="hidden min-[90rem]:inline-flex items-center gap-1 px-1.5 py-0.5 bg-diff-hunk-bg text-diff-hunk-text rounded font-mono text-[11px] shrink-0">
             <GitBranchIcon className="w-3 h-3" />
@@ -255,20 +259,7 @@ export function Toolbar(props: ToolbarProps) {
             </span>
           </span>
         )}
-        {githubDetails && (
-          <a
-            href={githubDetails.prUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={`Open pull request #${githubDetails.prNumber} on GitHub`}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-bg-tertiary rounded-md font-mono text-[11px] text-text-secondary hover:text-text transition-colors shrink-0"
-          >
-            <GitHubIcon className="w-3 h-3" />#{githubDetails.prNumber}
-            {githubDetails.prAuthor && (
-              <span className="hidden md:inline">by {githubDetails.prAuthor}</span>
-            )}
-          </a>
-        )}
+        {githubDetails && <PullRequestChip details={githubDetails} linked={!example} />}
       </div>
       <div className="flex items-center gap-2 ml-auto shrink-0">
         {agentWorking > 0 ? (
@@ -328,7 +319,7 @@ export function Toolbar(props: ToolbarProps) {
           onToggleWrapLines={onToggleWrapLines}
           renderExtraItems={close => (
             <>
-              {!readOnly && sessionId && (
+              {!readOnly && !example && sessionId && (
                 <button
                   className={menuItemClass}
                   onClick={() => {
@@ -442,6 +433,36 @@ export function Toolbar(props: ToolbarProps) {
         />
       )}
     </div>
+  )
+}
+
+/**
+ * `linked`: false for the example, whose pull request is on no site to open; on a phone its number is left out, because
+ * the Example badge takes that room.
+ */
+function PullRequestChip(props: { details: GitHubDetails; linked: boolean }) {
+  const { prNumber, prAuthor, prUrl } = props.details
+  const chipClass =
+    'items-center gap-1 px-1.5 py-0.5 bg-bg-tertiary rounded-md font-mono text-[11px] text-text-secondary shrink-0'
+  const label = (
+    <>
+      <GitHubIcon className="w-3 h-3" />#{prNumber}
+      {prAuthor && <span className="hidden md:inline">by {prAuthor}</span>}
+    </>
+  )
+  if (!props.linked) {
+    return <span className={cn('hidden sm:inline-flex', chipClass)}>{label}</span>
+  }
+  return (
+    <a
+      href={prUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`Open pull request #${prNumber} on GitHub`}
+      className={cn('inline-flex hover:text-text transition-colors', chipClass)}
+    >
+      {label}
+    </a>
   )
 }
 

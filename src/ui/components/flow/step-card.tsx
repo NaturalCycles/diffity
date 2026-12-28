@@ -1,4 +1,5 @@
 import type { DiffFile } from '../../../shared/parser/index.js'
+import { useAskLockedTitle } from '../../lib/example.js'
 import type { FlowItem } from '../../lib/flow-items.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { CommentBubble } from '../comments/comment-bubble.js'
@@ -49,6 +50,7 @@ export function StepCard(props: StepCardProps) {
     onOpenInDiff,
   } = props
   const readOnly = useReadOnly()
+  const askLocked = useAskLockedTitle()
   const step = item.step
   if (!step) {
     return null
@@ -141,8 +143,8 @@ export function StepCard(props: StepCardProps) {
         </FlowButton>
         <FlowButton
           onClick={() => onAskingChange(true)}
-          disabled={asking || readOnly}
-          title={readOnly ? READ_ONLY_TITLE : undefined}
+          disabled={asking || !!askLocked}
+          title={askLocked}
         >
           Ask the agent
         </FlowButton>
