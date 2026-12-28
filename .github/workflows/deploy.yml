@@ -147,7 +147,8 @@ jobs:
             exit 1
           fi
           env_vars="DIFFITY_PUBLIC_URL=https://diffity.prod.naturalcycles.net"
-          env_vars+=",DIFFITY_TRUST_PROXY=1"
+          # The load balancer appends two addresses to X-Forwarded-For: the client's, then its own.
+          env_vars+=",DIFFITY_TRUST_PROXY=2"
           env_vars+=",DIFFITY_IAP_AUDIENCE=${IAP_AUDIENCE}"
           secrets="DATABASE_URL=diffity-database-url:latest,DIFFITY_PG_CA=diffity-postgres-ca:latest,DIFFITY_SECRET_KEY=diffity-secret-key:latest"
           # Without the App, users paste a GitHub token on Settings instead.
