@@ -223,20 +223,22 @@ export function useFlow(
   const { keys: onPrKeys, readKey } = onPr
   const [searchParams, setSearchParams] = useSearchParams()
   const at = searchParams.get(AT_PARAM)
+  const modeInUrl = isReviewMode(searchParams.get('mode'))
   const screen = useMemo(() => screenAt(at), [at])
   const seenKey = changes?.seenKey ?? null
   const changesUnseen = seenKey !== null && !decided.has(seenKey)
   /** The "What changed" screen for which it is settled whether it opens by itself. */
   const settledFor = useRef<string | null>(null)
   useEffect(() => {
-    if (seenKey === null || at !== null || settledFor.current === seenKey) {
+    // While the URL has no mode, `useReviewMode` writes it from the same params in the same commit and would drop `at`.
+    if (!modeInUrl || seenKey === null || at !== null || settledFor.current === seenKey) {
       return
     }
     settledFor.current = seenKey
     if (changesUnseen) {
       setSearchParams(prev => withParam(prev, AT_PARAM, CHANGES_SCREEN), { replace: true })
     }
-  }, [seenKey, changesUnseen, at, setSearchParams])
+  }, [modeInUrl, seenKey, changesUnseen, at, setSearchParams])
   /** The item last shown, with the keys of the items that came after it then. */
   const lastShown = useRef<{ key: string; after: string[] } | null>(null)
 

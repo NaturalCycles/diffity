@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { DiffResponse, RepoInfoResponse } from '../../../shared/api/index.js'
 import type { CommentActions } from '../../hooks/use-comment-actions.js'
@@ -9,6 +9,7 @@ import { useFlow } from '../../hooks/use-flow.js'
 import type { DiffTarget, FlowScreen } from '../../hooks/use-flow.js'
 import { useFlowKeyboard } from '../../hooks/use-keyboard.js'
 import type { GitHubDetails, Tour } from '../../lib/api.js'
+import { cn } from '../../lib/cn.js'
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js'
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups.js'
 import { buildFindings, countBySeverity } from '../../lib/findings.js'
@@ -39,6 +40,7 @@ import { Brief } from './brief.js'
 import { ChangesScreen } from './changes-screen.js'
 import { FindingCard } from './finding-card.js'
 import { FlowRail } from './flow-rail.js'
+import { ABOVE_ITEM_ACTIONS } from './item-actions.js'
 import { OnPrScreen } from './on-pr-screen.js'
 import { PostScreen } from './post-screen.js'
 import { StepCard } from './step-card.js'
@@ -184,7 +186,7 @@ export function FlowPage(props: FlowPageProps) {
   }, [briefShown, onBriefShown])
   useEffect(() => () => onBriefShown?.(false), [onBriefShown])
   const { current, decided, undecide } = flow
-  const { review, showDraft, onDraftShown } = flowReview
+  const { review, showDraft, onDraftShown, posts } = flowReview
   const { resetChoice } = review
   // An agent's finding the reader has neither kept nor dismissed goes with the review only when they check it on the
   // post screen. A comment the reader wrote, such as a question to the author, goes without a decision.
@@ -215,6 +217,18 @@ export function FlowPage(props: FlowPageProps) {
   const [draft, setDraft] = useState<{ key: string; body: string } | null>(null)
   const formOpen = !!current && formFor?.key === current.key
   const openForm = formOpen ? (formFor?.form ?? null) : null
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  // By the item shown, not by the address, which follows a moment later when an item left the queue. The confirmation
+  // of a post shows at the top, so a post counts as a new screen.
+  const shownScreen =
+    current?.key ?? (flow.screen.kind === 'post' ? `post:${posts}` : flow.screen.kind)
+  useLayoutEffect(() => {
+    if (scrollerRef.current) {
+      scrollerRef.current.scrollTop = 0
+    }
+    // A form left open would take the focus when the reader comes back, and scroll down to it.
+    setFormFor(null)
+  }, [shownScreen])
   const stepsForAsides = useMemo(
     () =>
       asideSteps(
@@ -486,7 +500,11 @@ export function FlowPage(props: FlowPageProps) {
       : SCREEN_LABELS[flow.screen.kind]
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden" data-testid="review-flow">
+    <div
+      ref={scrollerRef}
+      className={cn('flex-1 min-h-0 overflow-y-auto overflow-x-hidden', ABOVE_ITEM_ACTIONS)}
+      data-testid="review-flow"
+    >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-2 border-b border-border text-xs text-text-secondary">
         <span className="grow">{where}</span>
         {pullNote && <span>{pullNote}</span>}

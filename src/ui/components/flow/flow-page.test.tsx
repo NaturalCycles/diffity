@@ -157,6 +157,9 @@ let answer: ((method: string, path: string) => Promise<Response> | undefined) | 
 let serverDecided: string[] | null
 /** What the page sent about the reader's decisions; `requests` holds every other request. */
 let decisionUpdates: DecisionsUpdate[]
+/** The elements the page scrolled into view. jsdom has no scrolling of its own. */
+let scrolledTo: Element[]
+const scrollIntoView = Element.prototype.scrollIntoView
 
 async function failure(status = 500): Promise<Response> {
   return Response.json(
@@ -353,6 +356,10 @@ function rail() {
   return within(screen.getByRole('navigation', { name: 'Review steps' }))
 }
 
+function scroller(): HTMLElement {
+  return screen.getByTestId('review-flow')
+}
+
 function current(): string {
   return (
     screen.getByRole('navigation', { name: 'Review steps' }).querySelector('[aria-current="step"]')
@@ -365,6 +372,10 @@ beforeEach(() => {
   answer = null
   serverDecided = null
   decisionUpdates = []
+  scrolledTo = []
+  Element.prototype.scrollIntoView = function record(this: Element) {
+    scrolledTo.push(this)
+  }
   const store = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => store.get(key) ?? null,
@@ -379,6 +390,7 @@ afterEach(() => {
   queryClient?.clear()
   vi.unstubAllGlobals()
   served.base = ''
+  Element.prototype.scrollIntoView = scrollIntoView
 })
 
 describe('the findings', () => {
@@ -1452,6 +1464,118 @@ describe('the place in the flow', () => {
   })
 })
 
+describe('the scroll position of the flow', () => {
+  it('should start at the top on every screen', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onPr = { ...finding('sent', 'src/core.ts', 1, 'P3: Sent.'), submittedAt: '2026-12-02' }
+    const router = mount({ threads: [...threads, onPr], tours })
+
+    // Two findings, the decision, posting, and the threads on the pull request, then back to the brief.
+    for (const go of [
+      () => user.keyboard('j'),
+      () => user.keyboard('j'),
+      () => user.keyboard('k'),
+      () => user.keyboard('j'),
+      () => user.click(rail().getByRole('button', { name: /Already on the PR/ })),
+      () => user.click(rail().getByRole('button', { name: /^Brief/ })),
+    ]) {
+      const before = router.state.location.search
+      scroller().scrollTop = 500
+      await go()
+      expect(router.state.location.search).not.toBe(before)
+      expect(scroller().scrollTop).toBe(0)
+    }
+  })
+
+  it('should stay when the shown item is fetched again, and when a form opens', async () => {
+    const user = userEvent.setup({ delay: null })
+    mountChanging(threads, '/diff?mode=flow&at=finding%3Amajor')
+    scroller().scrollTop = 500
+
+    act(() => setShownThreads(threads.map(thread => ({ ...thread }))))
+    expect(scroller().scrollTop).toBe(500)
+
+    await user.keyboard('q')
+    expect(screen.getByPlaceholderText('What do you want to know?')).toBeTruthy()
+    expect(scroller().scrollTop).toBe(500)
+  })
+
+  it('should go to the top when the next item takes the place of one that left the queue, and not again once the address names it', async () => {
+    const router = mountChanging(threads, '/diff?mode=flow&at=finding%3Amajor')
+    const written: { top: number; at: string | null }[] = []
+    Object.defineProperty(scroller(), 'scrollTop', {
+      set: (top: number) => {
+        written.push({ top, at: at() })
+      },
+    })
+
+    function at(): string | null {
+      return new URLSearchParams(router.state.location.search).get('at')
+    }
+
+    act(() => setShownThreads([threads[0]]))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The name is vague.')
+    await waitFor(() => expect(at()).toBe('finding:minor'))
+    expect(written).toEqual([{ top: 0, at: 'finding:major' }])
+  })
+
+  it('should start at the top of an item the reader left with a form open, with the form closed', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads }, '/diff?mode=flow&at=finding%3Amajor')
+    await user.keyboard('q')
+    await user.click(screen.getByRole('button', { name: /Decide later/ }))
+
+    await user.keyboard('p')
+    expect(screen.getByText('Finding 1 of 2')).toBeTruthy()
+    expect(screen.queryByPlaceholderText('What do you want to know?')).toBeNull()
+  })
+})
+
+describe('the buttons of an item', () => {
+  it.each([
+    {
+      name: 'a finding',
+      at: 'finding%3Amajor',
+      buttons: ['Keep for the PR', 'Not a problem', 'Ask the agent', 'Decide later'],
+    },
+    {
+      name: 'a decision',
+      at: 'step%3Ad1',
+      buttons: ['Agree', 'Question the author', 'Ask the agent', 'Decide later'],
+    },
+  ])('should stay at the bottom of the view for $name', ({ at, buttons }) => {
+    mount({ threads, tours }, `/diff?mode=flow&at=${at}`)
+
+    const bar = screen.getByTestId('item-actions')
+    expect(
+      within(bar)
+        .getAllByRole('button')
+        .map(button => button.firstChild?.textContent),
+    ).toEqual(buttons)
+    expect([...bar.classList]).toEqual(expect.arrayContaining(['sticky', 'bottom-0']))
+  })
+
+  it.each([
+    { button: 'Question the author', send: 'Comment' },
+    { button: 'Ask the agent', send: 'Ask the agent' },
+  ])(
+    'should bring the form of $button into view with its send button',
+    async ({ button, send }) => {
+      const user = userEvent.setup({ delay: null })
+      mount({ threads: [], tours }, '/diff?mode=flow&at=step%3Ad1')
+
+      await user.click(
+        within(screen.getByTestId('item-actions')).getByRole('button', { name: button }),
+      )
+
+      expect(scrolledTo).toHaveLength(1)
+      const [form] = scrolledTo
+      expect(form.contains(document.activeElement)).toBe(true)
+      expect(form.textContent).toContain(send)
+    },
+  )
+})
+
 describe('a group in the brief', () => {
   it('lists its findings with their detail, and goes to one', async () => {
     const user = userEvent.setup({ delay: null })
@@ -1491,6 +1615,31 @@ describe('a group in the brief', () => {
       ['P1', 'The name is vague.\nThe flag is always true.'],
       ['P3', 'A nit.'],
     ])
+  })
+
+  it('should count what is on the pull request next to its findings, and say No findings only when it has neither', () => {
+    const sent = { submittedAt: '2026-12-02T00:00:00Z' }
+    mount({
+      threads: [
+        { ...finding('sent', 'src/core.ts', 1, 'P1: Sent.'), ...sent },
+        { ...finding('also-sent', 'src/view.ts', 1, 'P2: Sent too.'), ...sent },
+        { ...finding('sent-last', 'src/view.ts', 3, 'P3: Sent last.'), ...sent },
+        finding('open', 'src/view.ts', 2, 'P1: The flag is always true.'),
+      ],
+      groups: [
+        { title: 'Sent', files: ['src/core.ts'] },
+        { title: 'Both', files: ['src/view.ts'] },
+        { title: 'Neither', files: ['tests/core.test.ts'] },
+      ],
+    })
+
+    const groups = within(screen.getByRole('list', { name: 'Groups' }))
+    const headers = ['Sent', 'Both', 'Neither'].map(title =>
+      [...groups.getByRole('button', { name: new RegExp(`^${title}`) }).querySelectorAll('span')]
+        .map(part => part.textContent)
+        .slice(1, -1),
+    )
+    expect(headers).toEqual([['1 on the PR'], ['P1', '2 on the PR'], ['No findings']])
   })
 
   it("shows a small file's change in place, and can open it in the diff", async () => {
@@ -1937,6 +2086,25 @@ describe('posting from the last screen', () => {
     expect(await screen.findByText('Submitted 2 comments as one review')).toBeTruthy()
     expect(current()).toBe('Post')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('should go to the top, where the confirmation is, once a review was posted and not before', async () => {
+    const user = userEvent.setup({ delay: null })
+    answer = (method, path) =>
+      method === 'POST' && path === '/api/github/create-review' ? movedOn() : undefined
+    mount({ threads, details }, '/diff?mode=flow&at=post')
+    scroller().scrollTop = 500
+
+    await user.click(screen.getByRole('button', { name: 'Post 2 comments' }))
+    const confirm = within(await screen.findByTestId('moved-on-confirm'))
+    expect(scroller().scrollTop).toBe(500)
+
+    answer = (method, path) =>
+      method === 'POST' && path === '/api/github/create-review'
+        ? posted().then(async res => Response.json({ ...(await res.json()), accepted: true }))
+        : undefined
+    await user.click(confirm.getByRole('button', { name: 'Post to abc1234 anyway' }))
+    await waitFor(() => expect(scroller().scrollTop).toBe(0))
   })
 
   it('should say Summary posted when a review sent only its summary', async () => {

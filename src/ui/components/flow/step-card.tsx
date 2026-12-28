@@ -7,6 +7,7 @@ import type { CommentThread } from '../comments/types.js'
 import { MarkdownContent } from '../layout/markdown-content.js'
 import { CodeExcerpt } from './code-excerpt.js'
 import { FlowButton } from './flow-button.js'
+import { ItemActions, ItemForm } from './item-actions.js'
 
 interface StepCardProps {
   item: FlowItem
@@ -104,7 +105,7 @@ export function StepCard(props: StepCardProps) {
       )}
 
       {questioning && !readOnly && (
-        <div className="max-w-4xl">
+        <ItemForm>
           <CommentForm
             lineLabel={`Question the author on ${step.filePath}, ${lines}`}
             placeholder="What should the author explain or change?"
@@ -112,21 +113,21 @@ export function StepCard(props: StepCardProps) {
             onSubmit={onQuestion}
             onCancel={() => onQuestioningChange(false)}
           />
-        </div>
+        </ItemForm>
       )}
 
       {asking && !readOnly && (
-        <div className="max-w-4xl">
+        <ItemForm>
           <CommentForm
             lineLabel="Ask the agent about this step; it answers here"
             placeholder="What do you want to know?"
             onAsk={onAsk}
             onCancel={() => onAskingChange(false)}
           />
-        </div>
+        </ItemForm>
       )}
 
-      <div className="flex flex-wrap items-center gap-2.5 max-w-4xl">
+      <ItemActions onLater={onLater}>
         <FlowButton variant="primary" shortcut="k" onClick={onAgree}>
           Agree
         </FlowButton>
@@ -145,11 +146,7 @@ export function StepCard(props: StepCardProps) {
         >
           Ask the agent
         </FlowButton>
-        <span className="grow" />
-        <FlowButton variant="quiet" shortcut="j" onClick={onLater}>
-          Decide later
-        </FlowButton>
-      </div>
+      </ItemActions>
     </article>
   )
 }
