@@ -238,6 +238,7 @@ export function gitHubDetailsFor(session: ReviewSessionRecord): GitHubDetails | 
     viewerDidAuthor: false,
     prBody: session.prMeta.body,
     reviews: [],
+    reviewsUnknown: true,
   }
 }
 
@@ -1280,7 +1281,7 @@ export class ReviewService {
   ): Promise<GitHubDetails | null> {
     const stored = gitHubDetailsFor(session)
     if (stored && isExample(session)) {
-      return { ...stored, ...exampleReviews(session) }
+      return { ...stored, ...exampleReviews(session), reviewsUnknown: false }
     }
     const token = stored ? await this.access.tokenFor(viewerId) : null
     if (!stored || !token) {
@@ -1305,7 +1306,9 @@ export class ReviewService {
         prBody: pull?.body ?? stored.prBody,
         commentCount: comments.length,
         viewerDidAuthor: !!login && login === (pull?.author ?? stored.prAuthor),
+        viewerLogin: login,
         reviews,
+        reviewsUnknown: false,
       }
     } catch {
       return stored

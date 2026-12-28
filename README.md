@@ -66,6 +66,15 @@ even where other steps cover the same lines. The reader can reorder the decision
 and findings by dragging a section's heading in the left rail by its handle, or with the arrow keys
 on the handle; the queue follows that order in every review.
 
+On a pull request the brief starts with what its author wrote as the description, the latest verdict
+of each reviewer on GitHub with the text of their review, and links to the pull request and its
+checks there. diffity does not read the checks. A general comment by the agent, such as "No issues
+found", shows above the cards as the agent's summary. The threads that are on the pull request
+already, by the author, by other reviewers, and by the reader, are on a screen of their own,
+**Already on the PR** (`?at=on-pr`), and need no decision. The screen counts as read once the reader
+has opened it, until it gets a new thread or a new comment in one of them. diffity does not bring in
+a later reply on GitHub to a thread it already has.
+
 The steps show only parts of some files. Once the review is done, the brief says of how many files
 the steps show parts, and its link opens the diff with the file list limited to the other files. A
 file leaves that list when the reader marks it Viewed in the diff. The marks are kept with the
@@ -159,10 +168,11 @@ one verdict with `recheck` (`still_valid`, `changed` with a new wording or place
 note, which resolves it), and edits the walkthrough with `tour_step` `after`, `tour_step_amend` and
 `tour_step_delete`. Once the update is done the flow opens once on **What changed**: the new
 commits, the fixed, changed and new findings, the new and amended steps, how many steps were
-removed, and how many findings were kept or not rechecked. The rail marks new and changed items. On
-the first visit to the newer session, however it is opened, the flow takes the reader's decisions
-from their newest earlier session of the pull request. A finding or step the agent reworded or
-amended is decided again, once per revision.
+removed, and how many findings were kept or not rechecked. It links to the comments on the pull
+request when there are some the reader has not read. The rail marks new and changed items. On the
+first visit to the newer session, however it is opened, the flow takes the reader's decisions from
+their newest earlier session of the pull request. A finding or step the agent reworded or amended is
+decided again, once per revision.
 
 ### Sharing a session
 

@@ -5,7 +5,7 @@ import {
   evictOldest,
   loadDecided,
   loadCachedDecisions,
-  onPrReadKey,
+  onPrReadKeys,
   saveDecided,
 } from './flow-progress.js'
 
@@ -123,39 +123,44 @@ describe('evictOldest', () => {
   })
 })
 
-describe('onPrReadKey', () => {
-  it('changes when a thread is swapped for another at the same count', () => {
-    expect(onPrReadKey([onPr('a', 1)])).not.toBe(onPrReadKey([onPr('b', 1)]))
+describe('onPrReadKeys', () => {
+  // The comments are from days 1, 2, and so on.
+  const THREADS = [
+    onPr('a', 1),
+    onPr('b', 2),
+    onPr('posted-alone', 1, '2026-12-01T12:00:00Z'),
+    onPr('discussed-before-the-post', 3, '2026-12-03T12:00:00Z'),
+    onPr('answered-after-the-post', 3, '2026-12-02T12:00:00Z'),
+  ]
+
+  it('should name each thread with its number of comments, and one the reader posted only after a reply', () => {
+    expect(onPrReadKeys(THREADS, false)).toEqual([
+      'on-pr:a:1',
+      'on-pr:b:2',
+      'on-pr:answered-after-the-post:3',
+    ])
   })
 
-  it('changes when a thread gets a reply', () => {
-    expect(onPrReadKey([onPr('a', 1), onPr('b', 1)])).not.toBe(
-      onPrReadKey([onPr('a', 1), onPr('b', 2)]),
-    )
-  })
-
-  it('is the same for the same threads in another order', () => {
-    expect(onPrReadKey([onPr('a', 1), onPr('b', 2)])).toBe(
-      onPrReadKey([onPr('b', 2), onPr('a', 1)]),
-    )
-    expect(onPrReadKey([onPr('a', 1)])).toMatch(/^on-pr:[0-9a-z]+$/)
+  it('should name every thread for a guest, who posted none of them', () => {
+    expect(onPrReadKeys(THREADS, true)).toEqual([
+      'on-pr:a:1',
+      'on-pr:b:2',
+      'on-pr:posted-alone:1',
+      'on-pr:discussed-before-the-post:3',
+      'on-pr:answered-after-the-post:3',
+    ])
   })
 })
 
-/** A thread from GitHub with `comments` comments, as the flow reads it. */
-function onPr(id: string, comments: number): Finding {
+/** A thread on the pull request with `comments` comments, as the flow reads it. */
+function onPr(id: string, comments: number, submittedAt: string | null = null): Finding {
   const thread = makeThread({
     id,
-    comments: Array.from({ length: comments }, (_, index) => makeComment({ id: `${id}-${index}` })),
-    githubCommentId: 1,
+    submittedAt,
+    comments: Array.from({ length: comments }, (_, index) =>
+      makeComment({ id: `${id}-${index}`, createdAt: `2026-12-0${index + 1}T00:00:00Z` }),
+    ),
   })
-  return {
-    thread,
-    origin: 'github',
-    author: 'reviewer',
-    severity: null,
-    rank: 0,
-    title: id,
-    detail: '',
-  }
+  const origin = submittedAt ? 'posted' : 'github'
+  return { thread, origin, author: 'reviewer', severity: null, rank: 0, title: id, detail: '' }
 }

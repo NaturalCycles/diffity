@@ -1,5 +1,5 @@
+import type { CommentThread } from '../../shared/api/index.js'
 import type { Finding } from './findings.js'
-import { hashString } from './viewed-storage.js'
 
 const STORAGE_KEY = 'diffity-flow'
 const STORAGE_VERSION = 1
@@ -23,15 +23,16 @@ interface FlowStore {
 }
 
 /**
- * Kept among the decided keys once the reader has opened the screen of threads already on the
- * pull request. It hashes each thread's id and number of comments, in any order, so another
- * thread or a new reply there makes the screen unread again.
+ * Kept among the decided keys once the reader has opened the screen of threads already on the pull
+ * request: one key per thread, with its number of comments. So another thread or a new reply makes
+ * the screen unread again, and a thread that was resolved on GitHub does not. A thread the reader
+ * posted has nothing for them to read until somebody replies. A guest posted none of them: they
+ * come from the review of the session's owner.
  */
-export function onPrReadKey(findings: Finding[]): string {
-  const identities = findings
-    .map(finding => `${finding.thread.id}:${finding.thread.comments.length}`)
-    .sort()
-  return `on-pr:${hashString(identities.join('\n'))}`
+export function onPrReadKeys(findings: Finding[], guest: boolean): string[] {
+  return findings
+    .filter(({ origin, thread }) => guest || origin !== 'posted' || hasCommentSincePost(thread))
+    .map(({ thread }) => `on-pr:${thread.id}:${thread.comments.length}`)
 }
 
 /**
@@ -147,6 +148,12 @@ export function saveDecided(
     unsent: Object.fromEntries(unsent),
   }
   writeStore(store)
+}
+
+/** The comments from before the post are the reader's talk with their agent, which stays in the thread. */
+function hasCommentSincePost(thread: CommentThread): boolean {
+  const postedAt = Date.parse(thread.submittedAt ?? '')
+  return thread.comments.some(({ createdAt }) => Date.parse(createdAt) > postedAt)
 }
 
 function decidedOf(entry: FlowEntry | undefined): Set<string> {

@@ -1,8 +1,9 @@
 import { useContext } from 'react'
 import { toast } from 'sonner'
-import type { PostedReview } from '../../../shared/api/index.js'
+import type { GitHubDetails, PostedReview } from '../../../shared/api/index.js'
 import type { DiffFile } from '../../../shared/parser/index.js'
 import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js'
+import type { AgentSummary } from '../../lib/agent-summary.js'
 import { appBase } from '../../lib/base.js'
 import { cn } from '../../lib/cn.js'
 import { coverageSentence } from '../../lib/coverage.js'
@@ -10,17 +11,20 @@ import type { Coverage } from '../../lib/coverage.js'
 import { openExample } from '../../lib/example.js'
 import type { GroupSummary } from '../../lib/file-groups.js'
 import type { FlowItemKind, PartProgress, ReviewProgress } from '../../lib/flow-items.js'
+import type { PrPeople } from '../../lib/pr-people.js'
 import { CheckIcon } from '../icons/check-icon.js'
 import { AskInChatHint } from '../layout/review-banner.js'
 import { ExampleBadge } from '../ui/example-badge.js'
+import { AgentSummaries } from './agent-summary.js'
 import { BriefGroup } from './brief-group.js'
 import { FlowButton } from './flow-button.js'
+import { PullRequestBlock } from './pull-request-block.js'
 import { SeverityChip } from './severity-chip.js'
 
 interface BriefProps {
   title: string
-  /** The first paragraph of the pull request's description; empty without one. */
-  summary: string
+  /** Null for a session without a pull request. */
+  pullRequest: { details: GitHubDetails | null; loading: boolean } | null
   files: number
   linesChanged: number
   severityCounts: { severity: string | null; count: number }[]
@@ -35,6 +39,11 @@ interface BriefProps {
   progress: ReviewProgress
   /** Threads already on the pull request, read on their own screen. */
   onPr: number
+  /** How many of them the pull request's author wrote. */
+  onPrByAuthor: number
+  people: PrPeople
+  /** What the agent wrote about the change as a whole. */
+  agentSummaries: AgentSummary[]
   /** The head the findings were carried from, while the agent has not updated them for this head yet. */
   carriedFrom: string | null
   /** No agent has reviewed the change and the session holds nothing to decide, so the counts would read as a result. */
@@ -68,7 +77,7 @@ interface BriefProps {
 export function Brief(props: BriefProps) {
   const {
     title,
-    summary,
+    pullRequest,
     files,
     linesChanged,
     severityCounts,
@@ -78,6 +87,9 @@ export function Brief(props: BriefProps) {
     ownComments,
     progress,
     onPr,
+    onPrByAuthor,
+    people,
+    agentSummaries,
     carriedFrom,
     unreviewed,
     prUrl,
@@ -133,7 +145,7 @@ export function Brief(props: BriefProps) {
           </h1>
           <ExampleBadge />
         </div>
-        {summary && <p className="max-w-[64ch] text-base text-text-secondary">{summary}</p>}
+        {pullRequest && <PullRequestBlock {...pullRequest} />}
         <div className="text-sm text-text-secondary">
           {plural(files, 'file')} · {linesChanged.toLocaleString('en-US')} line
           {linesChanged === 1 ? '' : 's'} changed
@@ -159,7 +171,10 @@ export function Brief(props: BriefProps) {
         )}
       </section>
 
-      {!showCounts && onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
+      {!showCounts && <AgentSummaries summaries={agentSummaries} />}
+      {!showCounts && onPr > 0 && (
+        <OnPrLink count={onPr} byAuthor={onPrByAuthor} onOpen={onOpenOnPr} />
+      )}
       {showCounts && (
         <section className="flex flex-col gap-3">
           {/* As high as the button, which may show only once the server has answered. */}
@@ -175,6 +190,7 @@ export function Brief(props: BriefProps) {
               <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
             )}
           </div>
+          <AgentSummaries summaries={agentSummaries} />
           <div className="flex flex-wrap gap-3">
             {sectionOrder.map((kind, index) => {
               if (kind === 'finding') {
@@ -238,7 +254,7 @@ export function Brief(props: BriefProps) {
               )
             })}
           </div>
-          {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
+          {onPr > 0 && <OnPrLink count={onPr} byAuthor={onPrByAuthor} onOpen={onOpenOnPr} />}
         </section>
       )}
 
@@ -263,6 +279,7 @@ export function Brief(props: BriefProps) {
               theme={theme}
               rankOf={rankOf}
               unreviewed={unreviewed}
+              people={people}
               onOpenFile={onOpenFile}
               onReviewFinding={onReviewFinding}
             />
@@ -454,15 +471,17 @@ function ProgressNote(props: { progress: PartProgress }) {
   )
 }
 
-/** The one quiet line that leads to the threads already on the pull request. */
-export function OnPrLink(props: { count: number; onOpen: () => void }) {
+/** The one quiet line that leads to the threads already on the pull request, with how many of them its author wrote. */
+export function OnPrLink(props: { count: number; byAuthor: number; onOpen: () => void }) {
+  const { count, byAuthor, onOpen } = props
   return (
     <button
       type="button"
-      className="self-start text-sm text-accent hover:text-accent-hover cursor-pointer"
-      onClick={props.onOpen}
+      className="self-start text-left text-sm text-accent hover:text-accent-hover cursor-pointer"
+      onClick={onOpen}
     >
-      {plural(props.count, 'comment')} already on the pull request
+      {plural(count, 'comment')} already on the pull request
+      {byAuthor > 0 && `, ${byAuthor.toLocaleString('en-US')} by the author`}
     </button>
   )
 }

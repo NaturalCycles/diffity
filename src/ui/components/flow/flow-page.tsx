@@ -8,6 +8,7 @@ import { useFlow } from '../../hooks/use-flow.js'
 import type { DiffTarget, FlowScreen } from '../../hooks/use-flow.js'
 import { useFlowKeyboard } from '../../hooks/use-keyboard.js'
 import type { ReviewQueue } from '../../hooks/use-review-queue.js'
+import { agentSummaries } from '../../lib/agent-summary.js'
 import type { GitHubDetails, Tour } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js'
@@ -28,7 +29,8 @@ import {
   undecidedFindingIds,
 } from '../../lib/flow-items.js'
 import type { FlowItem } from '../../lib/flow-items.js'
-import { changesSeenKey, onPrReadKey } from '../../lib/flow-progress.js'
+import { changesSeenKey, onPrReadKeys } from '../../lib/flow-progress.js'
+import { isByAuthor, prPeople } from '../../lib/pr-people.js'
 import { READ_ONLY_KEY_NOTE, useReadOnly } from '../../lib/read-only.js'
 import { isUnreviewed } from '../../lib/review-status.js'
 import { holdUnsavedWork } from '../../lib/sign-in.js'
@@ -54,6 +56,8 @@ interface FlowPageProps {
   /** The files the reader marked Viewed. */
   viewedFiles: ReadonlySet<string>
   githubDetails: GitHubDetails | null
+  /** The details are still being fetched; null details after that mean the request failed. */
+  githubDetailsLoading: boolean
   theme: 'light' | 'dark'
   commentActions: CommentActions
   reviewInProgress: boolean
@@ -99,6 +103,7 @@ export function FlowPage(props: FlowPageProps) {
     queue,
     viewedFiles,
     githubDetails,
+    githubDetailsLoading,
     theme,
     commentActions,
     reviewInProgress,
@@ -140,8 +145,8 @@ export function FlowPage(props: FlowPageProps) {
     [toDecide],
   )
   const onPrThreads = useMemo(
-    () => ({ keys: onPr.map(findingKey), readKey: onPrReadKey(onPr) }),
-    [onPr],
+    () => ({ keys: onPr.map(findingKey), readKeys: onPrReadKeys(onPr, readOnly) }),
+    [onPr, readOnly],
   )
   const changes = useMemo(
     () =>
@@ -179,6 +184,8 @@ export function FlowPage(props: FlowPageProps) {
   }, [briefShown, onBriefShown])
   useEffect(() => () => onBriefShown?.(false), [onBriefShown])
   const { current, decided, undecide } = flow
+  const people = prPeople(githubDetails, readOnly)
+  const onPrByAuthor = onPr.filter(finding => isByAuthor(finding, people)).length
   const { review, showDraft, onDraftShown, posts } = flowReview
   const { resetChoice } = review
   // An agent's finding the reader has neither kept nor dismissed goes with the review only when they check it on the
@@ -542,13 +549,20 @@ export function FlowPage(props: FlowPageProps) {
               changes={changes}
               onOpenItem={key => flow.setScreen({ kind: 'item', key })}
               onOpenStop={step => onOpenInDiff({ filePath: step.filePath, line: step.startLine })}
+              onOpenUnreadOnPr={
+                onPr.length > 0 && !flow.onPrRead
+                  ? () => flow.setScreen({ kind: 'onPr' })
+                  : undefined
+              }
               onContinue={flow.next}
             />
           )}
           {flow.screen.kind === 'brief' && (
             <Brief
               title={(info.github && githubDetails?.prTitle) || info.description}
-              summary={info.github && githubDetails ? firstParagraph(githubDetails.prBody) : ''}
+              pullRequest={
+                info.github ? { details: githubDetails, loading: githubDetailsLoading } : null
+              }
               files={diff.stats.filesChanged}
               linesChanged={diff.stats.totalAdditions + diff.stats.totalDeletions}
               severityCounts={countBySeverity(agentFindings, severities)}
@@ -561,6 +575,9 @@ export function FlowPage(props: FlowPageProps) {
               ownComments={toDecide.length - agentFindings.length}
               progress={progress}
               onPr={onPr.length}
+              onPrByAuthor={onPrByAuthor}
+              people={people}
+              agentSummaries={agentSummaries(threads)}
               carriedFrom={carriedFrom}
               unreviewed={unreviewed}
               prUrl={githubDetails?.prUrl ?? null}
@@ -584,6 +601,7 @@ export function FlowPage(props: FlowPageProps) {
           {flow.screen.kind === 'onPr' && (
             <OnPrScreen
               threads={onPr}
+              people={people}
               diffPaths={diffPaths}
               filesByPath={filesByPath}
               theme={theme}
@@ -644,6 +662,7 @@ export function FlowPage(props: FlowPageProps) {
               dismissed={dismissed}
               onRestore={readOnly ? undefined : finding => void restore(finding)}
               onPr={onPr.length}
+              onPrByAuthor={onPrByAuthor}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
               progress={progress}
               undecidedSteps={undecidedSteps}
@@ -667,8 +686,3 @@ export function FlowPage(props: FlowPageProps) {
 
 /** The one toast that offers to undo the last "Not a problem", replaced by the next one. */
 const UNDO_TOAST = 'undo-dismissal'
-
-/** The description up to its first blank line, as one line of text. */
-function firstParagraph(body: string): string {
-  return (body.trim().split(/\r?\n\s*\r?\n/)[0] ?? '').replaceAll(/\s+/g, ' ').trim()
-}

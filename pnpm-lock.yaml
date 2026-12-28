@@ -194,6 +194,9 @@ importers:
       jsdom:
         specifier: ^30.0.1
         version: 30.1.1
+      mdast-util-from-markdown:
+        specifier: ^2.0.3
+        version: 2.0.3
       mermaid:
         specifier: ^11.13.0
         version: 11.17.2

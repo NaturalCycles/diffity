@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 54,
+    date: '2026-12-28',
+    title: 'The pull request on the brief',
+    text: 'The Brief shows the author’s description, what each reviewer decided, links to the pull request and its checks on GitHub, and the agent’s summary. Already on the PR lists the author’s comments too, and What changed says when there are comments you have not read.',
+  },
+  {
     id: 53,
     date: '2026-12-28',
     title: 'See what the steps leave out',

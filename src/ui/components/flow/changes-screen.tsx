@@ -1,4 +1,5 @@
 import type { ReviewUpdate, TourStep } from '../../../shared/api/index.js'
+import { cn } from '../../lib/cn.js'
 import type { Finding } from '../../lib/findings.js'
 import { isUnchanged } from '../../lib/flow-changes.js'
 import type { FlowChanges } from '../../lib/flow-changes.js'
@@ -15,6 +16,8 @@ interface ChangesScreenProps {
   onOpenItem: (key: string) => void
   /** Opens a reading stop, which is not a flow item, in the diff. */
   onOpenStop: (step: TourStep) => void
+  /** Opens the comments on the pull request; absent when the reader has read them all or there are none. */
+  onOpenUnreadOnPr?: () => void
   onContinue: () => void
 }
 
@@ -23,7 +26,7 @@ const headingClass = 'text-sm font-semibold text-text-secondary'
 
 /** What the agent's update of the review did since the head the reader saw it at. Read first. */
 export function ChangesScreen(props: ChangesScreenProps) {
-  const { update, headSha, changes, onOpenItem, onOpenStop, onContinue } = props
+  const { update, headSha, changes, onOpenItem, onOpenStop, onOpenUnreadOnPr, onContinue } = props
   const { fixed, changed, added, steps, stepsRemoved, kept, notRechecked } = changes
 
   return (
@@ -165,10 +168,16 @@ export function ChangesScreen(props: ChangesScreenProps) {
         </section>
       )}
 
-      <div>
+      {/* On the button's line, so nothing moves when the comments arrive from GitHub after the page. */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <FlowButton variant="primary" onClick={onContinue}>
           Go to the brief
         </FlowButton>
+        {onOpenUnreadOnPr && (
+          <button type="button" className={cn(linkClass, 'text-sm')} onClick={onOpenUnreadOnPr}>
+            Comments on the pull request you have not read →
+          </button>
+        )}
       </div>
     </div>
   )

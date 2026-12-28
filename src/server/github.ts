@@ -538,13 +538,8 @@ export class GitHubApi {
           body: review.body ?? '',
           submittedAt: review.submitted_at ?? '',
         }))
-        // A review with no body and no verdict is the wrapper of a batch of inline comments. A pending
-        // one is the viewer's own, not submitted.
-        .filter(
-          review =>
-            review.state !== 'PENDING' &&
-            (review.body.trim().length > 0 || review.state !== 'COMMENTED'),
-        )
+        // A pending review is the viewer's own, not submitted.
+        .filter(review => review.state !== 'PENDING')
     )
   }
 

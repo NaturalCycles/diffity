@@ -55,7 +55,25 @@ describe('PullRequestPanel', () => {
     expect(screen.getByText('copilot[bot]')).toBeTruthy()
     expect(screen.getByText(/Overview of the change/)).toBeTruthy()
     expect(screen.getByText('fiddur')).toBeTruthy()
-    expect(screen.getByText('APPROVED')).toBeTruthy()
+    expect(screen.getByText('approved')).toBeTruthy()
+  })
+
+  it('should leave out a review that is only the wrapper of comments on the lines', () => {
+    const submittedAt = '2026-08-21T12:11:34Z'
+    render(
+      <PullRequestPanel
+        details={details({
+          reviews: [
+            { author: 'lee', isBot: false, state: 'COMMENTED', body: '', submittedAt },
+            { author: 'sam', isBot: false, state: 'CHANGES_REQUESTED', body: '', submittedAt },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.queryByText('lee')).toBeNull()
+    expect(screen.getByText('requested changes')).toBeTruthy()
+    expect(screen.getByText('1 existing review')).toBeTruthy()
   })
 
   it('says so plainly when there is no description', () => {
