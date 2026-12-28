@@ -119,6 +119,7 @@ runs all of them.
 - [ ] The example does not tick a step of the getting-started guide. — example.test.ts: "should not count as a step of the getting-started guide"
 - [ ] The brief and the toolbar of the example show "Example", and nothing links to GitHub. — example-session.test.tsx: "should be marked on the brief and in the toolbar, with no link to GitHub"
 - [ ] The Post screen of the example shows everything with its buttons disabled, says why, and links to the setup guide. — example-session.test.tsx: "should show the Post screen with its buttons disabled, and the way to a real review"
+- [ ] "Set up diffity" in the example opens the setup guide, also for a user who has hidden it. — example-session.test.tsx: "should lead to the setup guide, and show it again to a reader who has hidden it"
 - [ ] "Ask the agent" is disabled in the example, with the reason. — example-session.test.tsx: "should say why the agent cannot be asked on $name"
 - [ ] The brief of a session that no agent has reviewed links to the example. — example-session.test.tsx: "should open the example in a tab of its own"
 

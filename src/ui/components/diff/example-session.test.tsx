@@ -263,6 +263,16 @@ describe('the example', () => {
     expect(screen.queryByText(/link to this review/i)).toBeNull()
   })
 
+  it('should lead to the setup guide, and show it again to a reader who has hidden it', async () => {
+    const assign = vi.spyOn(navigation, 'assign').mockImplementation(() => {
+      writes.push('left the page')
+    })
+    await mountFlow('post')
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up diffity →' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/#getting-started'))
+    expect(writes).toEqual(['POST /getting-started/show', 'left the page'])
+  })
+
   it('should disable posting from the diff as well, and offer nothing that leads to GitHub', async () => {
     mountPage('/diff?mode=diff')
     fireEvent.click(await screen.findByRole('button', { name: 'Post review…' }, LOAD))
@@ -345,9 +355,7 @@ function redirected(url: string): Response {
 function expectPostNote(): void {
   const note = screen.getByTestId('example-post-note')
   expect(note.textContent).toContain(EXAMPLE_POST_NOTE)
-  expect(within(note).getByRole('link', { name: 'Set up diffity →' }).getAttribute('href')).toBe(
-    '/#getting-started',
-  )
+  expect(within(note).getByRole('button', { name: 'Set up diffity →' })).toBeTruthy()
 }
 
 async function mountFlow(at: string): Promise<void> {

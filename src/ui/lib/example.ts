@@ -8,9 +8,6 @@ export const EXAMPLE_ASK_TITLE =
 export const EXAMPLE_POST_NOTE =
   'This is an example, so nothing is posted. In a real review this button posts to the pull request.'
 
-/** The getting-started guide on the Sessions page. */
-export const SET_UP_URL = '/#getting-started'
-
 /** True on the invented example, where the controls that would reach GitHub or an agent do nothing. */
 export const ExampleContext = createContext(false)
 
@@ -52,4 +49,12 @@ export async function openExample(): Promise<void> {
     tab?.close()
     throw err
   }
+}
+
+/** Goes to the getting-started guide on the Sessions page, and shows it again to a reader who has hidden it. */
+export async function openSetUp(): Promise<void> {
+  // The answer redirects to the Sessions page, which would otherwise load twice. That page is the place to go also
+  // when the request fails.
+  await fetch('/getting-started/show', { method: 'POST', redirect: 'manual' }).catch(() => {})
+  navigation.assign('/#getting-started')
 }
