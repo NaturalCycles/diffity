@@ -4,7 +4,7 @@ import type { DiffFile } from '../../../shared/parser/index.js'
 import { AgentListeningContext, AgentReachableContext } from '../../lib/agent-listening.js'
 import { cn } from '../../lib/cn.js'
 import type { GroupSummary } from '../../lib/file-groups.js'
-import type { FlowItemKind } from '../../lib/flow-items.js'
+import type { FlowItemKind, PartProgress } from '../../lib/flow-items.js'
 import { CheckIcon } from '../icons/check-icon.js'
 import { AskInChatHint } from '../layout/review-banner.js'
 import { BriefGroup } from './brief-group.js'
@@ -21,10 +21,12 @@ interface BriefProps {
   severities: string[]
   /** The agent's findings to decide on. */
   findings: number
+  /** The findings the agent wrote on this session that left the queue: already on the pull request, or dismissed. */
+  findingsGone: { onPr: number; dismissed: number }
   /** The reader's own comments not on the pull request yet, counted apart from the findings. */
   ownComments: number
-  decisions: number
-  interfaces: number
+  /** How much of each part is decided; the findings that left the queue count there too. */
+  progress: Record<FlowItemKind, PartProgress>
   /** Threads already on the pull request, read on their own screen. */
   onPr: number
   /** The head the findings were carried from, while the agent has not updated them for this head yet. */
@@ -43,7 +45,9 @@ interface BriefProps {
   groups: GroupSummary[]
   filesByPath: Map<string, DiffFile>
   theme: 'light' | 'dark'
+  /** Opens the part's first item still to decide, or its first item when none is. */
   onStart: (kind: FlowItemKind) => void
+  onGoToPost: () => void
   onOpenFile: (path: string) => void
   onReviewFinding: (key: string) => void
   onOpenOnPr: () => void
@@ -58,9 +62,9 @@ export function Brief(props: BriefProps) {
     severityCounts,
     severities,
     findings,
+    findingsGone,
     ownComments,
-    decisions,
-    interfaces,
+    progress,
     onPr,
     carriedFrom,
     unreviewed,
@@ -73,19 +77,28 @@ export function Brief(props: BriefProps) {
     onRequestReview,
     onOpenDiff,
     onStart,
+    onGoToPost,
     onOpenFile,
     onReviewFinding,
     onOpenOnPr,
   } = props
+  const decisions = progress.decision.total
+  const interfaces = progress.interface.total
   // Without an agent's review the counts would read as its result, unless the reader has items of their own.
   const showCounts = !unreviewed || findings + ownComments + decisions + interfaces > 0
-  const counts: Record<FlowItemKind, number> = {
-    finding: findings + ownComments,
-    decision: decisions,
-    interface: interfaces,
-  }
-  // Only the first part that has something to start with says "Start here"; the others name where they go.
-  const first = sectionOrder.find(kind => counts[kind] > 0)
+  // The one card that says where to go on; the others name their part.
+  const main = sectionOrder.find(kind => progress[kind].decided < progress[kind].total)
+  const begun = sectionOrder.some(kind => progress[kind].decided > 0)
+  const mainLabel = begun ? 'Continue →' : 'Start here →'
+  const allDecided = begun && main === undefined && !unreviewed && !posted
+
+  const allFindings = findings + findingsGone.onPr + findingsGone.dismissed
+  const gone = [
+    findingsGone.onPr > 0 && `${findingsGone.onPr.toLocaleString('en-US')} on the PR`,
+    findingsGone.dismissed > 0 && `${findingsGone.dismissed.toLocaleString('en-US')} dismissed`,
+  ]
+    .filter(Boolean)
+    .join(', ')
 
   function rankOf(severity: string | null) {
     return severity === null ? severities.length : severities.indexOf(severity)
@@ -127,7 +140,19 @@ export function Brief(props: BriefProps) {
       {!showCounts && onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
       {showCounts && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
+          {/* As high as the button, which may show only once the server has answered. */}
+          <div className="flex items-center gap-4 min-h-11 -mt-3">
+            {allDecided ? (
+              <>
+                <h2 className="text-sm font-semibold text-text">You have decided everything.</h2>
+                <FlowButton variant="primary" onClick={onGoToPost}>
+                  Go to Post →
+                </FlowButton>
+              </>
+            ) : (
+              <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
+            )}
+          </div>
           <div className="flex flex-wrap gap-3">
             {sectionOrder.map((kind, index) => {
               if (kind === 'finding') {
@@ -137,12 +162,14 @@ export function Brief(props: BriefProps) {
                     step={index + 1}
                     title={
                       ownComments > 0
-                        ? `${plural(findings, 'finding')} · ${ownComments.toLocaleString('en-US')} of your comments`
-                        : plural(findings, 'finding')
+                        ? `${plural(allFindings, 'finding')} · ${ownComments.toLocaleString('en-US')} of your comments`
+                        : plural(allFindings, 'finding')
                     }
                     text="Each with the code it is about. Keep it for the PR or dismiss it."
-                    onStart={counts.finding > 0 ? () => onStart('finding') : undefined}
-                    startLabel={kind === first ? undefined : 'Go to findings →'}
+                    progress={progress.finding}
+                    onStart={findings + ownComments > 0 ? () => onStart('finding') : undefined}
+                    startLabel={kind === main ? mainLabel : 'Go to findings →'}
+                    main={kind === main}
                   >
                     {severityCounts.some(entry => entry.severity !== null) && (
                       <span className="flex flex-wrap gap-1.5">
@@ -157,6 +184,7 @@ export function Brief(props: BriefProps) {
                         ))}
                       </span>
                     )}
+                    {gone && <span className="text-sm">{gone}</span>}
                   </EntryCard>
                 )
               }
@@ -167,8 +195,10 @@ export function Brief(props: BriefProps) {
                     step={index + 1}
                     title={plural(decisions, 'decision')}
                     text="Choices in the control flow that change behaviour. Agree, or question the author."
+                    progress={progress.decision}
                     onStart={decisions > 0 ? () => onStart('decision') : undefined}
-                    startLabel={kind === first ? undefined : 'Go to decisions →'}
+                    startLabel={kind === main ? mainLabel : 'Go to decisions →'}
+                    main={kind === main}
                   />
                 )
               }
@@ -178,8 +208,10 @@ export function Brief(props: BriefProps) {
                   step={index + 1}
                   title={plural(interfaces, 'interface change')}
                   text="Exported signatures, API routes and shared types, shown before and after."
+                  progress={progress.interface}
                   onStart={interfaces > 0 ? () => onStart('interface') : undefined}
-                  startLabel={kind === first ? undefined : 'Go to interface changes →'}
+                  startLabel={kind === main ? mainLabel : 'Go to interface changes →'}
+                  main={kind === main}
                 />
               )
             })}
@@ -277,18 +309,24 @@ interface EntryCardProps {
   step: number
   title: string
   text: string
-  /** Absent when there is nothing to start: the card is then muted and does nothing. */
+  progress: PartProgress
+  /** Absent when there is nothing to start: the card then does nothing, and is muted when its part is empty. */
   onStart?: () => void
-  /** What the card's link says; "Start here →" by default. */
-  startLabel?: string
+  /** What the card's link says. */
+  startLabel: string
+  /** The card to go on with, which stands out among the others. */
+  main: boolean
   children?: React.ReactNode
 }
 
 function EntryCard(props: EntryCardProps) {
-  const { step, title, text, onStart, startLabel = 'Start here →', children } = props
+  const { step, title, text, progress, onStart, startLabel, main, children } = props
   const content = (
     <>
-      <span className="text-xs text-text-secondary">Step {step}</span>
+      <span className="flex items-center justify-between gap-2 text-xs text-text-secondary">
+        <span>Step {step}</span>
+        <ProgressNote progress={progress} />
+      </span>
       <span className="text-xl font-bold">{title}</span>
       {children}
       <span className="text-sm text-text-secondary">{text}</span>
@@ -298,7 +336,11 @@ function EntryCard(props: EntryCardProps) {
   if (!onStart) {
     return (
       <div
-        className={cn(cardClass, 'border-border bg-bg text-text-muted opacity-60')}
+        className={cn(
+          cardClass,
+          'border-border bg-bg',
+          progress.total === 0 ? 'text-text-muted opacity-60' : 'text-text',
+        )}
         aria-disabled="true"
       >
         {content}
@@ -310,13 +352,37 @@ function EntryCard(props: EntryCardProps) {
       type="button"
       className={cn(
         cardClass,
-        'border-accent bg-accent/5 text-text hover:bg-accent/10 cursor-pointer',
+        'text-text cursor-pointer',
+        main
+          ? 'border-accent bg-accent/5 hover:bg-accent/10'
+          : 'border-border bg-bg-secondary hover:bg-hover',
       )}
       onClick={onStart}
     >
       {content}
       <span className="mt-1 font-semibold text-accent">{startLabel}</span>
     </button>
+  )
+}
+
+/** Nothing while none of the part is decided. It shares a line with the step number, so it moves nothing when it comes. */
+function ProgressNote(props: { progress: PartProgress }) {
+  const { total, decided } = props.progress
+  if (decided === 0) {
+    return null
+  }
+  if (decided < total) {
+    return (
+      <span className="font-semibold text-text">
+        {decided.toLocaleString('en-US')} of {total.toLocaleString('en-US')} decided
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 font-semibold text-added">
+      <CheckIcon className="w-3.5 h-3.5" aria-hidden="true" />
+      All decided
+    </span>
   )
 }
 

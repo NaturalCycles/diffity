@@ -153,6 +153,23 @@ describe('the decisions of a session', () => {
     expect(stored).toEqual(['finding:b'])
   })
 
+  it('should send the keys that change together in one request, without the ones that are so already', async () => {
+    stored = ['step:a', 'questioned:step:a']
+    const decisions = open()
+    await settled()
+    decisions.changeAll([
+      ['step:a', true],
+      ['agreed:step:a', true],
+      ['questioned:step:a', false],
+      ['kept:step:a', false],
+    ])
+    expect(shown(decisions)).toEqual(['step:a', 'agreed:step:a'])
+    await settled()
+
+    expect(patches).toEqual([{ add: ['agreed:step:a'], remove: ['questioned:step:a'] }])
+    expect(stored).toEqual(['step:a', 'agreed:step:a'])
+  })
+
   it('should send a failed change again with the next one', async () => {
     stored = []
     const decisions = open()

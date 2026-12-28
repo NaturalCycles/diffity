@@ -12,10 +12,11 @@ import type { GitHubDetails, Tour } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
 import { extractLinesFromDiff, getFilePath } from '../../lib/diff-utils.js'
 import { resolveFileGroups, summariseGroups } from '../../lib/file-groups.js'
-import { buildFindings, countBySeverity } from '../../lib/findings.js'
+import { buildFindings, countBySeverity, isOwnAgentFinding } from '../../lib/findings.js'
 import type { Finding } from '../../lib/findings.js'
 import { buildChanges } from '../../lib/flow-changes.js'
 import {
+  answerTo,
   asidesAt,
   asideSteps,
   buildFlowItems,
@@ -25,6 +26,8 @@ import {
   isPrAuthors,
   isToDecide,
   positionOf,
+  progressByPart,
+  questionOn,
   threadsOnPr,
   undecidedFindingIds,
 } from '../../lib/flow-items.js'
@@ -139,6 +142,17 @@ export function FlowPage(props: FlowPageProps) {
     () => buildFindings(threads, severities, diffPaths, 'dismissed'),
     [threads, severities, diffPaths],
   )
+  const agentDismissed = useMemo(
+    () => dismissed.filter(finding => isOwnAgentFinding(finding.thread)),
+    [dismissed],
+  )
+  const findingsGone = useMemo(
+    () => ({
+      onPr: onPr.filter(finding => isOwnAgentFinding(finding.thread)).length,
+      dismissed: agentDismissed.length,
+    }),
+    [onPr, agentDismissed],
+  )
   const { sectionOrder, setSectionOrder } = useFlowSectionOrder()
   const activeTour = useMemo(() => pickActiveTour(tours), [tours])
   // The agent's update of a carried review counts once it is done; until then the carried findings are as they were.
@@ -174,9 +188,9 @@ export function FlowPage(props: FlowPageProps) {
         diff.files,
         toDecide,
         getFilePath,
-        onPr,
+        { onPr, dismissed: agentDismissed, items },
       ),
-    [diffPaths, info.fileGroups, diff.files, toDecide, onPr],
+    [diffPaths, info.fileGroups, diff.files, toDecide, onPr, agentDismissed, items],
   )
   const decisions = useDecisions(sessionId, info.earlierSessions, info.viewerId)
   const flow = useFlow(decisions, items, onPrThreads, changesScreen)
@@ -290,6 +304,24 @@ export function FlowPage(props: FlowPageProps) {
     }
   }, [edit, commentActions])
 
+  const answer = current ? answerTo(current, decided) : null
+  const askedAuthor = useMemo(
+    () => (current?.step ? questionOn(current.step, threads) : null),
+    [current, threads],
+  )
+
+  /** Takes the decision on the shown item back; the reader stays on it. */
+  const takeBack = useCallback(() => {
+    if (!current) {
+      return
+    }
+    if (current.finding && !current.own) {
+      // A check made on the post screen would still send the finding, though it is to decide again.
+      resetChoice(current.finding.thread.id)
+    }
+    undecide(current.decidedKey)
+  }, [current, resetChoice, undecide])
+
   /** Keeping a finding keeps it as the reader last worded it. Agreeing to a step only marks it decided for the reader. */
   const keep = useCallback(() => {
     if (current && readOnly && current.kind === 'finding') {
@@ -299,14 +331,15 @@ export function FlowPage(props: FlowPageProps) {
     if (!current || formOpen) {
       return
     }
+    const given = current.kind === 'finding' ? 'kept' : 'agreed'
     if (!edit) {
       setDraft(null)
-      flow.decide()
+      flow.decide(given)
       return
     }
     void saveDraft().then(saved => {
       if (saved) {
-        flow.decide()
+        flow.decide(given)
       }
     })
   }, [current, formOpen, readOnly, edit, saveDraft, flow])
@@ -427,7 +460,7 @@ export function FlowPage(props: FlowPageProps) {
           anchorOf(current),
         )
         setFormFor(null)
-        flow.decide()
+        flow.decide('questioned')
       } catch (err) {
         toast.error('Could not save the question', {
           description: err instanceof Error ? err.message : 'Unknown error',
@@ -493,6 +526,11 @@ export function FlowPage(props: FlowPageProps) {
     [findings, items, dismissed, decided],
   )
 
+  const progress = useMemo(
+    () => progressByPart(items, decided, findingsGone.onPr + findingsGone.dismissed),
+    [items, decided, findingsGone],
+  )
+
   const position = current ? positionOf(items, current.key) : null
   const where =
     current && position
@@ -543,9 +581,9 @@ export function FlowPage(props: FlowPageProps) {
               severityCounts={countBySeverity(agentFindings, severities)}
               severities={severities}
               findings={agentFindings.length}
+              findingsGone={findingsGone}
               ownComments={toDecide.length - agentFindings.length}
-              decisions={items.filter(item => item.kind === 'decision').length}
-              interfaces={items.filter(item => item.kind === 'interface').length}
+              progress={progress}
               onPr={onPr.length}
               carriedFrom={carriedFrom}
               unreviewed={unreviewed}
@@ -558,6 +596,7 @@ export function FlowPage(props: FlowPageProps) {
               filesByPath={filesByPath}
               theme={theme}
               onStart={flow.start}
+              onGoToPost={() => flow.setScreen({ kind: 'post' })}
               onOpenFile={path => onOpenInDiff({ filePath: path })}
               onReviewFinding={key => flow.setScreen({ kind: 'item', key })}
               onOpenOnPr={() => flow.setScreen({ kind: 'onPr' })}
@@ -587,6 +626,8 @@ export function FlowPage(props: FlowPageProps) {
               onAskingChange={asking =>
                 setFormFor(asking ? { key: current.key, form: 'ask' } : null)
               }
+              answer={answer}
+              onUndo={takeBack}
               onKeep={keep}
               onNotAProblem={notAProblem}
               onLater={flow.next}
@@ -610,7 +651,10 @@ export function FlowPage(props: FlowPageProps) {
               onAsk={askAgent}
               conversation={conversation}
               onQuestion={question}
-              onAgree={flow.decide}
+              answer={answer}
+              question={askedAuthor}
+              onUndo={takeBack}
+              onAgree={() => flow.decide('agreed')}
               onLater={flow.next}
               onOpenInDiff={() => openInDiff(current)}
             />

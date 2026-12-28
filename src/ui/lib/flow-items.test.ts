@@ -3,18 +3,23 @@ import type { Tour, TourStep } from '../../shared/api/index.js'
 import { makeComment, makeThread } from '../test/wire.js'
 import { buildFindings } from './findings.js'
 import {
+  answerChanges,
+  answerTo,
   asidesAt,
   asideSteps,
   buildFlowItems,
   countFlowItems,
   firstItemKey,
+  firstToDecideKey,
   nextItemKey,
   nextToDecideKey,
   positionOf,
   previousItemKey,
+  progressByPart,
+  questionOn,
   threadsOnPr,
 } from './flow-items.js'
-import type { FlowItemKind } from './flow-items.js'
+import type { FlowItemKind, KnownAnswer } from './flow-items.js'
 import { resolveMode } from './review-mode.js'
 
 function step(id: string, sortOrder: number, kind: TourStep['kind'], annotation = id): TourStep {
@@ -202,6 +207,105 @@ describe('moving through the queue', () => {
       interfaces: 1,
       decided: 2,
     })
+  })
+})
+
+describe('the answer on an item', () => {
+  const [item] = items
+
+  it.each([
+    ['nothing is decided', [], null],
+    ['only another item is answered', ['step:d2', 'agreed:step:d2'], null],
+    ['its answer is left without its decided key', ['agreed:step:d1'], null],
+    ['it was decided before answers were kept', ['step:d1'], 'decided'],
+    ['the reader agreed', ['step:d1', 'agreed:step:d1'], 'agreed'],
+    ['the reader questioned the author', ['step:d1', 'questioned:step:d1'], 'questioned'],
+    ['the reader kept it', ['step:d1', 'kept:step:d1'], 'kept'],
+  ] satisfies [string, string[], KnownAnswer | null][])(
+    'should be read when %s',
+    (_case, decided, expected) => {
+      expect(answerTo(item, new Set(decided))).toBe(expected)
+    },
+  )
+
+  it.each([
+    [null, []],
+    ['decided', ['step:d1']],
+    ['agreed', ['step:d1', 'agreed:step:d1']],
+    ['questioned', ['step:d1', 'questioned:step:d1']],
+    ['kept', ['step:d1', 'kept:step:d1']],
+  ] satisfies [KnownAnswer | null, string[]][])(
+    'should replace every other one: %s',
+    (answer, keys) => {
+      const decided = new Set(['step:d1', 'agreed:step:d1', 'questioned:step:d1', 'kept:step:d1'])
+      for (const [key, isDecided] of answerChanges(item.decidedKey, answer)) {
+        if (isDecided) {
+          decided.add(key)
+        } else {
+          decided.delete(key)
+        }
+      }
+      expect(answerTo(item, decided)).toBe(answer)
+      expect([...decided]).toEqual(keys)
+    },
+  )
+})
+
+describe('coming back to a review', () => {
+  it.each([
+    ['nothing decided', [], undefined, 'step:d1'],
+    ['the first ones decided', ['step:d1', 'step:d2'], undefined, 'step:i1'],
+    ['a later one decided', ['step:d2'], undefined, 'step:d1'],
+    ['one part, with items before it', [], 'finding', 'finding:first'],
+    ['one part, partly decided', ['finding:first'], 'finding', 'finding:late'],
+    ['one part, all decided', ['step:i1'], 'interface', null],
+    ['everything decided', items.map(item => item.decidedKey), undefined, null],
+  ] satisfies [string, string[], FlowItemKind | undefined, string | null][])(
+    'should start at the first item still to decide: %s',
+    (_case, decided, kind, expected) => {
+      expect(firstToDecideKey(items, new Set(decided), kind)).toBe(expected)
+    },
+  )
+
+  it('should count what is decided in each part, not the answers, and the findings that left the queue', () => {
+    const decided = new Set(['step:d1', 'agreed:step:d1', 'finding:late', 'kept:finding:late'])
+    expect(progressByPart(items, decided, 3)).toEqual({
+      decision: { total: 2, decided: 1 },
+      interface: { total: 1, decided: 0 },
+      finding: { total: 5, decided: 4 },
+    })
+  })
+})
+
+describe('questionOn', () => {
+  const asked = makeThread({
+    id: 'asked',
+    filePath: 'a.ts',
+    startLine: 2,
+    endLine: 3,
+    createdAt: '2026-12-02T00:00:00Z',
+    comments: [makeComment({ body: 'Why?', author: { name: 'You', type: 'user' } })],
+  })
+  const agents = { ...asked, comments: [makeComment({ body: 'P2: x.' })] }
+  const aside = { ...asked, comments: [{ ...asked.comments[0], kind: 'aside' as const }] }
+  const earlier = {
+    ...asked,
+    createdAt: '2026-12-01T00:00:00Z',
+    comments: [{ ...asked.comments[0], body: 'What?' }],
+  }
+
+  it.each([
+    ['the reader’s comment on its lines', [asked], 'Why?'],
+    ['the latest of two', [asked, earlier], 'Why?'],
+    ['one posted since', [{ ...asked, submittedAt: '2026-12-03', githubCommentId: 1 }], 'Why?'],
+    ['none left out of the review', [{ ...asked, status: 'dismissed' as const }], null],
+    ['none brought in from GitHub', [{ ...asked, githubCommentId: 1 }], null],
+    ['none on other lines', [{ ...asked, endLine: 4 }], null],
+    ['none on the old side', [{ ...asked, side: 'old' as const }], null],
+    ['no finding of the agent', [agents], null],
+    ['no question to the agent', [aside], null],
+  ])('should find %s', (_case, threads, expected) => {
+    expect(questionOn(step('d1', 2, 'decision'), threads)).toBe(expected)
   })
 })
 

@@ -172,7 +172,7 @@ describe('summariseGroups', () => {
       [file('a.ts', 10, 2), file('b.ts', 1, 1), file('c.ts', 0, 7)],
       findings,
       entry => entry.newPath,
-      onPr,
+      { onPr },
     )
 
     function ids(held: { thread: { id: string } }[]) {
@@ -194,6 +194,9 @@ describe('summariseGroups', () => {
         hasFinding: true,
         findings: ['y', 'z', 'x'],
         onPr: [],
+        dismissed: 0,
+        decisions: 0,
+        interfaces: 0,
       },
       {
         title: 'Quiet',
@@ -203,6 +206,9 @@ describe('summariseGroups', () => {
         hasFinding: false,
         findings: [],
         onPr: ['gh'],
+        dismissed: 0,
+        decisions: 0,
+        interfaces: 0,
       },
     ])
   })

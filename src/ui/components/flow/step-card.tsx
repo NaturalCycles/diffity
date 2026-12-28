@@ -1,5 +1,5 @@
 import type { DiffFile } from '../../../shared/parser/index.js'
-import type { FlowItem } from '../../lib/flow-items.js'
+import type { FlowItem, KnownAnswer } from '../../lib/flow-items.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { CommentBubble } from '../comments/comment-bubble.js'
 import { CommentForm } from '../comments/comment-form.js'
@@ -7,7 +7,7 @@ import type { CommentThread } from '../comments/types.js'
 import { MarkdownContent } from '../layout/markdown-content.js'
 import { CodeExcerpt } from './code-excerpt.js'
 import { FlowButton } from './flow-button.js'
-import { ItemActions, ItemForm } from './item-actions.js'
+import { ItemActions, ItemDecision, ItemForm } from './item-actions.js'
 
 interface StepCardProps {
   item: FlowItem
@@ -23,6 +23,11 @@ interface StepCardProps {
   onAsk: (body: string) => Promise<void>
   /** The questions to the agent on the step's lines, with its answers. */
   conversation: CommentThread[]
+  /** What the reader answered on the step, or null while it is still to decide. */
+  answer: KnownAnswer | null
+  /** The text of the reader's question to the author about the step, while its comment exists. */
+  question: string | null
+  onUndo: () => void
   onAgree: () => void
   onLater: () => void
   onOpenInDiff: () => void
@@ -44,6 +49,9 @@ export function StepCard(props: StepCardProps) {
     onAskingChange,
     onAsk,
     conversation,
+    answer,
+    question,
+    onUndo,
     onAgree,
     onLater,
     onOpenInDiff,
@@ -125,6 +133,14 @@ export function StepCard(props: StepCardProps) {
             onCancel={() => onAskingChange(false)}
           />
         </ItemForm>
+      )}
+
+      {answer && (
+        <ItemDecision
+          answer={answer}
+          question={answer === 'questioned' ? question : null}
+          onUndo={onUndo}
+        />
       )}
 
       <ItemActions onLater={onLater}>

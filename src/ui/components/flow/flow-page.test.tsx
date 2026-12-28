@@ -352,6 +352,21 @@ function mount(props: Parameters<typeof Harness>[0], url = '/diff?mode=flow') {
   return router
 }
 
+/** What an entry in the contents says once its item is decided. */
+const ANSWERED = /^(agreed|you asked the author|kept|decided)$/
+
+/** The lines of each entry card of the brief, without its description. */
+function cards(): string[] {
+  return screen.getAllByText(/^Step \d$/).map(element => {
+    const card = element.closest('.rounded-lg')
+    return [...(card?.querySelectorAll('span') ?? [])]
+      .filter(line => line.children.length === 0 || line.textContent === 'All decided')
+      .map(line => line.textContent ?? '')
+      .filter(text => !text.endsWith('.'))
+      .join('|')
+  })
+}
+
 function rail() {
   return within(screen.getByRole('navigation', { name: 'Review steps' }))
 }
@@ -418,9 +433,10 @@ describe('the findings', () => {
       rail()
         .getAllByRole('button')
         .map(button => button.textContent),
-    ).toContain('P1The flag is always true.decided')
+    ).toContain('P1The flag is always true.kept')
     expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toEqual([
       'finding:major',
+      'kept:finding:major',
     ])
   })
 
@@ -451,7 +467,7 @@ describe('the findings', () => {
 
     expect(await screen.findByText('Could not dismiss the finding')).toBeTruthy()
     expect(screen.getByText('Finding 1 of 2')).toBeTruthy()
-    expect(rail().queryByText(/decided/)).toBeNull()
+    expect(rail().queryByText(ANSWERED)).toBeNull()
   })
 
   it('goes on to posting from the last finding still to decide, past the decided ones after it', async () => {
@@ -559,12 +575,12 @@ describe('the findings', () => {
     expect(screen.getByText('Finding 1 of 2')).toBeTruthy()
     await user.keyboard('j')
     expect(screen.getByText('Finding 2 of 2')).toBeTruthy()
-    expect(rail().queryByText(/decided/)).toBeNull()
+    expect(rail().queryByText(ANSWERED)).toBeNull()
     await user.keyboard('p')
     expect(screen.getByText('Finding 1 of 2')).toBeTruthy()
     await user.keyboard('k')
     expect(screen.getByText('Finding 2 of 2')).toBeTruthy()
-    expect(rail().getByText(/decided/)).toBeTruthy()
+    expect(rail().getByText('kept')).toBeTruthy()
   })
 
   it('should dismiss the finding shown with x, and move on', async () => {
@@ -650,7 +666,7 @@ describe('the findings', () => {
         name: /Comment as it will appear on line 2/,
       }).value,
     ).toBe('P1: The flag never turns off.')
-    expect(rail().queryByText(/decided/)).toBeNull()
+    expect(rail().queryByText(ANSWERED)).toBeNull()
   })
 
   it('saves an edit once when Keep is pressed again while it saves', async () => {
@@ -678,6 +694,7 @@ describe('the findings', () => {
     expect(requests.filter(request => request.method === 'PATCH')).toHaveLength(1)
     expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toEqual([
       'finding:major',
+      'kept:finding:major',
     ])
   })
 
@@ -755,7 +772,7 @@ describe('a decision', () => {
       author: { type: 'user' },
       anchorContent: '  return a + 1;\n}',
     })
-    expect(rail().getByText(/decided/)).toBeTruthy()
+    expect(rail().getByText('you asked the author')).toBeTruthy()
   })
 
   it('keeps the question with its text, on the decision, when it fails to save', async () => {
@@ -774,7 +791,7 @@ describe('a decision', () => {
       screen.getByPlaceholderText<HTMLTextAreaElement>(/What should the author explain/).value,
     ).toBe('Why one more?')
     expect(screen.getByText('Decision 1 of 1')).toBeTruthy()
-    expect(rail().queryByText(/decided/)).toBeNull()
+    expect(rail().queryByText(ANSWERED)).toBeNull()
   })
 
   it('cannot ask about a step when no agent can be reached', async () => {
@@ -845,7 +862,7 @@ describe('a decision', () => {
       expect(screen.queryByPlaceholderText('What do you want to know?')).toBeNull(),
     )
     expect(screen.getByText('Decision 1 of 1')).toBeTruthy()
-    expect(rail().queryByText(/decided/)).toBeNull()
+    expect(rail().queryByText(ANSWERED)).toBeNull()
   })
 
   it('shows the conversation with the agent asked on the step', () => {
@@ -985,7 +1002,7 @@ describe('the order of the sections', () => {
       ).toEqual({ flowSectionOrder: ['interface', 'decision', 'finding'] }),
     )
     expect(
-      screen.getAllByText(/^Step \d$/).map(element => element.parentElement?.textContent),
+      screen.getAllByText(/^Step \d$/).map(element => element.closest('button')?.textContent),
     ).toEqual([
       expect.stringContaining('1 interface change'),
       expect.stringContaining('1 decision'),
@@ -1331,7 +1348,7 @@ describe('the brief before an agent has reviewed the change', () => {
     })
 
     expect(screen.queryByTestId('not-reviewed')).toBeNull()
-    expect(screen.getByText('0 findings')).toBeTruthy()
+    expect(screen.getByText('1 finding')).toBeTruthy()
   })
 
   it('shows the counts for a review carried from an older head', () => {
@@ -1617,9 +1634,20 @@ describe('a group in the brief', () => {
     ])
   })
 
-  it('should count what is on the pull request next to its findings, and say No findings only when it has neither', () => {
+  it('should count what is on the pull request, dismissed, decided and changed in it, and say No findings only when it has none at all', () => {
     const sent = { submittedAt: '2026-12-02T00:00:00Z' }
     mount({
+      tours: [
+        {
+          ...tours[0],
+          steps: [
+            step('d1', 1, 'decision', 'run returns one more'),
+            step('d2', 2, 'decision', 'run adds after the return'),
+            { ...step('i1', 3, 'interface', 'shown is exported'), filePath: 'src/view.ts' },
+            { ...step('stop', 4, 'stop', 'the test'), filePath: 'tests/core.test.ts' },
+          ],
+        },
+      ],
       threads: [
         { ...finding('sent', 'src/core.ts', 1, 'P1: Sent.'), ...sent },
         { ...finding('also-sent', 'src/view.ts', 1, 'P2: Sent too.'), ...sent },
@@ -1639,7 +1667,32 @@ describe('a group in the brief', () => {
         .map(part => part.textContent)
         .slice(1, -1),
     )
-    expect(headers).toEqual([['1 on the PR'], ['P1', '2 on the PR'], ['No findings']])
+    expect(headers).toEqual([
+      ['1 on the PR', '2 decisions'],
+      ['P1', '2 on the PR', '1 interface change'],
+      ['No findings'],
+    ])
+  })
+
+  it('should say how many findings were dismissed when it has no other', () => {
+    mount({
+      threads: [
+        { ...finding('gone', 'src/core.ts', 1, 'P2: Not so.'), status: 'dismissed' },
+        { ...finding('also-gone', 'src/view.ts', 1, 'P2: Nor this.'), status: 'dismissed' },
+        finding('open', 'src/view.ts', 2, 'P1: The flag is always true.'),
+      ],
+      groups: [
+        { title: 'Dismissed', files: ['src/core.ts'] },
+        { title: 'Open', files: ['src/view.ts'] },
+      ],
+    })
+
+    const groups = within(screen.getByRole('list', { name: 'Groups' }))
+    const dismissed = groups.getByRole('button', { name: /^Dismissed/ })
+    expect(dismissed.textContent).toContain('1 dismissed')
+    expect(dismissed.textContent).not.toContain('No findings')
+    const open = groups.getByRole('button', { name: /^Open/ })
+    expect(open.textContent).not.toMatch(/dismissed|No findings/)
   })
 
   it("shows a small file's change in place, and can open it in the diff", async () => {
@@ -1745,14 +1798,15 @@ describe('threads already on the pull request', () => {
   }
   const all = [...threads, copilot, plain, authorsReply, posted]
 
-  it('counts only the findings to decide on in the brief, and leads to the rest from one line', async () => {
+  it('should count the agent’s findings in the brief, with chips for the ones to decide on only, and lead to the rest from one line', async () => {
     const user = userEvent.setup({ delay: null })
     const router = mount({ threads: all, details })
 
-    const card = screen.getByText('2 findings').closest('button')
+    const card = screen.getByText('3 findings').closest('button')
     expect(
       [...(card?.querySelectorAll('.rounded-full') ?? [])].map(chip => chip.textContent),
     ).toEqual(['1 P1', '1 P3'])
+    expect(card?.textContent).toContain('1 on the PR')
 
     await user.click(screen.getByRole('button', { name: '3 comments already on the pull request' }))
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
@@ -3334,6 +3388,17 @@ describe('the reader’s own comments', () => {
     ],
   })
 
+  it('should not count as something to decide', async () => {
+    const user = userEvent.setup({ delay: null })
+    saveDecided('s1', ['finding:major', 'finding:minor'])
+    mount({ threads: [...threads, own] })
+
+    expect(screen.getByRole('heading', { name: 'You have decided everything.' })).toBeTruthy()
+    expect(screen.getByText('All decided')).toBeTruthy()
+    await user.keyboard('j')
+    expect(current()).toBe('Post')
+  })
+
   it('should come after the agent’s findings under their own heading, and count apart', async () => {
     const user = userEvent.setup({ delay: null })
     mount({ threads: [...threads, own] })
@@ -3381,7 +3446,10 @@ describe('the decisions kept on the server', () => {
     await user.click(rail().getByRole('button', { name: /Already on the PR/ }))
     await waitFor(() =>
       expect(decisionUpdates).toEqual([
-        { add: ['finding:major'], remove: [] },
+        {
+          add: ['finding:major', 'kept:finding:major'],
+          remove: ['agreed:finding:major', 'questioned:finding:major'],
+        },
         { add: [expect.stringMatching(/^on-pr:/)], remove: [] },
       ]),
     )
@@ -3448,6 +3516,244 @@ describe('the brief’s entry cards', () => {
     // Decisions come first by default, so their card starts the review.
     expect(screen.getAllByText('Start here →')).toHaveLength(1)
     expect(screen.getByText('Go to findings →')).toBeTruthy()
+    expect(screen.queryByText(/ decided$/)).toBeNull()
+  })
+
+  it('should keep counting the agent’s findings that were posted or dismissed', () => {
+    const sent = { submittedAt: '2026-12-02T00:00:00Z' }
+    const readersOwn = makeThread({
+      id: 'own',
+      sessionId: 's1',
+      filePath: 'src/core.ts',
+      startLine: 2,
+      endLine: 2,
+      comments: [makeComment({ id: 'c-own', body: 'Why?', author: { name: 'Me', type: 'user' } })],
+    })
+    mount({
+      threads: [
+        { ...threads[0], ...sent },
+        { ...threads[1], ...sent },
+        { ...finding('gone', 'src/core.ts', 2, 'P2: Not so.'), status: 'dismissed' },
+        { ...readersOwn, ...sent },
+        { ...finding('theirs', 'src/core.ts', 5, 'P2: From GitHub.'), githubCommentId: 7 },
+      ],
+      posted: { url: null, event: 'COMMENT', at: '2026-12-10T00:00:00Z' },
+    })
+
+    expect(cards()).toEqual([
+      'Step 1|0 decisions',
+      'Step 2|0 interface changes',
+      'Step 3|All decided|3 findings|2 on the PR, 1 dismissed',
+    ])
+    expect(screen.getByText('3 findings').closest('button')).toBeNull()
+  })
+})
+
+describe('a review the reader comes back to', () => {
+  const walkthrough: Tour[] = [
+    {
+      ...tours[0],
+      steps: [
+        step('d1', 1, 'decision', 'run returns one more'),
+        step('d2', 2, 'decision', 'run adds after the return'),
+        step('i1', 3, 'interface', 'run is exported'),
+      ],
+    },
+  ]
+  const all = ['step:d1', 'step:d2', 'step:i1', 'finding:major', 'finding:minor']
+
+  it.each(['the link of the first unfinished part', 'j'])(
+    'should go on at the first item still to decide with %s',
+    async way => {
+      const user = userEvent.setup({ delay: null })
+      saveDecided('s1', ['step:d1', 'step:i1', 'finding:major'])
+      mount({ threads, tours: walkthrough })
+
+      expect(cards()).toEqual([
+        'Step 1|1 of 2 decided|2 decisions|Continue →',
+        'Step 2|All decided|1 interface change|Go to interface changes →',
+        'Step 3|1 of 2 decided|2 findings|1 P1|1 P3|Go to findings →',
+      ])
+      await (way === 'j' ? user.keyboard('j') : user.click(screen.getByText('Continue →')))
+      expect(screen.getByText('Decision 2 of 2')).toBeTruthy()
+    },
+  )
+
+  it('should open another part at its first item still to decide, or at its first item when all are decided', async () => {
+    const user = userEvent.setup({ delay: null })
+    saveDecided('s1', ['step:d1', 'step:d2', 'finding:major'])
+    mount({ threads, tours: walkthrough })
+    expect(screen.getByText('Continue →').closest('button')?.textContent).toContain(
+      '1 interface change',
+    )
+
+    await user.click(screen.getByText('Go to findings →'))
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy()
+    await user.click(rail().getByRole('button', { name: 'Brief' }))
+    await user.click(screen.getByText('Go to decisions →'))
+    expect(screen.getByText('Decision 1 of 2')).toBeTruthy()
+  })
+
+  it('should go on in the reader’s own order of the parts', async () => {
+    const user = userEvent.setup({ delay: null })
+    localStorage.setItem('diffity-flow-section-order', '["finding","decision","interface"]')
+    saveDecided('s1', ['finding:major', 'step:d1'])
+    mount({ threads, tours: walkthrough })
+
+    expect(screen.getByText('Continue →').closest('button')?.textContent).toContain('2 findings')
+    await user.keyboard('j')
+    expect(screen.getByText('Finding 2 of 2')).toBeTruthy()
+  })
+
+  it('should say that everything is decided, and go on to Post with the button and with j', async () => {
+    const user = userEvent.setup({ delay: null })
+    saveDecided('s1', all)
+    mount({ threads, tours: walkthrough })
+
+    expect(screen.getByRole('heading', { name: 'You have decided everything.' })).toBeTruthy()
+    expect(screen.queryByText(/^(Continue|Start here) →$/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Go to Post →' }))
+    expect(current()).toBe('Post')
+
+    await user.click(rail().getByRole('button', { name: 'Brief' }))
+    await user.keyboard('j')
+    expect(current()).toBe('Post')
+  })
+
+  it('should not say that everything is decided after a post, nor when there was nothing to decide', () => {
+    saveDecided('s1', all)
+    mount({
+      threads,
+      tours: walkthrough,
+      posted: { url: null, event: 'APPROVE', at: '2026-12-10T00:00:00Z' },
+    })
+    expect(screen.queryByText('You have decided everything.')).toBeNull()
+    cleanup()
+
+    mount({ threads: [] })
+    expect(screen.queryByText('You have decided everything.')).toBeNull()
+  })
+})
+
+describe('the answer the reader gave on an item', () => {
+  const question = makeThread({
+    id: 'question',
+    sessionId: 's1',
+    filePath: 'src/core.ts',
+    startLine: 3,
+    endLine: 4,
+    comments: [
+      makeComment({
+        id: 'c-question',
+        body: 'Why one more?',
+        author: { name: 'Me', type: 'user' },
+      }),
+    ],
+  })
+
+  function decision(): string | undefined {
+    return screen.queryByTestId('item-decision')?.textContent
+  }
+
+  it.each([
+    ['agreed', ['step:d1', 'agreed:step:d1'], 'step:d1', 'You agreed to this.'],
+    [
+      'you asked the author',
+      ['step:d1', 'questioned:step:d1'],
+      'step:d1',
+      'You questioned the author about this.',
+    ],
+    ['kept', ['finding:major', 'kept:finding:major'], 'finding:major', 'You kept this for the PR.'],
+    ['decided', ['step:d1'], 'step:d1', 'You decided on this.'],
+  ])('should be named in the contents and on the item: %s', (label, keys, at, sentence) => {
+    saveDecided('s1', keys)
+    mount({ threads, tours }, `/diff?mode=flow&at=${encodeURIComponent(at)}`)
+
+    expect(
+      rail()
+        .getAllByText(ANSWERED)
+        .map(entry => entry.textContent),
+    ).toEqual([label])
+    expect(decision()).toBe(`${sentence}Undo`)
+  })
+
+  it('should show the question while its comment is still to go to the author', () => {
+    saveDecided('s1', ['step:d1', 'questioned:step:d1'])
+    mount({ threads: [question], tours }, '/diff?mode=flow&at=step%3Ad1')
+    expect(decision()).toBe('You questioned the author about this.UndoWhy one more?')
+    cleanup()
+
+    mount(
+      { threads: [{ ...question, status: 'dismissed' }], tours },
+      '/diff?mode=flow&at=step%3Ad1',
+    )
+    expect(decision()).toBe('You questioned the author about this.Undo')
+  })
+
+  it('should replace the answer given before', async () => {
+    const user = userEvent.setup({ delay: null })
+    serverDecided = ['step:d1', 'questioned:step:d1']
+    mount({ threads, tours }, '/diff?mode=flow&at=step%3Ad1')
+    await waitFor(() => expect(rail().getByText('you asked the author')).toBeTruthy())
+
+    await user.keyboard('k')
+    expect(
+      rail()
+        .getAllByText(ANSWERED)
+        .map(entry => entry.textContent),
+    ).toEqual(['agreed'])
+    await waitFor(() => expect(serverDecided).toEqual(['step:d1', 'agreed:step:d1']))
+  })
+
+  it.each([
+    ['a step', 'step:d1', 'agreed:step:d1', 'Decision 1 of 1'],
+    ['a finding', 'finding:major', 'kept:finding:major', 'Finding 1 of 2'],
+  ])(
+    'should be taken back with Undo, which stays on the item: %s',
+    async (_case, key, answerKey, place) => {
+      const user = userEvent.setup({ delay: null })
+      serverDecided = [key, answerKey]
+      mount({ threads, tours }, `/diff?mode=flow&at=${encodeURIComponent(key)}`)
+
+      await user.click(await screen.findByRole('button', { name: 'Undo' }))
+      expect(decision()).toBeUndefined()
+      expect(rail().queryByText(ANSWERED)).toBeNull()
+      expect(screen.getByText(place)).toBeTruthy()
+      await waitFor(() => expect(serverDecided).toEqual([]))
+    },
+  )
+
+  it('should leave a finding unchecked on Post after Undo, also one the reader had checked there', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads }, '/diff?mode=flow&at=post')
+    await user.click(screen.getByRole('checkbox', { name: 'Include src/view.ts:2' }))
+    await user.click(rail().getByRole('button', { name: /The flag is always true/ }))
+    await user.keyboard('kp')
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    await user.click(rail().getByRole('button', { name: 'Post' }))
+    const row = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include src/view.ts:2' })
+    expect(row.checked).toBe(false)
+    expect(row.closest('li')?.textContent).toContain('not decided')
+  })
+
+  it('should let a guest take back an agreement', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads: [], tours, readOnly: true }, '/diff?mode=flow&at=step%3Ad1')
+    await user.keyboard('k')
+    await user.click(rail().getByRole('button', { name: /run returns one more/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(rail().queryByText(ANSWERED)).toBeNull()
+  })
+
+  it('should read decided on the reader’s own comment', () => {
+    saveDecided('s1', ['finding:question', 'kept:finding:question'])
+    mount({ threads: [question] })
+    expect(
+      rail()
+        .getAllByText(ANSWERED)
+        .map(entry => entry.textContent),
+    ).toEqual(['decided'])
   })
 })
 
