@@ -1,8 +1,9 @@
-import { render, cleanup, screen } from '@testing-library/react'
+import { render, cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { GENERAL_THREAD_FILE_PATH } from '../../../shared/api/index.js'
 import type { GitHubDetails } from '../../lib/api.js'
+import type { ReviewProgress } from '../../lib/flow-items.js'
 import { saveDecided } from '../../lib/flow-progress.js'
 import { saveReviewDraft } from '../../lib/session-head.js'
 import { makeComment, makeThread } from '../../test/wire.js'
@@ -35,13 +36,20 @@ const threads = [
   }),
 ]
 
-function renderDialog(shown = threads, earlierSessions?: string[]) {
+function renderDialog(
+  shown = threads,
+  earlierSessions?: string[],
+  progress?: ReviewProgress,
+  filesNotShown?: number,
+) {
   return render(
     <GitHubDialog
       details={details}
       threads={shown}
       sessionId="s1"
       earlierSessions={earlierSessions}
+      progress={progress}
+      filesNotShown={filesNotShown}
       reviewInProgress={false}
       onPulled={vi.fn<() => void>()}
       onClose={vi.fn<() => void>()}
@@ -91,6 +99,51 @@ describe('the review summary', () => {
     renderDialog()
 
     expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull()
+  })
+})
+
+describe('what is decided and what is still open', () => {
+  const none = { total: 0, decided: 0 }
+
+  it('should be said in the dialog, with what an approval leaves open only once Approve is chosen', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderDialog(
+      threads,
+      undefined,
+      { finding: { total: 2, decided: 0 }, decision: { total: 5, decided: 2 }, interface: none },
+      24,
+    )
+
+    expect(screen.getByText('You decided 0 of 2 findings and 2 of 5 decisions.')).toBeTruthy()
+    const note = screen.getByTestId('approve-note')
+    expect(note.textContent).toBe('')
+    const reviewType = within(screen.getByRole('group', { name: 'Review type' }))
+    await user.click(reviewType.getByRole('button', { name: 'Approve' }))
+    expect(note.textContent).toBe(
+      'You approve with 2 findings and 3 decisions undecided, and 24 files not shown.',
+    )
+    expect(screen.queryByText('Still open')).toBeNull()
+
+    await user.click(reviewType.getByRole('button', { name: 'Comment' }))
+    expect(note.textContent).toBe('')
+  })
+
+  it('should leave the approval without a note when nothing is open', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderDialog(
+      threads,
+      undefined,
+      { finding: { total: 2, decided: 2 }, decision: none, interface: none },
+      0,
+    )
+
+    await user.click(
+      within(screen.getByRole('group', { name: 'Review type' })).getByRole('button', {
+        name: 'Approve',
+      }),
+    )
+    expect(screen.getByText('You decided 2 of 2 findings.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('You approve with')
   })
 })
 

@@ -16,10 +16,12 @@ import { useInfo, useRequestReview, useRetryRoutineCall } from '../../hooks/use-
 import { useKeyboard } from '../../hooks/use-keyboard.js'
 import { shownViewMode, useNarrowScreen } from '../../hooks/use-narrow-screen.js'
 import { isReviewPending, useHeld, useReviewArrival } from '../../hooks/use-review-arrival.js'
+import { useReviewQueue } from '../../hooks/use-review-queue.js'
 import { useReviewThreads } from '../../hooks/use-review-threads.js'
 import { useTabBadge } from '../../hooks/use-tab-badge.js'
 import { useTheme } from '../../hooks/use-theme.js'
 import { useTours } from '../../hooks/use-tours.js'
+import { useViewedFiles } from '../../hooks/use-viewed-files.js'
 import { useWrapLines } from '../../hooks/use-wrap-lines.js'
 import {
   AgentCallFailedContext,
@@ -51,13 +53,7 @@ import {
   readingOrderTours,
   stopsByPath,
 } from '../../lib/tour-order.js'
-import {
-  fingerprintFiles,
-  loadViewedFiles,
-  pickFingerprints,
-  reconcileViewed,
-  saveViewedFiles,
-} from '../../lib/viewed-storage.js'
+import { fingerprintFiles } from '../../lib/viewed-storage.js'
 import { repoInfoOptions } from '../../queries/info.js'
 import { liveStatusOptions } from '../../queries/live.js'
 import type { LineSelection } from '../comments/types.js'
@@ -96,7 +92,6 @@ export function DiffPage() {
   const { data: diff, error } = useDiff(hideWhitespace)
   const { data: info } = useInfo()
   const [activeFile, setActiveFile] = useState<string | null>(null)
-  const [reviewedFiles, setReviewedFiles] = useState<Set<string>>(new Set())
   const [collapsedFiles, setCollapsedFiles] = useState<Set<string>>(new Set())
   const manuallyToggledRef = useRef<Set<string>>(new Set())
   const [pendingSelection, setPendingSelection] = useState<LineSelection | null>(null)
@@ -107,7 +102,7 @@ export function DiffPage() {
   const sessionId = info?.sessionId ?? null
   const reviewsEnabled = sessionId !== null
   // Asked for with the threads and the walkthroughs, so the flow usually opens with the server's answer.
-  useDecisions(sessionId, info?.earlierSessions, info?.viewerId)
+  const decisions = useDecisions(sessionId, info?.earlierSessions, info?.viewerId)
   // A guest sees another user's session through its link and changes nothing on it.
   const readOnly = info?.access === 'guest'
   const example = info?.example === true
@@ -261,6 +256,37 @@ export function DiffPage() {
   const repoRoot = info?.root ?? null
   const branch = info?.branch ?? ''
   const fileFingerprints = useMemo(() => (diff ? fingerprintFiles(diff.files) : {}), [diff])
+  const {
+    viewedFiles: reviewedFiles,
+    restore: restoreViewed,
+    setViewed,
+  } = useViewedFiles({
+    sessionId,
+    earlierSessions: info?.earlierSessions,
+    viewerId: info?.viewerId,
+    decisions,
+    repoRoot,
+    branch,
+    fingerprints: fileFingerprints,
+  })
+  const queue = useReviewQueue({
+    diff,
+    info,
+    threads,
+    tours,
+    arriving: arrival.watching,
+    githubDetails,
+    githubDetailsLoading,
+    decided: decisions.decided,
+    viewedFiles: reviewedFiles,
+  })
+  const { coverage } = queue
+  const notShownPaths = useMemo(
+    () => new Set(coverage?.notShown.map(file => file.path)),
+    [coverage],
+  )
+  /** The files folded for their Viewed mark, so that one the reader opened again since stays open. */
+  const foldedForMark = useRef<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     if (!diff || diff === initializedDiffRef.current) {
@@ -268,10 +294,8 @@ export function DiffPage() {
     }
     initializedDiffRef.current = diff
 
-    const restoredViewed = repoRoot
-      ? reconcileViewed(loadViewedFiles(repoRoot, branch), fileFingerprints)
-      : new Set<string>()
-    setReviewedFiles(restoredViewed)
+    const restoredViewed = restoreViewed()
+    foldedForMark.current = restoredViewed
 
     const autoCollapsed = getAutoCollapsedPaths(diff.files)
     for (const path of filesWithComments) {
@@ -288,14 +312,7 @@ export function DiffPage() {
       }
     }
     setCollapsedFiles(autoCollapsed)
-  }, [diff, fileFingerprints, repoRoot, branch])
-
-  useEffect(() => {
-    if (!repoRoot || !initializedDiffRef.current) {
-      return
-    }
-    saveViewedFiles(repoRoot, branch, pickFingerprints(fileFingerprints, reviewedFiles))
-  }, [reviewedFiles, fileFingerprints, repoRoot, branch])
+  }, [diff, restoreViewed])
 
   useEffect(() => {
     if (filesWithComments.size === 0) {
@@ -315,7 +332,8 @@ export function DiffPage() {
       }
       return changed ? next : prev
     })
-  }, [filesWithComments, reviewedFiles])
+    // Only a comment opens files. A mark that arrives from the server must not open one the reader folded.
+  }, [filesWithComments])
 
   const handleToggleCollapse = useCallback((path: string) => {
     const toggled = manuallyToggledRef.current
@@ -369,34 +387,33 @@ export function DiffPage() {
     return () => cancelAnimationFrame(frame)
   }, [orderedDiff, repoRoot, branch])
 
-  const handleReviewedChange = useCallback((path: string, reviewed: boolean) => {
-    setReviewedFiles(prev => {
-      const next = new Set(prev)
+  const handleReviewedChange = useCallback(
+    (path: string, reviewed: boolean) => {
+      setViewed(path, reviewed)
+      const folded = new Set(foldedForMark.current)
       if (reviewed) {
-        next.add(path)
+        folded.add(path)
+        // Measured before the collapse: afterwards the page is shorter, the browser may already have
+        // clamped the scroll, and the file no longer looks like the one the reader was inside.
+        const wasInsideFile = diffViewRef.current?.isScrolledInsideFile(path) ?? false
+        setCollapsedFiles(prev => new Set([...prev, path]))
+        // The header is sticky, so it was under the cursor when it was clicked. Put the collapsed
+        // file back there rather than letting the page shorten under the reader.
+        if (wasInsideFile) {
+          requestAnimationFrame(() => diffViewRef.current?.scrollFileToTop(path))
+        }
       } else {
-        next.delete(path)
+        folded.delete(path)
+        setCollapsedFiles(prev => {
+          const next = new Set(prev)
+          next.delete(path)
+          return next
+        })
       }
-      return next
-    })
-    if (reviewed) {
-      // Measured before the collapse: afterwards the page is shorter, the browser may already have
-      // clamped the scroll, and the file no longer looks like the one the reader was inside.
-      const wasInsideFile = diffViewRef.current?.isScrolledInsideFile(path) ?? false
-      setCollapsedFiles(prev => new Set([...prev, path]))
-      // The header is sticky, so it was under the cursor when it was clicked. Put the collapsed
-      // file back there rather than letting the page shorten under the reader.
-      if (wasInsideFile) {
-        requestAnimationFrame(() => diffViewRef.current?.scrollFileToTop(path))
-      }
-    } else {
-      setCollapsedFiles(prev => {
-        const next = new Set(prev)
-        next.delete(path)
-        return next
-      })
-    }
-  }, [])
+      foldedForMark.current = folded
+    },
+    [setViewed],
+  )
 
   const allFilesFolded =
     !!orderedDiff &&
@@ -534,7 +551,36 @@ export function DiffPage() {
     reveal: revealInDiff,
     ready: !reviewsEnabled || (threadsFetched && toursFetched),
   })
+  const threadsLoading = reviewsEnabled && !threadsFetched
+  const diffShown = review.mode === 'diff' && !threadsLoading
+  // The server's marks can arrive after the diff. Their files fold only where the reader does not see it happen.
+  useEffect(() => {
+    if (diffShown) {
+      return
+    }
+    const late = [...reviewedFiles].filter(path => !foldedForMark.current.has(path))
+    if (late.length > 0) {
+      foldedForMark.current = new Set([...foldedForMark.current, ...late])
+      setCollapsedFiles(prev => new Set([...prev, ...late]))
+    }
+  }, [diffShown, reviewedFiles])
   const waitingFor = useReviewWaiting({ mode: review.mode, review: info?.review, arrival })
+  // The brief's link opens the diff with the file list at the files the steps do not show, that one time.
+  const [startAtNotShown, setStartAtNotShown] = useState(false)
+  useEffect(() => {
+    if (review.mode === 'flow') {
+      setStartAtNotShown(false)
+    }
+  }, [review.mode])
+
+  function openNotShown() {
+    const first = orderedDiff?.files.map(getFilePath).find(path => notShownPaths.has(path))
+    if (first) {
+      setStartAtNotShown(true)
+      review.openInDiff({ filePath: first })
+    }
+  }
+
   const refreshThreads = useCallback(
     () => queryClient.invalidateQueries({ queryKey: ['threads'] }),
     [queryClient],
@@ -689,7 +735,6 @@ export function DiffPage() {
     )
   }
 
-  const threadsLoading = reviewsEnabled && !threadsFetched
   if (threadsLoading || review.mode === null) {
     return <PageLoader />
   }
@@ -728,6 +773,8 @@ export function DiffPage() {
       sessionId={sessionId}
       earlierSessions={info?.earlierSessions}
       viewerId={info?.viewerId}
+      progress={queue.progress}
+      filesNotShown={notShownPaths.size}
       onGitHubPulled={refreshAfterPost}
       mode={hasFiles ? review.mode : 'diff'}
       onModeChange={hasFiles ? review.setMode : undefined}
@@ -824,8 +871,9 @@ export function DiffPage() {
                         sessionId={sessionId}
                         threads={threads}
                         tours={tours}
+                        queue={queue}
+                        viewedFiles={reviewedFiles}
                         githubDetails={githubDetails}
-                        githubDetailsLoading={githubDetailsLoading}
                         theme={theme}
                         commentActions={commentActions}
                         reviewInProgress={info.review?.state === 'reviewing'}
@@ -834,6 +882,7 @@ export function DiffPage() {
                         flowReview={flowReview}
                         leaving={head.updating}
                         onOpenDiff={() => review.setMode('diff')}
+                        onOpenNotShown={openNotShown}
                         onRequestReview={readOnly ? undefined : () => requestReview.mutate()}
                         onBriefShown={setBriefShown}
                       />
@@ -854,6 +903,8 @@ export function DiffPage() {
                         activeFile={activeFile}
                         reviewedFiles={reviewedFiles}
                         commentCountsByFile={commentCountsByFile}
+                        notShownPaths={notShownPaths}
+                        startAtNotShown={startAtNotShown}
                         onFileClick={handleSidebarFileClick}
                         onCommentedFileClick={handleSidebarCommentedFileClick}
                         reviewOrder={

@@ -19,8 +19,10 @@ import type {
 } from '../../../shared/api/index.js'
 import { parseDiff } from '../../../shared/parser/index.js'
 import { useCommentActions } from '../../hooks/use-comment-actions.js'
+import { useDecisions } from '../../hooks/use-decisions.js'
 import { useFlowReview } from '../../hooks/use-flow-review.js'
 import type { DiffTarget } from '../../hooks/use-flow.js'
+import { useReviewQueue } from '../../hooks/use-review-queue.js'
 import { AgentReachableContext } from '../../lib/agent-listening.js'
 import type * as BaseModule from '../../lib/base.js'
 import type * as ClampModule from '../../lib/clamp.js'
@@ -241,11 +243,17 @@ interface HarnessProps {
   leaving?: boolean
   /** Fields of the session's info that a test sets, such as the review and its update. */
   infoExtra?: Partial<RepoInfoResponse>
+  /** The files the reader marked Viewed; none by default. */
+  viewed?: ReadonlySet<string>
+  onOpenInDiff?: (target: DiffTarget) => void
   onOpenDiff?: () => void
+  onOpenNotShown?: () => void
   onRequestReview?: () => void
   /** The reader sees another user's session through its link. */
   readOnly?: boolean
 }
+
+const NO_FILES: ReadonlySet<string> = new Set()
 
 let setPageMode: (mode: ReviewMode | null) => void = () => {}
 
@@ -257,6 +265,26 @@ function Harness(props: HarnessProps) {
     props.mode === undefined ? 'flow' : props.mode,
   )
   setPageMode = setMode
+  const shownInfo: RepoInfoResponse = {
+    ...info,
+    fileGroups: props.groups ?? null,
+    github: github ? { owner: 'acme', repo: 'widgets' } : null,
+    postedReview: props.posted ?? null,
+    ...props.infoExtra,
+  }
+  const viewedFiles = props.viewed ?? NO_FILES
+  const { decided } = useDecisions('s1', shownInfo.earlierSessions, shownInfo.viewerId)
+  const queue = useReviewQueue({
+    diff,
+    info: shownInfo,
+    threads: props.threads,
+    tours: props.tours,
+    arriving: false,
+    githubDetails: props.details ?? null,
+    githubDetailsLoading: props.detailsLoading ?? false,
+    decided,
+    viewedFiles,
+  })
   const flowReview = useFlowReview({
     details: props.details ?? null,
     threads: props.threads,
@@ -273,25 +301,21 @@ function Harness(props: HarnessProps) {
       <AgentReachableContext.Provider value={props.agentReachable ?? true}>
         <FlowPage
           diff={diff}
-          info={{
-            ...info,
-            fileGroups: props.groups ?? null,
-            github: github ? { owner: 'acme', repo: 'widgets' } : null,
-            postedReview: props.posted ?? null,
-            ...props.infoExtra,
-          }}
+          info={shownInfo}
           sessionId="s1"
           threads={props.threads}
           tours={props.tours}
+          queue={queue}
+          viewedFiles={viewedFiles}
           githubDetails={props.details ?? null}
-          githubDetailsLoading={props.detailsLoading ?? false}
           theme="light"
           commentActions={commentActions}
           reviewInProgress={false}
           leaving={props.leaving ?? false}
           pullNote={null}
-          onOpenInDiff={vi.fn<(target: DiffTarget) => void>()}
+          onOpenInDiff={props.onOpenInDiff ?? vi.fn<(target: DiffTarget) => void>()}
           onOpenDiff={props.onOpenDiff ?? vi.fn<() => void>()}
+          onOpenNotShown={props.onOpenNotShown ?? vi.fn<() => void>()}
           onRequestReview={props.onRequestReview}
           flowReview={flowReview}
         />
@@ -1666,12 +1690,12 @@ describe('a group in the brief', () => {
     const headers = ['Sent', 'Both', 'Neither'].map(title =>
       [...groups.getByRole('button', { name: new RegExp(`^${title}`) }).querySelectorAll('span')]
         .map(part => part.textContent)
-        .slice(1, -1),
+        .slice(1),
     )
     expect(headers).toEqual([
-      ['1 on the PR', '2 decisions'],
-      ['P1', '2 on the PR', '1 interface change'],
-      ['No findings'],
+      ['1 on the PR', '2 decisions', '2 lines · 1 file'],
+      ['P1', '2 on the PR', '1 interface change', '1 line · 1 file'],
+      ['No findings', '1 line · 1 file', '1 file not shown'],
     ])
   })
 
@@ -1741,6 +1765,210 @@ describe('a group in the brief', () => {
       ['3', '-', 'return a;'],
       ['3', '+', 'return a + 1;'],
     ])
+  })
+})
+
+describe('the files the steps do not show', () => {
+  const groups = [
+    { title: 'Running', files: ['src/core.ts', 'src/view.ts'] },
+    { title: 'Around it', files: ['tests/core.test.ts'] },
+  ]
+  const walkthrough: Tour[] = [
+    {
+      ...tours[0],
+      steps: [
+        step('d1', 1, 'decision', 'run returns one more'),
+        { ...step('i1', 2, 'interface', 'run is public'), sortOrder: 2 },
+        {
+          ...step('stop', 3, 'stop', 'Calls run once.'),
+          filePath: 'tests/core.test.ts',
+          startLine: 1,
+          endLine: 2,
+        },
+      ],
+    },
+  ]
+  const onCore = [finding('minor', 'src/core.ts', 1, 'P3: The name is vague. Rename it.')]
+  const details: GitHubDetails = {
+    prNumber: 7,
+    prTitle: 'Make run return more',
+    prUrl: 'https://github.com/acme/widgets/pull/7',
+    prCreatedAt: '2026-12-01T00:00:00Z',
+    headSha: 'abc1234567',
+    commentCount: 0,
+    prAuthor: 'octo-author',
+    viewerDidAuthor: false,
+    prBody: '',
+    reviews: [],
+  }
+  const everyFile = new Set(['src/core.ts', 'src/view.ts', 'tests/core.test.ts'])
+
+  async function approved(): Promise<Response> {
+    return Response.json({
+      submitted: 0,
+      submittedThreadIds: [],
+      commentIds: [],
+      skipped: 0,
+      failed: 0,
+      errors: [],
+      commitSha: details.headSha,
+    })
+  }
+
+  function groupHeader(title: string): string {
+    return (
+      within(screen.getByRole('list', { name: 'Groups' })).getByRole('button', {
+        name: new RegExp(`^${title}`),
+      }).textContent ?? ''
+    )
+  }
+
+  it('should be counted on the brief and in each group, marked in an opened one, and reached from a link', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onOpenNotShown = vi.fn<() => void>()
+    mount({ threads: onCore, tours: walkthrough, groups, onOpenNotShown })
+
+    expect(screen.getByTestId('coverage').textContent).toBe(
+      'The steps show parts of 1 of 3 files. See the other 2 →',
+    )
+    expect(groupHeader('Running')).toMatch(/2 files1 file not shown$/)
+    expect(groupHeader('Around it')).toMatch(/1 file1 file not shown$/)
+    const row = screen.getByRole('button', { name: 'src/view.ts' }).closest('li')
+    expect(row?.textContent).toBe('src/view.tsnot shown')
+    expect(screen.getByRole('button', { name: 'src/core.ts' }).closest('li')?.textContent).toMatch(
+      /^src\/core\.ts(?!not shown|viewed)/,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'See the other 2 →' }))
+    expect(onOpenNotShown).toHaveBeenCalledOnce()
+  })
+
+  it('should drop from every count of the brief once marked viewed', () => {
+    mount({ threads: onCore, tours: walkthrough, groups, viewed: new Set(['src/view.ts']) })
+    expect(screen.getByTestId('coverage').textContent).toBe(
+      'The steps show parts of 1 of 3 files, and you marked 1 more viewed. See the other 1 →',
+    )
+    expect(groupHeader('Running')).toMatch(/2 files$/)
+    expect(screen.getByRole('button', { name: 'src/view.ts' }).closest('li')?.textContent).toBe(
+      'src/view.tsviewed',
+    )
+    cleanup()
+
+    mount({ threads: onCore, tours: walkthrough, groups, viewed: everyFile })
+    expect(screen.getByTestId('coverage').textContent).toBe(
+      'All 3 files are covered by a step or marked viewed.',
+    )
+    expect(document.body.textContent).not.toContain('not shown')
+  })
+
+  it.each(['none', 'reviewing'] as const)(
+    'should not be mentioned while the review is %s',
+    state => {
+      mount({
+        threads: [],
+        tours: [],
+        infoExtra: {
+          review: { state, queuedAt: null, startedAt: null, doneAt: null, note: '' },
+        },
+      })
+      expect(screen.getByRole('list', { name: 'Groups' })).toBeTruthy()
+      expect(screen.queryByTestId('coverage')).toBeNull()
+      expect(document.body.textContent).not.toContain('not shown')
+    },
+  )
+
+  it('should be listed on the post screen by group once asked for, each opening the diff there', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onOpenInDiff = vi.fn<(target: DiffTarget) => void>()
+    mount({ threads: onCore, tours: walkthrough, groups, onOpenInDiff }, '/diff?mode=flow&at=post')
+
+    const open = within(screen.getByRole('region', { name: 'Still open' }))
+    expect(open.getByText('2 files not shown')).toBeTruthy()
+    expect(open.queryByRole('list', { name: 'Files not shown' })).toBeNull()
+
+    const toggle = open.getByRole('button', { name: 'Show them →' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    // In the review order, which starts with the file of the walkthrough's reading stop.
+    const list = open.getByRole('list', { name: 'Files not shown' })
+    expect([...list.children].map(group => group.textContent)).toEqual([
+      'Around ittests/core.test.tsCalls run once.',
+      'Runningsrc/view.ts',
+    ])
+
+    await user.click(open.getByRole('button', { name: 'src/view.ts' }))
+    expect(onOpenInDiff).toHaveBeenCalledExactlyOnceWith({ filePath: 'src/view.ts' })
+    await user.click(toggle)
+    expect(open.queryByRole('list', { name: 'Files not shown' })).toBeNull()
+  })
+
+  it('should list the undecided decisions and interface changes on the post screen, each opening its item', async () => {
+    saveDecided('s1', ['step:i1'])
+    const user = userEvent.setup({ delay: null })
+    mount({ threads, tours: walkthrough, viewed: everyFile }, '/diff?mode=flow&at=post')
+
+    expect(
+      screen.getByText(
+        'You decided 0 of 2 findings, 0 of 1 decision, and 1 of 1 interface change.',
+      ),
+    ).toBeTruthy()
+    const open = within(screen.getByRole('region', { name: 'Still open' }))
+    expect(open.getAllByRole('listitem').map(entry => entry.textContent)).toEqual([
+      'Decisionrun returns one more',
+      '2 findings, listed below',
+    ])
+    await user.click(open.getByRole('button', { name: 'run returns one more' }))
+    expect(current()).toContain('run returns one more')
+  })
+
+  it('should say what an approval leaves open, and approve with one click all the same', async () => {
+    answer = (method, path) =>
+      method === 'POST' && path === '/api/github/create-review' ? approved() : undefined
+    const user = userEvent.setup({ delay: null })
+    mount({ threads: onCore, tours: walkthrough, details }, '/diff?mode=flow&at=post')
+
+    const note = screen.getByTestId('approve-note')
+    expect(note.getAttribute('aria-live')).toBe('polite')
+    expect(note.textContent).toBe('')
+    const reviewType = within(screen.getByRole('group', { name: 'Review type' }))
+    await user.click(reviewType.getByRole('button', { name: 'Approve' }))
+    expect(note.textContent).toBe(
+      'You approve with 1 finding, 1 decision, and 1 interface change undecided, and 2 files not shown.',
+    )
+
+    const approve = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Approve' })[1]
+    expect(approve.disabled).toBe(false)
+    await user.click(approve)
+    await waitFor(() =>
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          path: '/api/github/create-review',
+          body: expect.objectContaining({ event: 'APPROVE' }),
+        }),
+      ),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('should leave nothing to say on the post screen once everything is decided and every file is viewed', async () => {
+    saveDecided('s1', ['step:d1', 'step:i1', 'finding:minor'])
+    const user = userEvent.setup({ delay: null })
+    mount(
+      { threads: onCore, tours: walkthrough, details, viewed: everyFile },
+      '/diff?mode=flow&at=post',
+    )
+
+    expect(
+      screen.getByText('You decided 1 of 1 finding, 1 of 1 decision, and 1 of 1 interface change.'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Still open' })).toBeNull()
+    await user.click(
+      within(screen.getByRole('group', { name: 'Review type' })).getByRole('button', {
+        name: 'Approve',
+      }),
+    )
+    expect(document.body.textContent).not.toContain('You approve with')
   })
 })
 
@@ -1896,7 +2124,8 @@ describe('threads already on the pull request', () => {
     expect(screen.getByText('Finding 2 of 2')).toBeTruthy()
     await user.keyboard('k')
     expect(current()).toBe('Post')
-    expect(screen.getByText(/You went through 1 finding,/)).toBeTruthy()
+    // One of the two findings in the queue, and the agent's finding that was posted.
+    expect(screen.getByText('You decided 2 of 3 findings.')).toBeTruthy()
     await user.keyboard('p')
     expect(screen.getByText('Finding 2 of 2')).toBeTruthy()
   })
@@ -1969,7 +2198,7 @@ describe('threads already on the pull request', () => {
   it('counts a kept finding that was posted since on the post screen', () => {
     saveDecided('s1', ['finding:posted'])
     mount({ threads: [posted] }, '/diff?mode=flow&at=post')
-    expect(screen.getByText(/You went through 1 finding,/)).toBeTruthy()
+    expect(screen.getByText('You decided 1 of 1 finding.')).toBeTruthy()
   })
 
   it("leaves out the threads from GitHub until the pull request's author is known", () => {

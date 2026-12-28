@@ -9,6 +9,7 @@ import {
   loadViewedFiles,
   reconcileViewed,
   saveViewedFiles,
+  unsentViewedFiles,
 } from './viewed-storage.js'
 
 function makeLine(
@@ -229,6 +230,23 @@ describe('localStorage round-trip', () => {
     saveViewedFiles('/repo', 'work', {})
 
     expect(loadViewedFiles('/repo', 'work')).toEqual({})
+  })
+
+  it('should give the marks out to a session until they were saved as sent to it or to an earlier one', () => {
+    const files = { 'src/a.ts': 'abc' }
+    saveViewedFiles('/repo', 'work', files)
+    expect(unsentViewedFiles('/repo', 'work', 'alice', ['s1'])).toEqual(files)
+
+    saveViewedFiles('/repo', 'work', files, { sessionId: 's1', viewerId: 'alice' })
+    expect(unsentViewedFiles('/repo', 'work', 'alice', ['s1'])).toEqual({})
+    expect(unsentViewedFiles('/repo', 'work', 'alice', ['s2', 's1'])).toEqual({})
+    expect(unsentViewedFiles('/repo', 'work', 'alice', ['other'])).toEqual(files)
+  })
+
+  it('should give no marks to another user, whatever session they open', () => {
+    saveViewedFiles('/repo', 'work', { 'src/a.ts': 'abc' }, { sessionId: 's1', viewerId: 'alice' })
+    expect(unsentViewedFiles('/repo', 'work', 'bob', ['s1'])).toEqual({})
+    expect(unsentViewedFiles('/repo', 'work', 'bob', ['s2'])).toEqual({})
   })
 
   it('evicts the oldest ref once more than ten are stored', () => {

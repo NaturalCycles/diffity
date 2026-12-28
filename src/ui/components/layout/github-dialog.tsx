@@ -8,6 +8,7 @@ import { pullCommentsFromGitHub } from '../../lib/api.js'
 import type { GitHubDetails } from '../../lib/api.js'
 import { useExample } from '../../lib/example.js'
 import { isOwnThread, undecidedFindingIds } from '../../lib/flow-items.js'
+import type { ReviewProgress } from '../../lib/flow-items.js'
 import { pullOutcome } from '../../lib/pull-outcome.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { wasSubmitted } from '../../lib/review-submission.js'
@@ -17,6 +18,7 @@ import { GitHubIcon } from '../icons/github-icon.js'
 import { UploadIcon } from '../icons/upload-icon.js'
 import { XIcon } from '../icons/x-icon.js'
 import { ExamplePostNote } from './example-post-note.js'
+import { ApproveNote, DecidedLine } from './open-points.js'
 import { ReviewEventButtons } from './review-event-buttons.js'
 
 dayjs.extend(relativeTime)
@@ -29,6 +31,10 @@ interface GitHubDialogProps {
   earlierSessions?: readonly string[]
   /** The signed-in user's id. */
   viewerId?: string
+  /** What the reader decided of what there is; absent where the page does not know it. */
+  progress?: ReviewProgress
+  /** How many files of the diff the steps do not show and the reader has not marked Viewed. */
+  filesNotShown?: number
   /** An agent is still writing findings, so the review is not ready to post. */
   reviewInProgress?: boolean
   onPulled: () => void
@@ -42,6 +48,8 @@ export function GitHubDialog(props: GitHubDialogProps) {
     sessionId,
     earlierSessions,
     viewerId,
+    progress,
+    filesNotShown = 0,
     reviewInProgress,
     onPulled,
     onClose,
@@ -139,6 +147,7 @@ export function GitHubDialog(props: GitHubDialogProps) {
         </div>
 
         <div className="px-4 pb-4 pt-2 space-y-3 overflow-y-auto">
+          {progress && <DecidedLine progress={progress} className="text-xs" />}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
@@ -261,6 +270,15 @@ export function GitHubDialog(props: GitHubDialogProps) {
               A review is still in progress — more findings may arrive. Wait for it to finish before
               submitting.
             </div>
+          )}
+
+          {progress && !readOnly && !details.viewerDidAuthor && (
+            <ApproveNote
+              progress={progress}
+              filesNotShown={filesNotShown}
+              approving={review.event === 'APPROVE'}
+              className="text-xs"
+            />
           )}
 
           {movedTo ? (

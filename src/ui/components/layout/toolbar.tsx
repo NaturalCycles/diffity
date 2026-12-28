@@ -7,6 +7,7 @@ import { cn } from '../../lib/cn.js'
 import { getFilePath } from '../../lib/diff-utils.js'
 import type { ViewMode } from '../../lib/diff-utils.js'
 import { useExample } from '../../lib/example.js'
+import type { ReviewProgress } from '../../lib/flow-items.js'
 import { useReadOnly } from '../../lib/read-only.js'
 import type { ReviewMode } from '../../lib/review-mode.js'
 import { hasReviewDraft } from '../../lib/session-head.js'
@@ -69,6 +70,9 @@ interface ToolbarProps {
   earlierSessions?: readonly string[]
   /** The signed-in user's id. */
   viewerId?: string
+  /** What the reader decided of what there is, and how many files the steps do not show, for the post dialog. */
+  progress?: ReviewProgress
+  filesNotShown?: number
   onGitHubPulled?: () => void
   /** The review flow or the full diff; without `onModeChange` there is no switch between them. */
   mode?: ReviewMode
@@ -185,6 +189,8 @@ export function Toolbar(props: ToolbarProps) {
     sessionId,
     earlierSessions,
     viewerId,
+    progress,
+    filesNotShown,
     onGitHubPulled,
     mode,
     onModeChange,
@@ -428,6 +434,8 @@ export function Toolbar(props: ToolbarProps) {
           sessionId={sessionId ?? null}
           earlierSessions={earlierSessions}
           viewerId={viewerId}
+          progress={progress}
+          filesNotShown={filesNotShown}
           onPulled={() => onGitHubPulled?.()}
           onClose={() => setShowGitHub(false)}
         />

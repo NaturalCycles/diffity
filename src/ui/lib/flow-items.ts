@@ -43,6 +43,9 @@ export interface PartProgress {
   decided: number
 }
 
+/** How far the reader is in each part of the flow. */
+export type ReviewProgress = Record<FlowItemKind, PartProgress>
+
 export interface FlowCounts {
   findings: number
   decisions: number
@@ -385,8 +388,8 @@ export function progressByPart(
   items: FlowItem[],
   decided: ReadonlySet<string>,
   findingsGone: number,
-): Record<FlowItemKind, PartProgress> {
-  const progress: Record<FlowItemKind, PartProgress> = {
+): ReviewProgress {
+  const progress: ReviewProgress = {
     finding: { total: findingsGone, decided: findingsGone },
     decision: { total: 0, decided: 0 },
     interface: { total: 0, decided: 0 },

@@ -16,6 +16,14 @@ interface ViewedEntry {
    */
   seq: number
   files: ViewedFiles
+  /** Whose decisions on the server were given these marks; absent when they were given to nobody's. */
+  sentTo?: MarksOwner
+}
+
+/** The user whose marks these are, and the session they are kept with. */
+interface MarksOwner {
+  sessionId: string
+  viewerId?: string
 }
 
 interface ViewedStore {
@@ -68,6 +76,11 @@ export function hashString(input: string): string {
   }
   return (hash >>> 0).toString(36)
   // oxlint-enable no-bitwise, unicorn/prefer-code-point
+}
+
+/** What a file's Viewed mark is kept under among the reader's decisions on a session. */
+export function viewedKey(fingerprint: string): string {
+  return `viewed:${fingerprint}`
 }
 
 export function fingerprintFiles(files: DiffFile[]): ViewedFiles {
@@ -148,7 +161,32 @@ export function loadViewedFiles(repoRoot: string, ref: string): ViewedFiles {
   return readStore().entries[buildEntryKey(repoRoot, ref)]?.files ?? {}
 }
 
-export function saveViewedFiles(repoRoot: string, ref: string, files: ViewedFiles): void {
+/**
+ * The marks to give to a user's session. None when they are another user's of this browser, or when one of the user's
+ * `sessionIds` was given them already: then the server knows them, or that they were removed.
+ */
+export function unsentViewedFiles(
+  repoRoot: string,
+  ref: string,
+  viewerId: string | undefined,
+  sessionIds: readonly string[],
+): ViewedFiles {
+  const entry = readStore().entries[buildEntryKey(repoRoot, ref)]
+  if (!entry) {
+    return {}
+  }
+  const { sentTo, files } = entry
+  const known = sentTo && (sentTo.viewerId !== viewerId || sessionIds.includes(sentTo.sessionId))
+  return known ? {} : files
+}
+
+/** `sentTo`: the user and session that have the marks among their decisions; null without a session. */
+export function saveViewedFiles(
+  repoRoot: string,
+  ref: string,
+  files: ViewedFiles,
+  sentTo: MarksOwner | null = null,
+): void {
   try {
     const store = readStore()
     const key = buildEntryKey(repoRoot, ref)
@@ -157,7 +195,12 @@ export function saveViewedFiles(repoRoot: string, ref: string, files: ViewedFile
       delete store.entries[key]
     } else {
       store.seq += 1
-      store.entries[key] = { updatedAt: Date.now(), seq: store.seq, files }
+      store.entries[key] = {
+        updatedAt: Date.now(),
+        seq: store.seq,
+        files,
+        ...(sentTo === null ? {} : { sentTo }),
+      }
     }
 
     store.entries = evictOldest(store.entries)

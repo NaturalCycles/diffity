@@ -110,7 +110,10 @@ export function filterTree(nodes: TreeNode[], search: string): TreeNode[] {
   return result
 }
 
-export function filterTreeToPaths(nodes: TreeNode[], allowedPaths: Set<string>): TreeNode[] {
+export function filterTreeToPaths(
+  nodes: TreeNode[],
+  allowedPaths: ReadonlySet<string>,
+): TreeNode[] {
   const result: TreeNode[] = []
 
   for (const node of nodes) {
