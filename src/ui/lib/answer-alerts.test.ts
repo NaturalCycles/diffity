@@ -207,27 +207,28 @@ function rect(top: number, bottom: number) {
 }
 
 describe('isAnswerOnScreen', () => {
-  // The container shows from 100 to 700, and the buttons of the item cover it from 600.
+  // The answer shows from 100 to 600: a header covers it above, and the buttons of the item below.
   it.each([
     { name: 'a short answer in view', top: 300, bottom: 360, seen: true },
     { name: 'a short answer down to the buttons', top: 540, bottom: 600, seen: true },
     { name: 'a short answer partly behind the buttons', top: 550, bottom: 610, seen: false },
-    { name: 'a short answer partly scrolled out', top: 90, bottom: 150, seen: false },
+    { name: 'a short answer partly behind the header', top: 90, bottom: 150, seen: false },
     { name: 'a long answer whose first lines show', top: 520, bottom: 1500, seen: true },
     { name: 'a long answer of which one line shows', top: 570, bottom: 1500, seen: false },
     { name: 'a long answer that fills the view', top: -500, bottom: 1500, seen: true },
     { name: 'an answer behind the buttons', top: 620, bottom: 680, seen: false },
-    { name: 'an answer scrolled out of the view', top: 20, bottom: 90, seen: false },
+    { name: 'an answer behind the header', top: 20, bottom: 90, seen: false },
+    { name: 'an answer scrolled out sideways', top: 300, bottom: 360, left: -900, seen: false },
     { name: 'an answer that is not laid out', top: 0, bottom: 0, seen: false },
-  ])('should be $seen for $name', ({ top, bottom, seen }) => {
-    document.body.innerHTML = `
-      <div id="scroller" style="overflow-y: auto">
-        <div data-comment-id="a"></div>
-        <div data-sticky-buttons></div>
-      </div>`
-    place('#scroller', 100, 700)
-    place('[data-comment-id="a"]', top, bottom)
-    place('[data-sticky-buttons]', 600, 700)
+  ])('should be $seen for $name', ({ top, bottom, left = 0, seen }) => {
+    document.body.innerHTML = '<div data-comment-id="a"><p>Yes.</p></div>'
+    const answer = document.querySelector('[data-comment-id="a"]')
+    if (!answer) {
+      throw new Error('No answer in the fixture')
+    }
+    answer.getBoundingClientRect = () => ({ ...rect(top, bottom), left })
+    document.elementFromPoint = (x, y) =>
+      x >= 0 && y >= 100 && y < 600 ? answer.querySelector('p') : document.body
     expect(isAnswerOnScreen('a')).toBe(seen)
   })
 
@@ -235,14 +236,6 @@ describe('isAnswerOnScreen', () => {
     document.body.innerHTML = '<div data-thread-id="t1">2 comments</div>'
     expect(isAnswerOnScreen('a')).toBe(false)
   })
-
-  function place(selector: string, top: number, bottom: number) {
-    const element = document.querySelector(selector)
-    if (!element) {
-      throw new Error(`No ${selector} in the fixture`)
-    }
-    element.getBoundingClientRect = () => rect(top, bottom)
-  }
 })
 
 describe('isThreadOnScreen', () => {

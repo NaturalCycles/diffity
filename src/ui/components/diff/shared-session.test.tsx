@@ -154,13 +154,18 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InertResizeObserver)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800)
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1200)
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(
-    this: Element,
-  ) {
-    return this.matches('[data-sticky-buttons]')
-      ? new DOMRect(0, 800, 1200, 0)
-      : new DOMRect(0, 0, 1200, 800)
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    width: 1200,
+    height: 800,
+    top: 0,
+    left: 0,
+    bottom: 800,
+    right: 1200,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
   })
+  document.elementFromPoint = () => document.querySelector('[data-comment-id="answer"]')
   requests = []
   info = guestInfo
   servedThreads = threads
@@ -325,7 +330,7 @@ describe('a session shared with a guest', () => {
       ],
     }
 
-    // The mocked layout puts every element on the screen, above the buttons of the item.
+    // The mocked layout puts the answer on top wherever the page looks.
     it.each([{ mode: 'flow&at=finding%3Afinding' }, { mode: 'diff' }])(
       'should not mark it seen for a guest who has it on the screen in $mode, nor say that it is unread',
       async ({ mode }) => {

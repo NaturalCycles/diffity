@@ -145,8 +145,14 @@ export function findingComment<C extends CommentFacts>(thread: {
 export function unreadAnswer<C extends CommentFacts>(
   thread: Pick<ThreadFacts, 'seenCommentId' | 'githubCommentId'> & { comments: C[] },
 ): C | null {
+  const { comments, seenCommentId } = thread
   const answer = answerIn(thread)
-  return thread.seenCommentId === undefined || answer?.id === thread.seenCommentId ? null : answer
+  if (!answer || seenCommentId === undefined) {
+    return null
+  }
+  // What was seen last can be a later comment, such as a reply on GitHub.
+  const lastSeen = comments.findIndex(comment => comment.id === seenCommentId)
+  return comments.indexOf(answer) <= lastSeen ? null : answer
 }
 
 /**

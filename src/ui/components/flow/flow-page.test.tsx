@@ -4361,12 +4361,9 @@ describe('an answer of the agent the reader has not seen', () => {
     mount({ threads: [onStep, threads[0]], tours }, STEP_URL)
     expect(railLabels()).toEqual(['answered'])
 
-    vi.spyOn(answerElement('asked-a'), 'getBoundingClientRect').mockReturnValue(
-      new DOMRect(0, 100, 400, 80),
-    )
-    vi.spyOn(screen.getByTestId('item-actions'), 'getBoundingClientRect').mockReturnValue(
-      new DOMRect(0, 600, 400, 70),
-    )
+    const answer = answerElement('asked-a')
+    vi.spyOn(answer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 400, 80))
+    document.elementFromPoint = () => answer
     act(() => void document.dispatchEvent(new Event('scroll')))
     await waitFor(() =>
       expect(requests).toContainEqual({

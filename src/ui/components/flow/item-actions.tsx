@@ -23,7 +23,7 @@ const NOT_ABOVE_ITEM_ACTIONS = '*:-scroll-mb-34'
 export function ItemActions(props: ItemActionsProps) {
   const { onLater, children } = props
   return (
-    <div className="sticky bottom-0 z-10 py-3 bg-bg" data-testid="item-actions" data-sticky-buttons>
+    <div className="sticky bottom-0 z-10 py-3 bg-bg" data-testid="item-actions">
       <div className={cn('flex flex-wrap items-center gap-2.5 max-w-4xl', NOT_ABOVE_ITEM_ACTIONS)}>
         {children}
         <span className="grow" />

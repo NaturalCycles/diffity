@@ -101,26 +101,59 @@ export function overlaps(rect: VerticalSpan, viewport: VerticalSpan): boolean {
 
 /**
  * A thread far from the reader is not rendered at all, which answers the question as well as a
- * measurement would.
+ * measurement would. A rendered one is on screen when it shows inside the window and inside every
+ * container that scrolls it, since such a container clips what is scrolled out of it.
  */
 export function isThreadOnScreen(threadId: string): boolean {
   const element = document.querySelector(`[data-thread-id="${threadId}"]`)
-  return element !== null && overlaps(element.getBoundingClientRect(), viewportOf(element))
+  if (!element) {
+    return false
+  }
+
+  const viewport = { top: 0, bottom: window.innerHeight }
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (clipsVertically(parent)) {
+      const rect = parent.getBoundingClientRect()
+      viewport.top = Math.max(viewport.top, rect.top)
+      viewport.bottom = Math.min(viewport.bottom, rect.bottom)
+    }
+  }
+  return overlaps(element.getBoundingClientRect(), viewport)
 }
 
-/** How much of a long answer has to show to count as in front of the reader: its author and the first lines. */
-const FIRST_LINES_PX = 80
+function clipsVertically(element: Element): boolean {
+  const { overflowY } = getComputedStyle(element)
+  return (
+    overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden' || overflowY === 'clip'
+  )
+}
 
-/** Stricter than a thread on the screen: the answer itself shows, a short one as a whole. */
+/** How far apart the points of an answer are that are looked at. */
+const POINT_GAP_PX = 8
+/** How many of them have to show in a long answer, which is its author and the first lines. */
+const ENOUGH_POINTS = 10
+
+/**
+ * Stricter than a thread on the screen: the answer itself shows, a short one as a whole. The browser
+ * says what is on top at points down the start of its lines, so whatever covers or clips it counts,
+ * such as the buttons of an item, the header of a file, and a pane scrolled sideways.
+ */
 export function isAnswerOnScreen(commentId: string): boolean {
   const element = commentElement(commentId)
   if (!element) {
     return false
   }
-  const rect = element.getBoundingClientRect()
-  const viewport = viewportOf(element)
-  const shown = Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, viewport.top)
-  return shown > 0 && shown >= Math.min(rect.height, FIRST_LINES_PX)
+  const { left, top, height } = element.getBoundingClientRect()
+  const points = Math.floor(height / POINT_GAP_PX)
+  const needed = Math.min(points, ENOUGH_POINTS)
+  let shown = 0
+  for (let point = 0; point < points && shown < needed; point++) {
+    const y = top + (point + 0.5) * POINT_GAP_PX
+    if (element.contains(document.elementFromPoint(left + POINT_GAP_PX, y))) {
+      shown += 1
+    }
+  }
+  return shown > 0 && shown === needed
 }
 
 /** Brings the answer to the top of the view and moves the focus to it. */
@@ -135,33 +168,4 @@ export function goToAnswer(commentId: string): void {
 
 function commentElement(commentId: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-comment-id="${commentId}"]`)
-}
-
-/**
- * The part of the window in which the element can show: inside every container that scrolls it,
- * since such a container clips what is scrolled out of it, and above the buttons that stay at the
- * bottom of the view.
- */
-function viewportOf(element: Element): VerticalSpan {
-  const viewport = { top: 0, bottom: window.innerHeight }
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    if (clipsVertically(parent)) {
-      const rect = parent.getBoundingClientRect()
-      const buttons = parent.querySelector('[data-sticky-buttons]')
-      viewport.top = Math.max(viewport.top, rect.top)
-      viewport.bottom = Math.min(
-        viewport.bottom,
-        rect.bottom,
-        buttons?.getBoundingClientRect().top ?? Infinity,
-      )
-    }
-  }
-  return viewport
-}
-
-function clipsVertically(element: Element): boolean {
-  const { overflowY } = getComputedStyle(element)
-  return (
-    overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden' || overflowY === 'clip'
-  )
 }

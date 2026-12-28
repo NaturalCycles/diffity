@@ -107,6 +107,13 @@ describe('an answer the owner has not seen', () => {
       unread: 'answer',
     },
     {
+      name: 'no comment where a reply on GitHub after the answer was seen last',
+      comments: [QUESTION, ANSWER, comment('person', 'user')],
+      githubCommentId: 7,
+      seen: 'person',
+      unread: null,
+    },
+    {
       name: 'no comment for a guest, who is not told what was seen',
       comments: [QUESTION, ANSWER],
       seen: undefined,
