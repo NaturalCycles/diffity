@@ -94,6 +94,7 @@ const STYLE = `
   .getting-started { position: relative; margin: 8px 0 24px; padding: 16px 20px 6px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; }
   .getting-started h2 { margin: 0 0 4px; font-size: 16px; scroll-margin-top: 24px; }
   .getting-started > p { margin: 0 32px 12px 0; color: var(--muted); }
+  .try-example { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 12px; }
   .dismiss { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: 6px; }
   .dismiss:hover { color: var(--fg); background: var(--line); }
   ol.steps { list-style: none; margin: 0; padding: 0; }

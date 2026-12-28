@@ -3,8 +3,8 @@ import { toast } from 'sonner'
 import type { DiffFile } from '../../../shared/parser/index.js'
 import type { CommentActions } from '../../hooks/use-comment-actions.js'
 import type { DiffTarget } from '../../hooks/use-flow.js'
+import { useAskLockedTitle } from '../../lib/example.js'
 import type { Finding } from '../../lib/findings.js'
-import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { CommentBubble } from '../comments/comment-bubble.js'
 import { CommentForm } from '../comments/comment-form.js'
 import { DEFAULT_AUTHOR } from '../comments/types.js'
@@ -112,7 +112,7 @@ function ThreadBlock(props: ThreadBlockProps) {
     )
   }
 
-  const readOnly = useReadOnly()
+  const askLocked = useAskLockedTitle()
   const action =
     'text-text-secondary hover:text-text cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
 
@@ -146,7 +146,7 @@ function ThreadBlock(props: ThreadBlockProps) {
           />
         </div>
       )}
-      {asking && !readOnly && (
+      {asking && !askLocked && (
         <div className="px-3">
           <CommentForm
             lineLabel="Ask the agent about this comment; it answers in the thread"
@@ -170,8 +170,8 @@ function ThreadBlock(props: ThreadBlockProps) {
         <button
           type="button"
           className={action}
-          disabled={asking || readOnly}
-          title={readOnly ? READ_ONLY_TITLE : undefined}
+          disabled={asking || !!askLocked}
+          title={askLocked}
           onClick={() => setAsking(true)}
         >
           Ask the agent

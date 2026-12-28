@@ -5,6 +5,7 @@ import type { LinkInReview } from '../../hooks/use-link-in-review.js'
 import type { ReviewSubmission } from '../../hooks/use-review-submission.js'
 import type { GitHubDetails } from '../../lib/api.js'
 import { cn } from '../../lib/cn.js'
+import { useExample } from '../../lib/example.js'
 import type { Finding } from '../../lib/findings.js'
 import { isOwnThread } from '../../lib/flow-items.js'
 import type { FlowCounts } from '../../lib/flow-items.js'
@@ -15,6 +16,7 @@ import type { CommentThread } from '../comments/types.js'
 import { GENERAL_THREAD_FILE_PATH } from '../comments/types.js'
 import { CheckIcon } from '../icons/check-icon.js'
 import { GitHubIcon } from '../icons/github-icon.js'
+import { ExamplePostNote } from '../layout/example-post-note.js'
 import { ReviewEventButtons } from '../layout/review-event-buttons.js'
 import { OnPrLink, postedLink, postedSentence } from './brief.js'
 import { ClampedMarkdown } from './clamped-markdown.js'
@@ -73,9 +75,11 @@ export function PostScreen(props: PostScreenProps) {
   const { submittable, chosen, movedTo, movedWhilePending, pendingExists, submitting, updating } =
     review
   const readOnly = useReadOnly()
+  const example = useExample()
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
   const linkInReview = useLinkInReview()
-  const link = linkInReview?.checked && !readOnly ? linkInReview.url : null
+  const canShare = !readOnly && !example
+  const link = linkInReview?.checked && canShare ? linkInReview.url : null
   const { setLink } = review
   useEffect(() => {
     setLink(link)
@@ -168,7 +172,7 @@ export function PostScreen(props: PostScreenProps) {
               Write a summary
             </button>
           )}
-          {linkInReview && !readOnly && <LinkInReviewOption link={linkInReview} repo={repoName} />}
+          {linkInReview && canShare && <LinkInReviewOption link={linkInReview} repo={repoName} />}
         </div>
       )}
 
@@ -239,7 +243,9 @@ export function PostScreen(props: PostScreenProps) {
           <FlowButton
             variant={allPosted ? 'secondary' : 'primary'}
             onClick={() => void review.submit()}
-            disabled={readOnly || submitting || leaving || !!movedTo || !review.canSubmit}
+            disabled={
+              readOnly || example || submitting || leaving || !!movedTo || !review.canSubmit
+            }
             title={lockedTitle}
           >
             {review.submitLabel}
@@ -247,7 +253,9 @@ export function PostScreen(props: PostScreenProps) {
           {details && !readOnly && (
             <FlowButton
               onClick={() => review.continueOnGitHub()}
-              disabled={submitting || leaving || !!movedTo || !review.canContinueOnGitHub}
+              disabled={
+                example || submitting || leaving || !!movedTo || !review.canContinueOnGitHub
+              }
               title="Add these comments to a review on GitHub without submitting it, and open the pull request there to finish."
             >
               <GitHubIcon className="w-4 h-4" aria-hidden="true" />
@@ -257,7 +265,8 @@ export function PostScreen(props: PostScreenProps) {
           <FlowButton onClick={onBack}>Back</FlowButton>
           {reason && <span className="text-xs text-text-secondary">{reason}</span>}
         </div>
-        {details && !readOnly && (
+        {example && <ExamplePostNote className="max-w-[64ch] text-sm text-text" />}
+        {details && !readOnly && !example && (
           <span className="text-xs text-text-muted">
             You choose Comment, Approve or Request changes on GitHub.
           </span>

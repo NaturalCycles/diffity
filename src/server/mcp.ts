@@ -33,6 +33,7 @@ import {
   GROUP_NOTE_LIMIT,
   ServiceError,
   describeSession,
+  refuseExample,
 } from './service.js'
 import type { ReviewService } from './service.js'
 
@@ -491,6 +492,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     },
     guarded(async args => {
       const record = await session(args.session)
+      refuseExample(record, 'its review is finished already')
       await reviews.startReview(userId, record.id, args.note ?? '')
       await ctx.live.extendClaims(userId, record.id)
       const update = await service.agentUpdate(record)
@@ -1056,6 +1058,9 @@ export function createMcpServer(ctx: McpContext): McpServer {
     guarded(async args => {
       const scoped = ctx.sessionScope ?? args.session
       const record = scoped === undefined ? null : await session(scoped)
+      if (record) {
+        refuseExample(record, 'no agent answers questions about it')
+      }
       const { token, expiresAt } = await ctx.live.issueToken(userId, record?.id ?? null)
       const query = record
         ? `session=${record.id}&wait=${MAX_WAIT_SECONDS}`

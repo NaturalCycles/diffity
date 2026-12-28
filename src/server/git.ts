@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { EXAMPLE, EXAMPLE_REFS, exampleHistory, isExample } from './example.js'
+import type { ExampleCommits } from './example.js'
 
 export class GitError extends Error {
   constructor(
@@ -220,9 +222,19 @@ export class Mirrors {
   ): Promise<T> {
     const gitDir = this.pathFor(owner, repo)
     return this.lock(gitDir)(() => {
-      this.gate?.assertOwner(owner, repo)
+      if (!isExample({ owner })) {
+        this.gate?.assertOwner(owner, repo)
+      }
       return work(gitDir)
     })
+  }
+
+  /**
+   * Writes the example's commits into its repository, made when it is missing, and answers their shas. The
+   * repository has no remote, so git has nowhere to fetch from.
+   */
+  async exampleCommits(): Promise<ExampleCommits> {
+    return this.withRepo(EXAMPLE.owner, EXAMPLE.repo, gitDir => this.writeExample(gitDir))
   }
 
   /** True when it had to clone. */
@@ -236,11 +248,7 @@ export class Mirrors {
       return false
     }
     await this.gate?.beforeClone(owner, repo, token)
-    await mkdir(dirname(gitDir), { recursive: true })
-    // Cloned beside the target and moved into place, so a failed clone leaves nothing that
-    // looks like a mirror.
-    const staging = `${gitDir}.tmp-${randomUUID()}`
-    try {
+    await this.putInPlace(gitDir, async staging => {
       await runGit(
         [
           'clone',
@@ -255,12 +263,53 @@ export class Mirrors {
           timeoutMs: 30 * 60 * 1000,
         },
       )
+    })
+    return true
+  }
+
+  /** `ready` for the example: a commit that is missing is written, never fetched. */
+  private async exampleReady(gitDir: string, shas: string[]): Promise<void> {
+    if (!existsSync(join(gitDir, 'HEAD')) || (await this.missingOf(gitDir, shas)).length > 0) {
+      await this.writeExample(gitDir)
+    }
+    const [sha] = await this.missingOf(gitDir, shas)
+    if (sha) {
+      throw new MissingObjectError(`The example has no commit ${sha}`, sha)
+    }
+  }
+
+  private async writeExample(gitDir: string): Promise<ExampleCommits> {
+    if (!existsSync(join(gitDir, 'HEAD'))) {
+      await this.putInPlace(gitDir, async staging => {
+        await runGit(['init', '--quiet', '--bare', '--object-format=sha1', staging])
+      })
+    }
+    // Forced, because the refs may name the commits of a version of diffity with another example.
+    await runGit(['fast-import', '--quiet', '--force'], { gitDir, input: exampleHistory() })
+    const shas = await runGit(['rev-parse', ...EXAMPLE_REFS], { gitDir })
+    const [baseSha, headSha] = shas.trim().split('\n')
+    await this.pin(gitDir, baseSha)
+    await this.pin(gitDir, headSha)
+    return { baseSha, headSha }
+  }
+
+  /**
+   * Made beside the target and moved into place, so a failed attempt leaves nothing that looks like
+   * a mirror.
+   */
+  private async putInPlace(
+    gitDir: string,
+    make: (staging: string) => Promise<void>,
+  ): Promise<void> {
+    await mkdir(dirname(gitDir), { recursive: true })
+    const staging = `${gitDir}.tmp-${randomUUID()}`
+    try {
+      await make(staging)
       // The shas a session needs are pinned by refs, but a gc could still drop what a review is
       // looking at before it is pinned.
       await runGit(['config', 'gc.auto', '0'], { gitDir: staging })
       await runGit(['config', 'maintenance.auto', 'false'], { gitDir: staging })
       await rename(staging, gitDir)
-      return true
     } catch (err) {
       await rm(staging, { recursive: true, force: true })
       throw err
@@ -287,6 +336,11 @@ export class Mirrors {
     return types
   }
 
+  private async missingOf(gitDir: string, shas: string[]): Promise<string[]> {
+    const types = await this.objectTypes(gitDir, shas)
+    return [...types].filter(([, type]) => type === 'missing').map(([sha]) => sha)
+  }
+
   private async pin(gitDir: string, sha: string): Promise<void> {
     await runGit(['update-ref', `refs/diffity/keep/${sha}`, sha], { gitDir })
   }
@@ -302,9 +356,12 @@ export class Mirrors {
     token: string | null,
     shas: string[],
   ): Promise<void> {
+    if (isExample({ owner })) {
+      await this.exampleReady(gitDir, shas)
+      return
+    }
     const cloned = await this.ensureCloned(owner, repo, gitDir, token)
-    const types = await this.objectTypes(gitDir, shas)
-    const missing = [...types].filter(([, type]) => type === 'missing').map(([sha]) => sha)
+    const missing = await this.missingOf(gitDir, shas)
     for (const sha of missing) {
       if (!isSha(sha)) {
         throw new Error(`Not a full commit sha: ${sha}`)
@@ -359,6 +416,9 @@ export class Mirrors {
     token: string | null,
     prNumber: number,
   ): Promise<string> {
+    if (isExample({ owner })) {
+      throw new Error('The example has no pull request on GitHub to fetch')
+    }
     return this.withRepo(owner, repo, async gitDir => {
       await this.ready(owner, repo, gitDir, token, [])
       const ref = `refs/diffity/pull/${prNumber}`

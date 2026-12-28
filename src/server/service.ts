@@ -15,6 +15,7 @@ import type {
 } from '../shared/api/index.js'
 import { parseDiff } from '../shared/parser/index.js'
 import { followRename, reanchor, splitLines } from './anchor.js'
+import { EXAMPLE, exampleReviews, examplePrMeta, fillExample, isExample } from './example.js'
 import { isSha, isSafeRepoPath, isRepoName, keyedSerializer, MissingObjectError } from './git.js'
 import type { Mirrors, NameStatus } from './git.js'
 import type { GitHubAppBot } from './github-app.js'
@@ -195,7 +196,17 @@ export function parseRepoSlug(slug: string): { owner: string; repo: string } {
   if (!match || !isRepoName(match[1]) || !isRepoName(match[2])) {
     throw new ServiceError(`repo must be "owner/name", got "${slug}"`)
   }
+  if (isExample({ owner: match[1] })) {
+    throw new ServiceError(`${slug} is the example in diffity, not a repository on GitHub`)
+  }
   return { owner: match[1], repo: match[2] }
+}
+
+/** Refuses what would lead to GitHub or to an agent. `because` completes "This is an example, so …". */
+export function refuseExample(session: { owner: string }, because: string): void {
+  if (isExample(session)) {
+    throw new ServiceError(`This is an example, so ${because}.`, 403)
+  }
 }
 
 /** What a session's diff is shown as, and what its GitHub details say, independent of any request. */
@@ -269,6 +280,7 @@ export class ReviewService {
   private readonly earlierCache = new Cache<string[]>()
   /** One GitHub mutation per user at a time, so a second submit sees the first one's comments. */
   private readonly githubLock = keyedSerializer()
+  private readonly exampleLock = keyedSerializer()
   private readonly reviewRequestCache = new Map<
     string,
     { token: string; at: number; requests: Promise<ReviewRequest[]> }
@@ -522,6 +534,7 @@ export class ReviewService {
     session: ReviewSessionRecord,
     { carry = true }: { carry?: boolean } = {},
   ): Promise<ReviewSessionRecord> {
+    refuseExample(session, 'it has no newer commits')
     if (session.prNumber === null) {
       return session
     }
@@ -559,6 +572,7 @@ export class ReviewService {
 
   /** For handing a session to an agent: one that cannot be advanced is reviewed where it is rather than not at all. */
   async sessionToReview(session: ReviewSessionRecord): Promise<ReviewSessionRecord> {
+    refuseExample(session, 'no agent can review it')
     try {
       return await this.advanceSession(session)
     } catch (err) {
@@ -571,7 +585,7 @@ export class ReviewService {
 
   /** What `advanceSession` would move to, found without making anything; null while the session is current. */
   async movedOn(session: ReviewSessionRecord): Promise<MovedOn | null> {
-    if (session.prNumber === null) {
+    if (session.prNumber === null || isExample(session)) {
       return null
     }
     // The page waits on this, so a slow GitHub answers on a later poll from the cache instead.
@@ -598,7 +612,7 @@ export class ReviewService {
    * The session as this user may see it: their own session (by its id or a prefix) as its owner,
    * or another user's session, named by its full id, as a guest when GitHub confirms that this
    * user's token can read the session's repository. Null otherwise, also for a user without a
-   * GitHub connection.
+   * GitHub connection, and for another user's example.
    */
   async viewSession(
     userId: string,
@@ -613,6 +627,7 @@ export class ReviewService {
     if (
       !shared ||
       shared.userId === userId ||
+      isExample(shared) ||
       !(await this.canReadRepo(userId, shared.owner, shared.repo, now))
     ) {
       return null
@@ -693,6 +708,32 @@ export class ReviewService {
       { userId, sessionId: session.id },
     )
     return { session, copied }
+  }
+
+  /**
+   * The id of the user's own session of the example, made with its finished review when they have none. One call
+   * at a time per user, so two clicks make one session. A review that was cut short is made again.
+   */
+  async exampleSession(user: { id: string; name: string }): Promise<string> {
+    return this.exampleLock(user.id)(async () => {
+      const input = {
+        ...EXAMPLE,
+        ...(await this.mirrors.exampleCommits()),
+        userId: user.id,
+        kind: 'pr' as const,
+        prMeta: examplePrMeta(Date.now()),
+      }
+      let { session, created } = await this.reviews.findOrCreateSession(input)
+      if (session.review.state === 'done') {
+        return session.id
+      }
+      if (!created) {
+        await this.reviews.deleteSession(user.id, session.id)
+        session = (await this.reviews.findOrCreateSession(input)).session
+      }
+      await fillExample(this.reviews, session, user)
+      return session.id
+    })
   }
 
   async requireSession(userId: string, idOrPrefix: string): Promise<ReviewSessionRecord> {
@@ -875,6 +916,11 @@ export class ReviewService {
     return movedIds.size
   }
 
+  /** The token to read the session's repository with; the example needs none, so GitHub is not asked to renew one. */
+  private async mirrorToken(session: ReviewSessionRecord): Promise<string | null> {
+    return isExample(session) ? null : this.access.tokenFor(session.userId)
+  }
+
   private async fromMirror<T>(session: ReviewSessionRecord, read: () => Promise<T>): Promise<T> {
     try {
       return await read()
@@ -886,6 +932,12 @@ export class ReviewService {
       ) {
         throw new ServiceError(
           'This session was made from a patch and its tree did not outlive a server restart; create it again',
+          410,
+        )
+      }
+      if (err instanceof MissingObjectError && isExample(session)) {
+        throw new ServiceError(
+          'This example was made by another version of diffity. Delete it, and open the example again.',
           410,
         )
       }
@@ -904,7 +956,7 @@ export class ReviewService {
     if (options.path !== undefined && !isSafeRepoPath(options.path)) {
       throw new ServiceError(`Not a repository path: ${options.path}`)
     }
-    const token = await this.access.tokenFor(session.userId)
+    const token = await this.mirrorToken(session)
     return this.diffCache.get(
       this.cacheKey(session, options.ignoreWhitespace ? 'w' : '', options.path ?? ''),
       () =>
@@ -953,7 +1005,7 @@ export class ReviewService {
     if (options.path !== undefined && !isSafeRepoPath(options.path)) {
       throw new ServiceError(`Not a repository path: ${options.path}`)
     }
-    const token = await this.access.tokenFor(session.userId)
+    const token = await this.mirrorToken(session)
     return this.diffCache.get(
       [session.owner, session.repo, since, session.headSha, '', options.path ?? ''].join('\0'),
       () => this.mirrors.diff(session.owner, session.repo, token, since, session.headSha, options),
@@ -992,7 +1044,7 @@ export class ReviewService {
       const found = await this.updateCache.get(
         [owner, repo, previousHead, headSha].join('\0'),
         async () => {
-          const token = await this.access.tokenFor(session.userId)
+          const token = await this.mirrorToken(session)
           const [log, ancestor] = await Promise.all([
             this.mirrors.commits(owner, repo, token, previousHead, headSha, UPDATE_COMMIT_LIMIT),
             this.mirrors.isAncestor(owner, repo, token, previousHead, headSha),
@@ -1033,7 +1085,7 @@ export class ReviewService {
   }
 
   async changedFiles(session: ReviewSessionRecord): Promise<NameStatus[]> {
-    const token = await this.access.tokenFor(session.userId)
+    const token = await this.mirrorToken(session)
     return this.filesCache.get(this.cacheKey(session, 'names'), () =>
       this.fromMirror(session, () =>
         this.mirrors.nameStatus(
@@ -1053,7 +1105,7 @@ export class ReviewService {
     options: { ignoreWhitespace?: boolean } = {},
   ): Promise<DiffResponse> {
     const diff = parseDiff(await this.diffText(session, options))
-    const token = await this.access.tokenFor(session.userId)
+    const token = await this.mirrorToken(session)
     const counted = diff.files.filter(file => file.status !== 'added' && !file.isBinary)
     const contents = await this.fromMirror(session, () =>
       this.mirrors.readFiles(
@@ -1102,7 +1154,7 @@ export class ReviewService {
     if (!isSafeRepoPath(path)) {
       return null
     }
-    const token = await this.access.tokenFor(session.userId)
+    const token = await this.mirrorToken(session)
     return this.fromMirror(session, () =>
       this.mirrors.readFile(
         session.owner,
@@ -1227,6 +1279,9 @@ export class ReviewService {
     viewerId: string = session.userId,
   ): Promise<GitHubDetails | null> {
     const stored = gitHubDetailsFor(session)
+    if (stored && isExample(session)) {
+      return { ...stored, ...exampleReviews(session) }
+    }
     const token = stored ? await this.access.tokenFor(viewerId) : null
     if (!stored || !token) {
       return stored
@@ -1266,6 +1321,7 @@ export class ReviewService {
     session: ReviewSessionRecord,
     submission: ReviewSubmission,
   ): Promise<ReviewResult> {
+    refuseExample(session, 'nothing is posted')
     const token = await this.prToken(session)
     // A verdict carries its own meaning; only a plain comment, or one to finish on GitHub, needs something in it.
     if (
@@ -1338,6 +1394,7 @@ export class ReviewService {
     session: ReviewSessionRecord,
     input: { event: 'COMMENT' | 'REQUEST_CHANGES'; body?: string },
   ): Promise<ReviewResult> {
+    refuseExample(session, 'nothing is posted')
     const bot = this.bot
     if (!bot) {
       throw new ServiceError('Bot posting is not configured on this server')
@@ -1553,6 +1610,7 @@ export class ReviewService {
    * whatever happens to be at that line.
    */
   async pullComments(session: ReviewSessionRecord): Promise<PullCommentsResult> {
+    refuseExample(session, 'there are no comments to bring in from GitHub')
     const token = await this.prToken(session)
     const { owner, repo, userId } = session
     const prNumber = session.prNumber!
