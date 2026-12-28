@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { hasVisibleText } from './markdown-html.js'
 
@@ -9,6 +10,7 @@ describe('hasVisibleText', () => {
       markdown: '<!-- Say why. -->\n\n<!-- Say\nhow. -->\n',
       expected: false,
     },
+    { name: 'nothing for a hint without an end', markdown: '<!-- Say why.', expected: false },
     {
       name: 'nothing for addresses that nothing refers to',
       markdown: '[ci]: https://ci.example.com/',

@@ -47,6 +47,22 @@ describe('HTML and images in Markdown', () => {
       text: 'Image: the cart',
     },
     {
+      name: 'link to an image whose attributes hold quotes, a bracket, and encoded characters',
+      content: `<img alt="Reader's cart > before" src="https://example.com/reader's.png?w=6&amp;h=4">`,
+      text: "Image: Reader's cart > before",
+      href: "https://example.com/reader's.png?w=6&h=4",
+    },
+    {
+      name: 'leave out a comment without an end, and what follows it',
+      content: 'Because\n\n<!-- Say why.\n\nIn a few lines.',
+      text: 'Because',
+    },
+    {
+      name: 'keep the text after an empty comment',
+      content: 'Fixes <!--> it',
+      text: 'Fixes it',
+    },
+    {
       name: 'link to an image within other HTML, which still shows as its source',
       content: `<p align="center">\n<img src="${SHOT}">\n</p>`,
       text: '<p align="center"> Image </p>',

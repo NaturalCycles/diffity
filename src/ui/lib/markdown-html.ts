@@ -10,8 +10,10 @@ interface MarkdownNode {
   children?: MarkdownNode[]
 }
 
-const HTML_COMMENTS = /<!--[\s\S]*?-->/g
-const IMAGE_TAG = /(<img\b[^>]*>)/i
+/** One without an end hides everything after it. */
+const HTML_COMMENTS = /<!--(?:-?>|[\s\S]*?(?:-->|$))/g
+/** A quoted value may hold a ">". */
+const IMAGE_TAG = /(<img\b(?:"[^"]*"|'[^']*'|[^"'<>])*>)/i
 
 /** Whether the text says anything on GitHub, which shows no HTML comments, such as a template's hints. */
 export function hasVisibleText(markdown: string): boolean {
@@ -69,18 +71,18 @@ function readable(html: MarkdownNode, inLink: boolean): MarkdownNode[] {
   return value
     .split(IMAGE_TAG)
     .map((part, index) =>
-      index % 2 === 1
-        ? imageLink(attribute(part, 'src'), attribute(part, 'alt'), inLink)
-        : { type: 'html', value: part || ' ' },
+      index % 2 === 1 ? imageTagLink(part, inLink) : { type: 'html', value: part || ' ' },
     )
+}
+
+function imageTagLink(tag: string, inLink: boolean): MarkdownNode {
+  // A document made by the parser is inert: it loads no image and runs no script.
+  const image = new DOMParser().parseFromString(tag, 'text/html').querySelector('img')
+  return imageLink(image?.getAttribute('src') ?? '', image?.getAttribute('alt') ?? '', inLink)
 }
 
 function imageLink(url: string, alt: string, inLink: boolean): MarkdownNode {
   const text = { type: 'text', value: alt ? `Image: ${alt}` : 'Image' }
   // A path without a site is one in the repository, which this page does not serve.
   return inLink || !/^https?:\/\//i.test(url) ? text : { type: 'link', url, children: [text] }
-}
-
-function attribute(tag: string, name: string): string {
-  return new RegExp(`\\s${name}=["']([^"']*)["']`, 'i').exec(tag)?.[1] ?? ''
 }
