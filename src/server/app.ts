@@ -19,8 +19,18 @@ import { isAllowedEmail } from './config.js'
 import type { Config } from './config.js'
 import { randomToken } from './crypto.js'
 import type { Decisions } from './decisions.js'
+import {
+  NEW_TOKEN_URL,
+  agentStepDone,
+  connectProcedure,
+  gettingStarted,
+  gitHubSavedNotice,
+  nextStep,
+} from './getting-started.js'
+import type { GitHubSavedNotice } from './getting-started.js'
 import { GitHubConnectError } from './github-app.js'
 import type { GitHubAppAccess } from './github-app.js'
+import { MAX_COUNTED_REPOS } from './github.js'
 import {
   COPY_SCRIPT,
   SECTIONS_SCRIPT,
@@ -98,10 +108,19 @@ interface PendingConsent {
 }
 
 interface SettingsNotice {
-  kind: 'saved' | 'error'
+  kind: GitHubSavedNotice['kind'] | 'error'
   text: string
+  link?: GitHubSavedNotice['link']
   /** The section the notice is about, shown under its heading; without one, the notice is at the top. */
   section?: SettingsSection
+  /** The notice is about this field, and is shown next to it instead of under the section's heading. */
+  field?: 'token'
+}
+
+const NOTICE_CLASSES: Record<SettingsNotice['kind'], string> = {
+  saved: 'notice',
+  warning: 'note',
+  error: 'error',
 }
 
 /** What the user typed in a form whose save was refused, shown again in its fields. Never a secret. */
@@ -117,9 +136,6 @@ const SAVED_NOTICES = {
   removed: 'Removed.',
 } as const
 type SavedNotice = keyof typeof SAVED_NOTICES
-
-/** The page that creates a fine-grained personal access token on GitHub. */
-const NEW_TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new'
 
 const SETTINGS_SECTIONS = [
   'github-access',
@@ -178,6 +194,7 @@ export function createApp(deps: AppDeps): express.Express {
   const mcpUrl = new URL('/mcp', publicUrl)
   const secureCookies = publicUrl.protocol === 'https:'
   const reviews = service.reviews
+  const agentStepDeps = { users, live, reviews, oauth, automationTokens: deps.automationTokens }
   const pending = new Map<string, PendingConsent>()
   const app = express()
   app.disable('x-powered-by')
@@ -408,6 +425,7 @@ export function createApp(deps: AppDeps): express.Express {
         .json({ error: 'The token belongs to a user who may no longer sign in to this server' })
       return
     }
+    await users.markGuideStep(owner.id, 'agentUsed')
     const automationName =
       req.auth!.extra!['automation'] === true ? String(req.auth!.extra!['automationName']) : null
     const sessionScope =
@@ -627,8 +645,12 @@ export function createApp(deps: AppDeps): express.Express {
     res.redirect(302, target.href)
   })
 
-  /** `next` is the session page to return to once a token is saved. */
-  async function gitHubSection(user: User, next: string | null): Promise<string> {
+  /** `next` is the session page to return to once a token is saved; `tokenError` is what is wrong with the token field. */
+  async function gitHubSection(
+    user: User,
+    next: string | null,
+    tokenError: string | null,
+  ): Promise<string> {
     if (deps.githubApp) {
       const login = await deps.githubApp.connectedLogin(user.id)
       const install = deps.githubApp.installUrl
@@ -652,8 +674,9 @@ export function createApp(deps: AppDeps): express.Express {
       ${tokenHelp()}
       <form method="post" action="/settings/github-token">
         ${next ? `<input type="hidden" name="next" value="${escapeHtml(next)}">` : ''}
-        <label>Personal access token <input type="password" name="token" autocomplete="off" required></label>
+        <label>Personal access token <input type="password" name="token" autocomplete="off"${tokenError ? ' aria-invalid="true" aria-describedby="settings-notice" autofocus' : ''}></label>
         <button type="submit">Save</button>
+        ${tokenError ? `<span class="error" id="settings-notice">${escapeHtml(tokenError)}</span>` : ''}
       </form>
       ${own ? '<form method="post" action="/settings/github-token"><input type="hidden" name="clear" value="1"><button type="submit">Remove my token</button></form>' : ''}`
   }
@@ -666,16 +689,27 @@ export function createApp(deps: AppDeps): express.Express {
     }
     await sendSettings(res, user, {
       next: sessionPageNext(req.query['next']),
-      notice:
-        typeof req.query['saved'] === 'string'
-          ? {
-              kind: 'saved',
-              text: savedNoticeText(req.query['notice']),
-              section: savedSection(req.query['saved']),
-            }
-          : null,
+      notice: typeof req.query['saved'] === 'string' ? await savedNotice(user, req.query) : null,
     })
   })
+
+  /** The notice after a save, from the flags in the address it returned to. */
+  async function savedNotice(user: User, query: Request['query']): Promise<SettingsNotice> {
+    const section = savedSection(query['saved'])
+    if (section !== 'github-access' || query['notice'] !== undefined) {
+      return { kind: 'saved', text: savedNoticeText(query['notice']), section }
+    }
+    const settings = await users.settings(user.id)
+    // A dismissed guide is not on the Sessions page, so there is nothing to link to.
+    const next = settings.gettingStartedDismissed
+      ? null
+      : nextStep({
+          gitHub: true,
+          agent: await agentStepDone(agentStepDeps, user.id, settings),
+          review: settings.reviewPageOpened,
+        })
+    return { ...gitHubSavedNotice(savedRepoCount(query['repos']), next), section }
+  }
 
   /**
    * The Settings page, with a notice above it: that a save went through, or why one did not. `status` is
@@ -706,8 +740,8 @@ export function createApp(deps: AppDeps): express.Express {
       ])
 
     function noticeIn(section: SettingsSection | undefined): string {
-      return notice && notice.section === section
-        ? `<p class="${notice.kind === 'saved' ? 'notice' : 'error'}" role="status" id="settings-notice">${escapeHtml(notice.text)}</p>`
+      return notice && !notice.field && notice.section === section
+        ? `<p class="${NOTICE_CLASSES[notice.kind]}" role="status" id="settings-notice">${escapeHtml(notice.text)}${noticeLink(notice.link)}</p>`
         : ''
     }
 
@@ -727,7 +761,7 @@ export function createApp(deps: AppDeps): express.Express {
       }
       <h2 id="github-access">GitHub access</h2>
       ${noticeIn('github-access')}
-      ${await gitHubSection(user, next)}
+      ${await gitHubSection(user, next, notice?.field === 'token' ? notice.text : null)}
       <h2 id="connect-agent">Connect an agent</h2>
       ${noticeIn('connect-agent')}
       ${connectProcedure(mcpUrl.href, '<pull request URL>', 'connect-command')}
@@ -842,14 +876,24 @@ export function createApp(deps: AppDeps): express.Express {
       )
       return
     }
-    const token =
-      req.body?.clear === '1'
-        ? null
-        : (typeof req.body?.token === 'string' ? req.body.token.trim() : '') || null
-    const next = sessionPageNext(req.body?.next)
-    if (!token) {
+    if (req.body?.clear === '1') {
       await users.setGitHubToken(user.id, null)
-      res.redirect(303, settingsSaved('github-access', 'token-removed'))
+      res.redirect(303, settingsSaved('github-access', { notice: 'token-removed' }))
+      return
+    }
+    const next = sessionPageNext(req.body?.next)
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : ''
+    if (!token) {
+      await sendSettings(res, user, {
+        next,
+        status: 400,
+        notice: {
+          kind: 'error',
+          text: 'Paste a token first.',
+          section: 'github-access',
+          field: 'token',
+        },
+      })
       return
     }
     const checked = await service.github.checkToken(token)
@@ -882,7 +926,12 @@ export function createApp(deps: AppDeps): express.Express {
       )
       return
     }
-    res.redirect(303, next ?? settingsSaved('github-access'))
+    if (next) {
+      res.redirect(303, next)
+      return
+    }
+    const repos = await service.github.listedRepoCount(token)
+    res.redirect(303, settingsSaved('github-access', { repos }))
   })
 
   app.post('/settings/review-requests', sameOrigin, forms, async (req, res) => {
@@ -970,7 +1019,7 @@ export function createApp(deps: AppDeps): express.Express {
     }
     if (req.body?.clear === '1') {
       await users.setRoutine(user.id, null, null)
-      res.redirect(303, settingsSaved('call-agent', 'removed'))
+      res.redirect(303, settingsSaved('call-agent', { notice: 'removed' }))
       return
     }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
@@ -1010,7 +1059,7 @@ export function createApp(deps: AppDeps): express.Express {
       })
       return
     }
-    res.redirect(303, settingsSaved('connected-agents', 'revoked'))
+    res.redirect(303, settingsSaved('connected-agents', { notice: 'revoked' }))
   })
 
   app.post('/settings/automation-tokens/revoke', sameOrigin, forms, async (req, res) => {
@@ -1031,7 +1080,7 @@ export function createApp(deps: AppDeps): express.Express {
       })
       return
     }
-    res.redirect(303, settingsSaved('connected-agents', 'revoked'))
+    res.redirect(303, settingsSaved('connected-agents', { notice: 'revoked' }))
   })
 
   for (const [path, dismissed] of [
@@ -1094,7 +1143,7 @@ export function createApp(deps: AppDeps): express.Express {
       })
       return
     }
-    res.redirect(302, sessionPageNext(next) ?? '/settings')
+    res.redirect(302, sessionPageNext(next) ?? settingsSaved('github-access'))
   })
 
   app.post('/github/disconnect', sameOrigin, async (req, res) => {
@@ -1148,16 +1197,17 @@ export function createApp(deps: AppDeps): express.Express {
   }
 
   // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
-  async function pullsSection(
-    heading: string,
+  async function pullsList(
     connectFor: string,
     empty: string,
     list: () => Promise<PullsFound | null>,
-    reachable: boolean,
+    agent: { reachable: boolean; connected: boolean },
     now: number,
     own = false,
   ): Promise<{
     html: string
+    /** How many are listed; undefined when GitHub gave no list. */
+    count?: number
     fetchedAt: number | null
     failed?: true
     rows: ReviewRequestRow[] | null
@@ -1167,10 +1217,7 @@ export function createApp(deps: AppDeps): express.Express {
       found = await list()
     } catch (err) {
       return {
-        html: section(
-          heading,
-          `<p class="error">GitHub could not be asked: ${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`,
-        ),
+        html: `<p class="error">GitHub could not be asked: ${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`,
         fetchedAt: null,
         failed: true,
         rows: [],
@@ -1178,10 +1225,7 @@ export function createApp(deps: AppDeps): express.Express {
     }
     if (!found) {
       return {
-        html: section(
-          heading,
-          `<p class="muted"><a href="/settings#github-access">Set up GitHub access on Settings</a> to see ${connectFor}.</p>`,
-        ),
+        html: `<p class="muted"><a href="/settings#github-access">Set up GitHub access on Settings</a> to see ${connectFor}.</p>`,
         fetchedAt: null,
         rows: null,
       }
@@ -1189,7 +1233,8 @@ export function createApp(deps: AppDeps): express.Express {
     const hidden = hiddenNote(found.hidden, found.drafts ?? 0)
     if (found.rows.length === 0) {
       return {
-        html: section(heading, `<p>${empty}${hidden}</p>`, 0),
+        html: `<p>${empty}${hidden}</p>`,
+        count: 0,
         fetchedAt: found.fetchedAt,
         rows: [],
       }
@@ -1206,18 +1251,15 @@ export function createApp(deps: AppDeps): express.Express {
       <tr>
         <td><div class="row-title">${escapeHtml(request.title)}${request.draft ? draftBadge : ''}</div><div class="row-meta">${meta}</div></td>
         ${own ? `<td class="row-status">${ownStatus(request)}</td>` : ''}
-        <td class="row-actions"><div class="actions">${pullActions(request, slug, reachable)}${pullMenu(slug, request.number, request.session?.id ?? null)}</div></td>
+        <td class="row-actions"><div class="actions">${pullActions(request, slug, agent)}${pullMenu(slug, request.number, request.session?.id ?? null)}</div></td>
       </tr>`
       })
       .join('')
     return {
-      html: section(
-        heading,
-        `
+      html: `
       <table class="rows"><thead class="sr-only"><tr><th>Pull request</th>${own ? '<th>Status</th>' : ''}<th>Actions</th></tr></thead><tbody>${rows}</tbody></table>
       ${hidden ? `<p>${hidden}</p>` : ''}`,
-        found.rows.length,
-      ),
+      count: found.rows.length,
       fetchedAt: found.fetchedAt,
       rows: found.rows,
     }
@@ -1238,10 +1280,10 @@ export function createApp(deps: AppDeps): express.Express {
       routine.configured(user.id),
       users.settings(user.id),
     ])
-    const reachable = listening || routineConfigured
+    const agentDone = await agentStepDone(agentStepDeps, user.id, settings)
+    const agentState = { reachable: listening || routineConfigured, connected: agentDone }
     const [requests, own, sessions, seen, workingOn] = await Promise.all([
-      pullsSection(
-        'Awaiting your review',
+      pullsList(
         'pull requests waiting for your review',
         'Nothing is waiting for your review.',
         async () => {
@@ -1255,18 +1297,17 @@ export function createApp(deps: AppDeps): express.Express {
             }
           )
         },
-        reachable,
+        agentState,
         now,
       ),
-      pullsSection(
-        'Your open pull requests',
+      pullsList(
         'your open pull requests',
         'You have no open pull requests.',
         async () => {
           const found = await service.ownPulls(user.id, { now, fresh })
           return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt }
         },
-        reachable,
+        agentState,
         now,
         true,
       ),
@@ -1277,15 +1318,13 @@ export function createApp(deps: AppDeps): express.Express {
     const guide = settings.gettingStartedDismissed
       ? ''
       : gettingStarted({
-          gitHub: requests.rows !== null,
+          steps: {
+            gitHub: requests.rows !== null,
+            agent: agentDone,
+            review: settings.reviewPageOpened,
+          },
           gitHubApp: deps.githubApp !== null,
-          agent:
-            status.lastPollAt !== null ||
-            sessions.some(
-              session => session.review.startedAt !== null || session.review.doneAt !== null,
-            ),
           routine: routineConfigured,
-          session: settings.reviewPageOpened,
           examplePull: requests.rows?.[0]?.url ?? own.rows?.[0]?.url ?? null,
           mcpUrl: mcpUrl.href,
         })
@@ -1316,11 +1355,16 @@ export function createApp(deps: AppDeps): express.Express {
     const noSessions = settings.gettingStartedDismissed
       ? '<p>Ask your agent to review a pull request with diffity; <a href="/settings#connect-agent">Settings</a> shows how to connect it.</p>'
       : '<p class="muted">Your sessions show here once you follow the getting-started steps above.</p>'
+    const nothingListed = requests.count === 0 && own.count === 0
     const html =
       guide +
       agent +
-      requests.html +
-      own.html +
+      section(
+        'Awaiting your review',
+        requests.html + (nothingListed ? missingPullNote(deps.githubApp !== null) : ''),
+        requests.count,
+      ) +
+      section('Your open pull requests', own.html, own.count) +
       (sessions.length > 0
         ? section(
             'Your review sessions',
@@ -1538,13 +1582,6 @@ export function createApp(deps: AppDeps): express.Express {
     uiApiRouter({ service, live, routine, users, decisions: deps.decisions, userFor }),
   )
 
-  /** For the getting-started guide's last step; written once. */
-  async function markReviewPageOpened(user: User): Promise<void> {
-    if (!(await users.settings(user.id)).reviewPageOpened) {
-      await users.setSettings(user.id, { reviewPageOpened: true })
-    }
-  }
-
   /** Whether the user has a GitHub token of their own, or the server's development token stands in for one. */
   async function hasGitHubAccess(user: User): Promise<boolean> {
     if (deps.githubApp) {
@@ -1600,8 +1637,9 @@ export function createApp(deps: AppDeps): express.Express {
       )
       return
     }
-    if (view.access === 'owner') {
-      await markReviewPageOpened(user)
+    const reviewed = session.review.startedAt !== null || session.review.doneAt !== null
+    if (view.access === 'owner' && reviewed) {
+      await users.markGuideStep(user.id, 'reviewPageOpened')
     }
     // The UI reads its API and router base from this, so one build serves every session.
     const base = JSON.stringify(`/s/${session.id}`).replaceAll('<', String.raw`\u003c`)
@@ -1764,7 +1802,12 @@ function connectedAgentsSection(
  * A pull request row's buttons, the same shape on every row: the state of the user's session as a badge, then a
  * quiet button to ask for another review, then one primary button that opens the session or creates it.
  */
-function pullActions(request: ReviewRequestRow, slug: string, reachable: boolean): string {
+function pullActions(
+  request: ReviewRequestRow,
+  slug: string,
+  agent: { reachable: boolean; connected: boolean },
+): string {
+  const { reachable } = agent
   if (!request.session) {
     return `<form method="post" action="/sessions" target="_blank">
              <input type="hidden" name="repo" value="${escapeHtml(slug)}">
@@ -1772,7 +1815,7 @@ function pullActions(request: ReviewRequestRow, slug: string, reachable: boolean
              ${
                reachable
                  ? '<input type="hidden" name="review" value="1"><button type="submit" class="btn btn-primary" title="Creates a review session and asks your agent to review it">Review</button>'
-                 : '<button type="submit" class="btn btn-primary" title="Creates a review session; your agent reviews it when you ask it to">Create session</button>'
+                 : createSessionButton(agent.connected)
              }
            </form>`
   }
@@ -1791,6 +1834,12 @@ function pullActions(request: ReviewRequestRow, slug: string, reachable: boolean
     ? `Reviewed at ${session.headSha.slice(0, 7)}; opens on the current head, ${request.movedTo.slice(0, 7)}`
     : `Opens the session at ${session.headSha.slice(0, 7)}`
   return `${reviewBadge(session.review, request.movedTo !== null)}${again}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener" title="${escapeHtml(title)}">Open</a>`
+}
+
+function createSessionButton(agentConnected: boolean): string {
+  return agentConnected
+    ? '<button type="submit" class="btn btn-primary" title="Creates a review session; your agent reviews it when you ask it to">Create session</button>'
+    : '<button type="submit" class="btn btn-secondary" title="No agent is connected yet. This creates a review session, which stays empty until you connect an agent and ask it to review">Create session</button>'
 }
 
 /** Where the user's session on a pull request stands; nothing for a session no agent was asked to review. */
@@ -1814,81 +1863,6 @@ function reviewBadge(state: ReviewState, moved: boolean): string {
       return ''
     }
   }
-}
-
-/**
- * The steps a new user takes, each marked done where the page can tell. Once every step but the optional one is
- * done, the guide folds into one line that shows it again.
- */
-function gettingStarted(input: {
-  gitHub: boolean
-  /** GitHub is connected through the App, not with a pasted token. */
-  gitHubApp: boolean
-  agent: boolean
-  routine: boolean
-  /** The user opened one of their review pages. */
-  session: boolean
-  examplePull: string | null
-  mcpUrl: string
-}): string {
-  function step(done: boolean, number: number, title: string, body: string): string {
-    return `
-      <li${done ? ' class="done"' : ''}><span class="step-mark" aria-hidden="true">${done ? '✓' : number}</span>
-        <div><div class="step-title">${title}${done ? '<span class="sr-only"> (done)</span>' : ''}</div><div class="step-body">${body}</div></div></li>`
-  }
-
-  const gitHubStep = input.gitHubApp
-    ? step(
-        input.gitHub,
-        1,
-        'Connect GitHub',
-        '<p>diffity reads pull requests and posts reviews with your GitHub access. Connect it on <a href="/settings#github-access">Settings</a>.</p>',
-      )
-    : step(
-        input.gitHub,
-        1,
-        'Add a GitHub token',
-        `<p>diffity reads pull requests and posts reviews with a GitHub token of yours. Create a fine-grained personal access
-        token at <a href="${NEW_TOKEN_URL}" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>
-        with access to the repositories you review, <strong>Contents: Read-only</strong> and
-        <strong>Pull requests: Read and write</strong>. Paste it under <a href="/settings#github-access">GitHub access</a> on Settings.</p>`,
-      )
-  const guide = `<section class="getting-started" aria-labelledby="getting-started">
-    <form method="post" action="/getting-started/dismiss"><button type="submit" class="dismiss" aria-label="Dismiss" title="Hide this guide; Settings can show it again">×</button></form>
-    <h2 id="getting-started">Getting started</h2>
-    <p>An agent reviews a pull request, and you read its review here as a guided flow: a brief of the change, the
-      author’s decisions, interface changes and findings, and at the end you post what you keep to GitHub.</p>
-    <ol class="steps">${[
-      gitHubStep,
-      step(
-        input.agent,
-        2,
-        'Connect your agent',
-        `${connectProcedure(input.mcpUrl, input.examplePull ?? '<pull request URL>', 'guide-command')}
-        <p><strong>That is all you need to use diffity.</strong> <a href="/settings#connect-agent">Connect an agent</a> on Settings shows these steps too.</p>`,
-      ),
-      step(
-        input.routine,
-        3,
-        'Let diffity start Claude for you<span class="badge">Optional</span>',
-        `<p>For convenience only: with a Claude routine, <strong>Review</strong> on this page starts a review without an
-        agent chat open, and questions to the agent get an answer while no chat is open. See
-        <a href="/settings#call-agent">Call an agent</a> on Settings.</p>`,
-      ),
-      step(
-        input.session,
-        4,
-        'Read a review',
-        '<p>Open a session. The flow takes you through it: <kbd>k</kbd> keeps a finding or agrees with a decision, <kbd>x</kbd> marks a finding as not a problem, ' +
-          '<kbd>q</kbd> asks the agent about a finding or writes a question to the author on a decision, <kbd>j</kbd> decides later. The last screen posts what you kept to the pull request.</p>',
-      ),
-    ].join('')}
-    </ol>
-  </section>`
-  const setUp = input.gitHub && input.agent && input.session
-  return setUp
-    ? `<details class="set-up" data-section="getting-started"><summary>You are set up. Show the guide</summary>${guide}</details>`
-    : guide
 }
 
 /**
@@ -1916,8 +1890,18 @@ function deleteSessionMenu(sessionId: string): string {
  * Where a save on Settings returns to: the saved section, where the page says it was saved. settings.js
  * drops the flag from the address.
  */
-function settingsSaved(section: SettingsSection, notice?: SavedNotice): string {
-  return `/settings?saved=${section}${notice ? `&notice=${notice}` : ''}#${section}`
+function settingsSaved(
+  section: SettingsSection,
+  flags: { notice?: SavedNotice; repos?: number | null } = {},
+): string {
+  const query = new URLSearchParams({ saved: section })
+  if (flags.notice) {
+    query.set('notice', flags.notice)
+  }
+  if (typeof flags.repos === 'number') {
+    query.set('repos', String(flags.repos))
+  }
+  return `/settings?${query}#${section}`
 }
 
 function savedSection(value: unknown): SettingsSection | undefined {
@@ -1928,6 +1912,18 @@ function savedNoticeText(value: unknown): string {
   return typeof value === 'string' && Object.hasOwn(SAVED_NOTICES, value)
     ? SAVED_NOTICES[value as SavedNotice]
     : 'Saved.'
+}
+
+/** How many repositories GitHub listed for a saved token; null for a save that does not say, or anything else. */
+function savedRepoCount(value: unknown): number | null {
+  const count = typeof value === 'string' && /^\d{1,3}$/.test(value) ? Number(value) : null
+  return count === null || count > MAX_COUNTED_REPOS ? null : count
+}
+
+function noticeLink(link: SettingsNotice['link']): string {
+  return link
+    ? ` <a href="${escapeHtml(link.href)}"${link.newTab ? ' target="_blank" rel="noopener"' : ''}>${escapeHtml(link.text)}</a>`
+    : ''
 }
 
 /** A server reached at this address is on the user's own computer, where a cloud environment cannot reach it. */
@@ -1955,19 +1951,12 @@ function tokenHelp(): string {
       </div>`
 }
 
-/**
- * How to connect Claude Code to diffity, as numbered steps. `copyId` is the id of the command's element, which
- * its Copy button names; `example` is the pull request the example request names.
- */
-function connectProcedure(mcpUrl: string, example: string, copyId: string): string {
-  return `<ol class="procedure">
-        <li>In a terminal, run this command. It adds diffity to Claude Code, which then knows how to review with diffity.
-          <div class="command"><pre class="wrap" id="${copyId}">claude mcp add --transport http diffity ${escapeHtml(mcpUrl)}</pre><button type="button" data-copy="${copyId}">Copy</button></div></li>
-        <li>In Claude Code, ask: <q>${escapeHtml(`Review ${example} with diffity`)}</q>.</li>
-        <li>The first time, your browser opens the page “Connect an agent?” on this site. Check it and click Allow.</li>
-        <li>The agent reviews the pull request and posts the link to the review in the chat. The session also appears in the
-          list on the Sessions page.</li>
-      </ol>`
+/** For a user with nothing listed, who cannot tell an empty list from access that is missing. */
+function missingPullNote(gitHubApp: boolean): string {
+  const readable = gitHubApp
+    ? 'the repositories the GitHub App is installed on'
+    : 'the repositories your token can read'
+  return `<p class="muted">Missing a pull request? diffity sees only ${readable}. See <a href="/settings#github-access">GitHub access</a> on Settings.</p>`
 }
 
 /** What a list left out, named by why: the filters the user set, or drafts not listed by default. Empty when nothing was. */

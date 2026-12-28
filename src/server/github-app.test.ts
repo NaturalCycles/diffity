@@ -122,7 +122,7 @@ describe('connecting GitHub through the app', () => {
     const state = await connect(aliceCookie)
     const done = await get(`/github/callback?code=good-code&state=${state}`, aliceCookie)
     expect(done.status).toBe(302)
-    expect(done.headers.get('location')).toBe('/settings')
+    expect(done.headers.get('location')).toBe('/settings?saved=github-access#github-access')
     expect(tokenRequests.at(-1)).toMatchObject({
       client_id: 'Iv1.client',
       code: 'good-code',
@@ -138,6 +138,19 @@ describe('connecting GitHub through the app', () => {
     )
     expect((await get(`/github/callback?code=good-code&state=${state}`, aliceCookie)).status).toBe(
       400,
+    )
+  })
+
+  it('should say on Settings what comes next after GitHub is connected', async () => {
+    const settings = await get('/settings?saved=github-access', aliceCookie)
+    expect(await settings.text()).toMatch(
+      /<h2 id="github-access">GitHub access<\/h2>\s*<p class="notice" role="status" id="settings-notice">Saved\. <a href="\/#getting-started">Next: connect your agent →<\/a><\/p>/,
+    )
+  })
+
+  it('should name the app’s repositories when no pull request is listed', async () => {
+    expect(await (await get('/', aliceCookie)).text()).toContain(
+      'Missing a pull request? diffity sees only the repositories the GitHub App is installed on.',
     )
   })
 
@@ -212,7 +225,7 @@ describe('connecting GitHub through the app', () => {
       )
       expect({ next, location: done.headers.get('location') }).toEqual({
         next,
-        location: '/settings',
+        location: '/settings?saved=github-access#github-access',
       })
     }
   })

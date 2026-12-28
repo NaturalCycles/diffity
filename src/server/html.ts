@@ -62,7 +62,7 @@ const STYLE = `
   .btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 28px; padding: 0 12px;
     font: 500 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-decoration: none; white-space: nowrap;
     border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
-  .btn:focus-visible, details.menu > summary:focus-visible, .dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn:focus-visible, details.menu > summary:focus-visible, ol.steps summary:focus-visible, .dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .btn-primary { min-width: 76px; color: #fff; background: var(--button); }
   .btn-primary:hover { background: var(--button-hover); }
   .btn-secondary { color: var(--fg); background: var(--bg); border-color: var(--line); }
@@ -92,17 +92,18 @@ const STYLE = `
   .badge-attention { color: var(--attention); border-color: currentColor; }
   .badge-danger { color: var(--danger); border-color: currentColor; }
   .getting-started { position: relative; margin: 8px 0 24px; padding: 16px 20px 6px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; }
-  .getting-started h2 { margin: 0 0 4px; font-size: 16px; }
+  .getting-started h2 { margin: 0 0 4px; font-size: 16px; scroll-margin-top: 24px; }
   .getting-started > p { margin: 0 32px 12px 0; color: var(--muted); }
   .dismiss { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: 6px; }
   .dismiss:hover { color: var(--fg); background: var(--line); }
   ol.steps { list-style: none; margin: 0; padding: 0; }
-  ol.steps > li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-  .step-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 50%; background: var(--bg); }
-  li.done .step-mark { color: var(--bg); background: var(--done); border-color: var(--done); }
+  ol.steps > li { border-top: 1px solid var(--line); }
+  ol.steps summary { padding: 7px 0; }
+  .step-mark { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 22px; height: 22px; margin: 0 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 50%; background: var(--bg); }
+  [data-state=done] .step-mark { color: var(--bg); background: var(--done); border-color: var(--done); }
   .step-title { font-weight: 600; }
-  .step-title .badge { margin-left: 6px; font-weight: 500; }
-  .step-body { margin: 2px 0 0; min-width: 0; overflow-wrap: anywhere; }
+  .step-title + .badge { margin-left: 2px; }
+  .step-body { margin: 0 0 10px 47px; overflow-wrap: anywhere; }
   .step-body > p { margin: 0 0 6px; }
   ol.procedure { margin: 6px 0 8px; padding-left: 20px; }
   ol.procedure > li { margin: 0 0 6px; }
@@ -141,6 +142,9 @@ const STYLE = `
     .actions details.menu { margin-left: auto; }
     .row-meta a { white-space: normal; overflow-wrap: anywhere; }
     .getting-started { padding: 14px 14px 4px; }
+    .step-body { margin-left: 0; }
+    details.set-up .getting-started { padding: 0; border: 0; }
+    details.set-up .dismiss { top: 0; right: 0; }
   }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .reload[aria-busy=true] svg { animation: none; } }
@@ -176,6 +180,7 @@ export const SETTINGS_SCRIPT = `if (new URLSearchParams(location.search).has('sa
   const url = new URL(location.href);
   url.searchParams.delete('saved');
   url.searchParams.delete('notice');
+  url.searchParams.delete('repos');
   history.replaceState(null, '', url.pathname + url.search + url.hash);
 }
 const refused = document.querySelector('#settings-notice.error');
@@ -376,6 +381,14 @@ export const SESSIONS_SCRIPT = `(() => {
     pill.title = count + ' new';
   };
 
+  // A step of the guide stays as the reader left it until its state changes; the next step then opens.
+  const keepSteps = content => {
+    for (const step of content.querySelectorAll('details[data-step]')) {
+      const shown = container.querySelector('details[data-step="' + step.dataset.step + '"]');
+      if (shown && shown.dataset.state === step.dataset.state) step.open = shown.open;
+    }
+  };
+
   const openMenu = () => container.querySelector('details.menu[open]');
   document.addEventListener('click', event => {
     const menu = openMenu();
@@ -409,6 +422,7 @@ export const SESSIONS_SCRIPT = `(() => {
       template.innerHTML = await res.text();
       if (inUse()) return;
       applySections(template.content);
+      keepSteps(template.content);
       container.replaceChildren(template.content);
       const fetchedAt = res.headers.get('X-Fetched-At');
       if (fetchedAt) container.dataset.fetchedAt = fetchedAt;
