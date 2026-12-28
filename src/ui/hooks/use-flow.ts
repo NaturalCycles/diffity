@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { ReviewRun } from '../../shared/api/index.js'
-import { firstItemKey, nextItemKey, nextToDecideKey, previousItemKey } from '../lib/flow-items.js'
-import type { FlowItem, FlowItemKind } from '../lib/flow-items.js'
+import {
+  answerChanges,
+  firstItemKey,
+  firstToDecideKey,
+  nextItemKey,
+  nextToDecideKey,
+  previousItemKey,
+} from '../lib/flow-items.js'
+import type { FlowItem, FlowItemKind, ItemAnswer, KnownAnswer } from '../lib/flow-items.js'
 import { onPrReadKey } from '../lib/flow-progress.js'
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode } from '../lib/review-mode.js'
 import type { ReviewMode } from '../lib/review-mode.js'
@@ -212,10 +219,11 @@ export type ChangesScreen = { seenKey: string } | null
  * the "What changed" screen comes before the brief, opens by itself on the brief until it has been
  * seen once, and `next` goes from it to the brief. Whether it opens is settled once, from the
  * decisions known when the brief would first show, so an answer from the server that comes later
- * never changes the screen.
+ * never changes the screen. From the brief, `next` goes to the first item still to decide, or to
+ * posting when there is none.
  */
 export function useFlow(
-  { decided, changeDecision }: ReaderDecisions,
+  { decided, changeDecision, changeDecisions }: ReaderDecisions,
   items: FlowItem[],
   onPr: OnPrThreads = NO_ON_PR_THREADS,
   changes: ChangesScreen = null,
@@ -333,13 +341,13 @@ export function useFlow(
     if (shown.kind === 'changes') {
       setScreen({ kind: 'brief' })
     } else if (shown.kind === 'brief') {
-      goToItem(nextItemKey(items, null))
+      goToItem(firstToDecideKey(items, decided))
     } else if (shown.kind === 'onPr') {
       setScreen({ kind: 'post' })
     } else if (current) {
       goToItem(nextItemKey(items, current.key))
     }
-  }, [shown.kind, current, items, goToItem, setScreen])
+  }, [shown.kind, current, items, decided, goToItem, setScreen])
 
   const previous = useCallback(() => {
     if (current) {
@@ -371,11 +379,11 @@ export function useFlow(
   latest.current = { screen, decided }
 
   const decideShown = useCallback(
-    (replace: boolean) => {
+    (answer: KnownAnswer, replace: boolean) => {
       if (!current) {
         return
       }
-      changeDecision(current.decidedKey, true)
+      changeDecisions(answerChanges(current.decidedKey, answer))
       const now = latest.current
       if (now.screen.kind !== 'item' || now.screen.key !== current.key) {
         return
@@ -383,33 +391,40 @@ export function useFlow(
       const key = nextToDecideKey(items, current.key, now.decided)
       setScreen(key === null ? { kind: 'post' } : { kind: 'item', key }, { replace })
     },
-    [current, items, changeDecision, setScreen],
+    [current, items, changeDecisions, setScreen],
   )
 
   /**
-   * Marks the shown item as decided and goes on to the next item after it that is still to decide, or to posting
-   * when every item after it is decided.
+   * Marks the shown item as decided, with the reader's answer in place of an earlier one, and goes on to the next item
+   * after it that is still to decide, or to posting when every item after it is decided.
    */
-  const decide = useCallback(() => decideShown(false), [decideShown])
+  const decide = useCallback((answer: ItemAnswer) => decideShown(answer, false), [decideShown])
 
   /**
    * As `decide`, for an item that has left the queue, such as a dismissed finding: its place in the history goes to
    * the next screen, so Back does not return to it. Called from the render that showed the item, it counts the next
    * item from the queue that still held it.
    */
-  const decideLeft = useCallback(() => decideShown(true), [decideShown])
+  const decideLeft = useCallback(() => decideShown('decided', true), [decideShown])
 
-  /** Returns an item to the ones still to decide, such as a dismissed finding the reader restored. */
-  const undecide = useCallback((key: string) => changeDecision(key, false), [changeDecision])
+  /**
+   * Returns the item with this decided key to the ones still to decide, such as a dismissed finding the reader
+   * restored. The screen stays.
+   */
+  const undecide = useCallback(
+    (decidedKey: string) => changeDecisions(answerChanges(decidedKey, null)),
+    [changeDecisions],
+  )
 
+  /** Goes to the first item of a part that is still to decide, or to its first item when none is. */
   const start = useCallback(
     (kind: FlowItemKind) => {
-      const key = firstItemKey(items, kind)
+      const key = firstToDecideKey(items, decided, kind) ?? firstItemKey(items, kind)
       if (key !== null) {
         goToItem(key)
       }
     },
-    [items, goToItem],
+    [items, decided, goToItem],
   )
 
   return {

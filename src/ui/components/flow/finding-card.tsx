@@ -4,7 +4,7 @@ import type { DiffFile } from '../../../shared/parser/index.js'
 import type { CommentActions } from '../../hooks/use-comment-actions.js'
 import { MIN_EDIT_HEIGHT, MIN_EDIT_ROWS } from '../../lib/edit-box-size.js'
 import { useAskLockedTitle } from '../../lib/example.js'
-import type { FlowItem } from '../../lib/flow-items.js'
+import type { FlowItem, KnownAnswer } from '../../lib/flow-items.js'
 import { READ_ONLY_TITLE, useReadOnly } from '../../lib/read-only.js'
 import { CommentBubble } from '../comments/comment-bubble.js'
 import { CommentForm } from '../comments/comment-form.js'
@@ -14,7 +14,7 @@ import { ChangeBadge } from './change-badge.js'
 import { EarlierWording } from './changes-screen.js'
 import { CodeExcerpt } from './code-excerpt.js'
 import { FlowButton } from './flow-button.js'
-import { ItemActions, ItemForm } from './item-actions.js'
+import { ItemActions, ItemDecision, ItemForm } from './item-actions.js'
 import { SeverityChip } from './severity-chip.js'
 
 interface FindingCardProps {
@@ -28,6 +28,9 @@ interface FindingCardProps {
   onSaveDraft: () => void
   asking: boolean
   onAskingChange: (asking: boolean) => void
+  /** What the reader answered on the finding, or null while it is still to decide. */
+  answer: KnownAnswer | null
+  onUndo: () => void
   onKeep: () => void
   onNotAProblem: () => void
   onLater: () => void
@@ -45,6 +48,8 @@ export function FindingCard(props: FindingCardProps) {
     onSaveDraft,
     asking,
     onAskingChange,
+    answer,
+    onUndo,
     onKeep,
     onNotAProblem,
     onLater,
@@ -144,6 +149,14 @@ export function FindingCard(props: FindingCardProps) {
             onCancel={() => onAskingChange(false)}
           />
         </ItemForm>
+      )}
+
+      {answer && (
+        <ItemDecision
+          answer={answer}
+          lockedTitle={readOnly ? READ_ONLY_TITLE : undefined}
+          onUndo={onUndo}
+        />
       )}
 
       <ItemActions onLater={onLater}>

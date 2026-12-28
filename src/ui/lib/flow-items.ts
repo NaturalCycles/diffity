@@ -2,6 +2,7 @@ import type { CommentSide, CommentThread, Tour, TourStep } from '../../shared/ap
 import { isOpenAgentFinding, originOf } from './findings.js'
 import type { Finding } from './findings.js'
 import { DEFAULT_SECTION_ORDER } from './flow-section-order.js'
+import type { DecisionChange } from './session-decisions.js'
 
 export type FlowItemKind = 'finding' | 'decision' | 'interface'
 
@@ -28,6 +29,18 @@ export interface FlowItem {
   step?: TourStep
   /** A finding the reader wrote: their own comment, shown apart from the agent's findings. */
   own: boolean
+}
+
+/** What the reader answered on an item, kept next to its decided key. */
+export type ItemAnswer = 'agreed' | 'questioned' | 'kept'
+
+/** `decided`: the reader decided on the item, and which answer they gave is not known. */
+export type KnownAnswer = ItemAnswer | 'decided'
+
+/** How much of one part of the flow the reader has decided. */
+export interface PartProgress {
+  total: number
+  decided: number
 }
 
 export interface FlowCounts {
@@ -120,13 +133,69 @@ export function isPrAuthors(finding: Finding, prAuthor: string | null): boolean 
   )
 }
 
+/**
+ * What the reader answered on an item, or null while it is still to decide. A dismissed finding and
+ * an item decided before the answers were kept have none.
+ */
+export function answerTo(item: FlowItem, decided: ReadonlySet<string>): KnownAnswer | null {
+  if (!decided.has(item.decidedKey)) {
+    return null
+  }
+  return ITEM_ANSWERS.find(answer => decided.has(answerKey(item.decidedKey, answer))) ?? 'decided'
+}
+
+/**
+ * The changes to the reader's decisions that leave an item with `answer` and no other, or still to
+ * decide with null.
+ */
+export function answerChanges(decidedKey: string, answer: KnownAnswer | null): DecisionChange[] {
+  return [
+    [decidedKey, answer !== null],
+    ...ITEM_ANSWERS.map((candidate): DecisionChange => [
+      answerKey(decidedKey, candidate),
+      candidate === answer,
+    ]),
+  ]
+}
+
+const ITEM_ANSWERS: readonly ItemAnswer[] = ['agreed', 'questioned', 'kept']
+
+function answerKey(decidedKey: string, answer: ItemAnswer): string {
+  return `${answer}:${decidedKey}`
+}
+
+/**
+ * The text of the comment in which the reader questioned the author about `step`: their latest that
+ * belongs to it. Null once it was deleted or left out of the review.
+ */
+export function questionOn(
+  step: TourStep,
+  threads: CommentThread[],
+  steps: StepThreads,
+): string | null {
+  let latest: CommentThread | null = null
+  for (const thread of threads) {
+    if (
+      stepOf(thread, steps) === step.id &&
+      thread.status !== 'dismissed' &&
+      // Every comment brought in from GitHub counts as a person's, not only the reader's.
+      originOf(thread) !== 'github' &&
+      isOwnThread(thread) &&
+      (!latest || thread.createdAt >= latest.createdAt)
+    ) {
+      latest = thread
+    }
+  }
+  return latest?.comments.find(comment => comment.kind === 'review')?.body ?? null
+}
+
 /** The threads already on the pull request that the flow shows for reading, in the order given. */
 export function threadsOnPr(findings: Finding[], prAuthor: string | null): Finding[] {
   return findings.filter(finding => !isToDecide(finding) && !isPrAuthors(finding, prAuthor))
 }
 
-/** Which step each conversation with the agent shows on; built by `asideSteps`. */
-export interface AsideSteps {
+/** Which step each thread made on a step belongs to; built by `stepThreads`. */
+export interface StepThreads {
   /** Every step of the session's walkthroughs, shown in the flow or not. */
   ids: ReadonlySet<string>
   /** The first step in flow order on each file and line range, by `rangeKey`. */
@@ -135,24 +204,23 @@ export interface AsideSteps {
 
 /**
  * The conversations with the agent about a step: threads without a review comment, so never
- * posted. A thread asked on a step that still exists shows on that step only. Any other shows on
- * the first step, in flow order, with exactly its file and lines.
+ * posted.
  */
 export function asidesAt(
   threads: CommentThread[],
   step: TourStep,
-  steps: AsideSteps,
+  steps: StepThreads,
 ): CommentThread[] {
   return threads.filter(
     thread =>
       thread.comments.length > 0 &&
       !thread.comments.some(comment => comment.kind === 'review') &&
-      asideStepOf(thread, steps) === step.id,
+      stepOf(thread, steps) === step.id,
   )
 }
 
 /** `flowSteps` in the flow's order, and `tours` for every step that still exists. */
-export function asideSteps(flowSteps: TourStep[], tours: Tour[] | undefined): AsideSteps {
+export function stepThreads(flowSteps: TourStep[], tours: Tour[] | undefined): StepThreads {
   const firstByRange = new Map<string, string>()
   for (const step of flowSteps) {
     const key = rangeKey(step.filePath, step.startLine, step.endLine)
@@ -166,7 +234,11 @@ export function asideSteps(flowSteps: TourStep[], tours: Tour[] | undefined): As
   }
 }
 
-function asideStepOf(thread: CommentThread, steps: AsideSteps): string | null {
+/**
+ * A thread made on a step that still exists belongs to that step only. Any other belongs to the first step, in flow
+ * order, with exactly its file and lines.
+ */
+function stepOf(thread: CommentThread, steps: StepThreads): string | null {
   if (thread.stepId && steps.ids.has(thread.stepId)) {
     return thread.stepId
   }
@@ -263,6 +335,23 @@ export function nextToDecideKey(
   return items.slice(index + 1).find(item => !decided.has(item.decidedKey))?.key ?? null
 }
 
+/**
+ * The key of the first item, of `kind` when given, that is not in `decided`, or null when there is none. The reader's
+ * own comments go to the pull request without a decision, so they are never the item to go on with.
+ */
+export function firstToDecideKey(
+  items: FlowItem[],
+  decided: ReadonlySet<string>,
+  kind?: FlowItemKind,
+): string | null {
+  return (
+    items.find(
+      item =>
+        !item.own && (kind === undefined || item.kind === kind) && !decided.has(item.decidedKey),
+    )?.key ?? null
+  )
+}
+
 /** The key before `key`, or null before the first item or for an unknown key. */
 export function previousItemKey(items: FlowItem[], key: string): string | null {
   const index = items.findIndex(item => item.key === key)
@@ -286,6 +375,27 @@ export function positionOf(
     candidate => candidate.kind === item.kind && candidate.own === item.own,
   )
   return { index: sameKind.indexOf(item) + 1, total: sameKind.length }
+}
+
+/**
+ * How far the reader is in each part of the flow, without their own comments, which need no decision. `findingsGone`
+ * are the findings that left the queue with a decision, so they count as decided.
+ */
+export function progressByPart(
+  items: FlowItem[],
+  decided: ReadonlySet<string>,
+  findingsGone: number,
+): Record<FlowItemKind, PartProgress> {
+  const progress: Record<FlowItemKind, PartProgress> = {
+    finding: { total: findingsGone, decided: findingsGone },
+    decision: { total: 0, decided: 0 },
+    interface: { total: 0, decided: 0 },
+  }
+  for (const item of items.filter(({ own }) => !own)) {
+    progress[item.kind].total += 1
+    progress[item.kind].decided += decided.has(item.decidedKey) ? 1 : 0
+  }
+  return progress
 }
 
 export function countFlowItems(items: FlowItem[], decided: Set<string>): FlowCounts {

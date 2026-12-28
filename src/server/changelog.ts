@@ -12,10 +12,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: 51,
+    id: 52,
     date: '2026-12-28',
     title: 'Try an example review',
     text: 'The Sessions page can open a finished review of an invented change, so you can try every step before you set anything up. Nothing in it reaches GitHub, and you can delete it like any session.',
+  },
+  {
+    id: 51,
+    date: '2026-12-28',
+    title: 'Continue where you stopped',
+    text: 'The Brief says how much of each part you have decided, and Continue opens the first item still to decide. The list and each item say whether you agreed, asked the author, or kept a finding, and Undo takes it back.',
   },
   {
     id: 50,

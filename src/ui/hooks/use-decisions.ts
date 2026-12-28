@@ -1,16 +1,20 @@
 import { useSyncExternalStore } from 'react'
 import { sessionDecisions } from '../lib/session-decisions.js'
+import type { DecisionChange } from '../lib/session-decisions.js'
 
 const NONE: ReadonlySet<string> = new Set()
 const NO_SESSION = {
   subscribe: () => () => {},
   snapshot: () => NONE,
   change: () => {},
+  changeAll: () => {},
 }
 
 export interface ReaderDecisions {
   decided: ReadonlySet<string>
   changeDecision: (key: string, isDecided: boolean) => void
+  /** As `changeDecision`, for keys that change together. */
+  changeDecisions: (changes: readonly DecisionChange[]) => void
 }
 
 /**
@@ -26,5 +30,5 @@ export function useDecisions(
   const store =
     sessionId === null ? NO_SESSION : sessionDecisions(sessionId, earlierSessions, viewerId)
   const decided = useSyncExternalStore(store.subscribe, store.snapshot)
-  return { decided, changeDecision: store.change }
+  return { decided, changeDecision: store.change, changeDecisions: store.changeAll }
 }

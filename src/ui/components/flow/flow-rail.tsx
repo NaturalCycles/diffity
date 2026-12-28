@@ -3,7 +3,8 @@ import type { DragEvent, KeyboardEvent } from 'react'
 import type { FlowScreen } from '../../hooks/use-flow.js'
 import { cn } from '../../lib/cn.js'
 import type { Finding } from '../../lib/findings.js'
-import type { FlowItem, FlowItemKind } from '../../lib/flow-items.js'
+import { answerTo } from '../../lib/flow-items.js'
+import type { FlowItem, FlowItemKind, KnownAnswer } from '../../lib/flow-items.js'
 import { moveSection } from '../../lib/flow-section-order.js'
 import { GripVerticalIcon } from '../icons/grip-vertical-icon.js'
 import { menuItemClass } from '../layout/options-menu.js'
@@ -32,6 +33,13 @@ const SECTION_TITLES: Record<FlowItemKind, string> = {
   finding: 'Findings',
   decision: 'Decisions',
   interface: 'Interface changes',
+}
+
+const ANSWER_LABELS: Record<KnownAnswer, string> = {
+  agreed: 'agreed',
+  questioned: 'you asked the author',
+  kept: 'kept',
+  decided: 'decided',
 }
 
 const entryClass =
@@ -304,7 +312,7 @@ export function FlowRail(props: FlowRailProps) {
               )}
               {inSection.map((item, index) => {
                 const current = item.key === currentKey
-                const done = decided.has(item.decidedKey)
+                const answer = answerTo(item, decided)
                 const ownStart = item.own && !inSection[index - 1]?.own
                 return (
                   <Fragment key={item.key}>
@@ -325,7 +333,9 @@ export function FlowRail(props: FlowRailProps) {
                           aria-hidden="true"
                           className={cn(
                             'inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full text-[11px] font-semibold shrink-0',
-                            done ? 'bg-added/15 text-added' : 'bg-bg-tertiary text-text-secondary',
+                            answer
+                              ? 'bg-added/15 text-added'
+                              : 'bg-bg-tertiary text-text-secondary',
                           )}
                         >
                           {index + 1}
@@ -333,10 +343,14 @@ export function FlowRail(props: FlowRailProps) {
                       )}
                       <span className="min-w-0 break-words">
                         <span className="line-clamp-2">{item.title}</span>
-                        {(done || item.change) && (
+                        {(answer || item.change) && (
                           <span className="flex flex-wrap items-center gap-1.5 mt-0.5">
                             {item.change && <ChangeBadge change={item.change} />}
-                            {done && <span className="text-xs text-added">decided</span>}
+                            {answer && (
+                              <span className="text-xs text-added">
+                                {ANSWER_LABELS[item.own ? 'decided' : answer]}
+                              </span>
+                            )}
                           </span>
                         )}
                       </span>

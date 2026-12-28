@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { cn } from '../../lib/cn.js'
+import type { KnownAnswer } from '../../lib/flow-items.js'
+import { CheckIcon } from '../icons/check-icon.js'
+import { MarkdownContent } from '../layout/markdown-content.js'
 import { FlowButton } from './flow-button.js'
 
 interface ItemActionsProps {
@@ -29,6 +32,55 @@ export function ItemActions(props: ItemActionsProps) {
         </FlowButton>
       </div>
     </div>
+  )
+}
+
+interface ItemDecisionProps {
+  answer: KnownAnswer
+  /** The text of the reader's question to the author, while its comment exists. */
+  question?: string | null
+  /** Why the reader may not take the decision back; absent where they may. */
+  lockedTitle?: string
+  onUndo: () => void
+}
+
+const ANSWER_SENTENCES: Record<KnownAnswer, string> = {
+  agreed: 'You agreed to this.',
+  questioned: 'You questioned the author about this.',
+  kept: 'You kept this for the PR.',
+  decided: 'You decided on this.',
+}
+
+/** What the reader decided on the item shown, with a way to take it back. */
+export function ItemDecision(props: ItemDecisionProps) {
+  const { answer, question, lockedTitle, onUndo } = props
+  return (
+    <section
+      className="flex flex-col gap-2 max-w-4xl"
+      aria-label="Your decision"
+      data-testid="item-decision"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 text-sm text-text">
+        <span className="inline-flex items-center gap-2">
+          <CheckIcon className="w-4 h-4 text-added" aria-hidden="true" />
+          {ANSWER_SENTENCES[answer]}
+        </span>
+        <button
+          type="button"
+          className="py-1 font-semibold text-accent hover:text-accent-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          disabled={lockedTitle !== undefined}
+          title={lockedTitle}
+          onClick={onUndo}
+        >
+          Undo
+        </button>
+      </div>
+      {question && (
+        <div className="pl-3 border-l-2 border-border text-sm text-text-secondary break-words">
+          <MarkdownContent content={question} />
+        </div>
+      )}
+    </section>
   )
 }
 

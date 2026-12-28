@@ -33,7 +33,7 @@ export function BriefGroup(props: BriefGroupProps) {
   const [expanded, setExpanded] = useState(group.hasFinding)
   const [showAll, setShowAll] = useState(false)
   const shown = showAll ? group.files : group.files.slice(0, PREVIEW_FILES)
-  const clean = !unreviewed && !group.hasFinding && group.onPr.length === 0
+  const nothingOpen = !group.hasFinding && group.onPr.length === 0
 
   return (
     <li className="flex flex-col">
@@ -59,7 +59,20 @@ export function BriefGroup(props: BriefGroupProps) {
         {group.onPr.length > 0 && (
           <span className="text-xs text-text-secondary">{group.onPr.length} on the PR</span>
         )}
-        {clean && <span className="text-xs text-text-secondary">No findings</span>}
+        {nothingOpen && group.dismissed > 0 && (
+          <span className="text-xs text-text-secondary">{group.dismissed} dismissed</span>
+        )}
+        {nothingOpen && group.dismissed === 0 && !unreviewed && (
+          <span className="text-xs text-text-secondary">No findings</span>
+        )}
+        {group.decisions > 0 && (
+          <span className="text-xs text-text-secondary">{plural(group.decisions, 'decision')}</span>
+        )}
+        {group.interfaces > 0 && (
+          <span className="text-xs text-text-secondary">
+            {plural(group.interfaces, 'interface change')}
+          </span>
+        )}
         <span className="text-xs text-text-secondary">
           {plural(group.lines, 'line')} · {plural(group.files.length, 'file')}
         </span>
