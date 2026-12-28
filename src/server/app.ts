@@ -1637,10 +1637,6 @@ export function createApp(deps: AppDeps): express.Express {
       )
       return
     }
-    const reviewed = session.review.startedAt !== null || session.review.doneAt !== null
-    if (view.access === 'owner' && reviewed) {
-      await users.markGuideStep(user.id, 'reviewPageOpened')
-    }
     // The UI reads its API and router base from this, so one build serves every session.
     const base = JSON.stringify(`/s/${session.id}`).replaceAll('<', String.raw`\u003c`)
     const version = JSON.stringify(deps.version).replaceAll('<', String.raw`\u003c`)

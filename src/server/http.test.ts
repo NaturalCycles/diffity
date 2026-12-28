@@ -1932,7 +1932,7 @@ describe('the getting-started guide', () => {
         'Let diffity start Claude for you',
       ])
 
-      expect((await api(`/s/${created.id}/`, { cookie })).status).toBe(200)
+      expect((await api(`/s/${created.id}/api/info`, { cookie })).status).toBe(200)
       expect(doneSteps(await page())).toEqual([
         'Add a GitHub token',
         'Connect your agent',
@@ -1971,7 +1971,7 @@ describe('the getting-started guide', () => {
     const shared = await emptySession(vera)
     await startReview(shared.id)
     await server.users.setGitHubToken(nora, 'nora-token')
-    expect((await api(`/s/${shared.id}/`, { cookie })).status).toBe(200)
+    expect((await api(`/s/${shared.id}/api/info`, { cookie })).body.access).toBe('guest')
     expect((await server.users.settings(nora)).reviewPageOpened).toBe(false)
   })
 
@@ -1979,11 +1979,13 @@ describe('the getting-started guide', () => {
     const cookie = await login(server.base, 'walt@example.com')
     const walt = (await server.users.findOrCreate('walt@example.com')).id
     const opened = await emptySession(walt)
-    expect((await api(`/s/${opened.id}/`, { cookie })).status).toBe(200)
+    const info = `/s/${opened.id}/api/info`
+    expect((await api(info, { cookie })).status).toBe(200)
     expect(doneSteps((await api('/', { cookie })).body)).not.toContain('Read a review')
 
+    // The page asks again while it is open, so a review that arrives then counts without a reload.
     await startReview(opened.id)
-    await api(`/s/${opened.id}/`, { cookie })
+    await api(info, { cookie })
     expect(doneSteps((await api('/', { cookie })).body)).toContain('Read a review')
   })
 
