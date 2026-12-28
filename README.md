@@ -327,7 +327,7 @@ environment runs the server from source and restarts it when that changes; after
 | `DIFFITY_PUBLIC_URL`                                               | `http://localhost:5390`                                                  | The origin users and agents reach the server on; OAuth issuer and session links use it                                                                   |
 | `PORT`                                                             | `5390`                                                                   | Port to listen on                                                                                                                                        |
 | `DIFFITY_BIND`                                                     | `127.0.0.1` for a localhost public URL, else (or on Cloud Run) `0.0.0.0` | Interface to listen on                                                                                                                                   |
-| `DIFFITY_TRUST_PROXY`                                              | off                                                                      | Express `trust proxy`: the number of proxies in front (`1` on Cloud Run), `true`, or addresses                                                           |
+| `DIFFITY_TRUST_PROXY`                                              | off                                                                      | Express `trust proxy`: the number of proxies in front (`1` on Cloud Run alone, `2` behind a Google load balancer), `true`, or addresses                  |
 | `DIFFITY_SECRET_KEY`                                               | generated per run on localhost, required elsewhere                       | 32 bytes, base64 (`openssl rand -base64 32`); encrypts stored GitHub tokens                                                                              |
 | `DIFFITY_IAP_AUDIENCE`                                             | —                                                                        | `/projects/<number>/global/backendServices/<id>`: every page request must carry a valid IAP assertion for it; no login form                              |
 | `DIFFITY_DEV_LOGIN`                                                | off                                                                      | `1` enables the email-only development login; refused unless the public URL is localhost, and with IAP                                                   |
@@ -376,7 +376,7 @@ limits its ingress to the load balancer and disables the `run.app` URL.
 
 The image is built with the build argument `DIFFITY_COMMIT` set to the deployed commit, which the
 server's version names. The deploy runs one instance (pending OAuth consents are held in memory),
-sets `DIFFITY_PUBLIC_URL`, `DIFFITY_TRUST_PROXY=1` and `DIFFITY_IAP_AUDIENCE`, and mounts the
+sets `DIFFITY_PUBLIC_URL`, `DIFFITY_TRUST_PROXY=2` and `DIFFITY_IAP_AUDIENCE`, and mounts the
 secrets `diffity-database-url` (`DATABASE_URL`), `diffity-postgres-ca` (`DIFFITY_PG_CA`) and
 `diffity-secret-key` (`DIFFITY_SECRET_KEY`). It needs:
 
