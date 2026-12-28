@@ -2101,7 +2101,9 @@ describe('posting from the last screen', () => {
 
     answer = (method, path) =>
       method === 'POST' && path === '/api/github/create-review'
-        ? posted().then(async res => Response.json({ ...(await res.json()), accepted: true }))
+        ? posted().then(async response =>
+            Response.json({ ...(await response.json()), accepted: true }),
+          )
         : undefined
     await user.click(confirm.getByRole('button', { name: 'Post to abc1234 anyway' }))
     await waitFor(() => expect(scroller().scrollTop).toBe(0))
