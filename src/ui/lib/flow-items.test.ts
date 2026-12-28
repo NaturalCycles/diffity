@@ -164,22 +164,14 @@ describe('findings to decide on, and threads already on the pull request', () =>
     ['src/a.ts'],
   )
 
-  it.each([
-    ['without a pull request author', null, ['finding:local'], ['copilot', 'posted', 'author']],
-    [
-      'with the author, matched without regard to case',
-      'octo',
-      ['finding:local'],
-      ['copilot', 'posted'],
-    ],
-    ['with someone else as the author', 'Copilot', ['finding:local'], ['posted', 'author']],
-  ])(
-    'queues only the local ones and lists the rest for reading, %s',
-    (_case, prAuthor, queued, onPr) => {
-      expect(buildFlowItems(mixed, null).map(item => item.key)).toEqual(queued)
-      expect(threadsOnPr(mixed, prAuthor).map(finding => finding.thread.id)).toEqual(onPr)
-    },
-  )
+  it('should queue only the local ones and list the rest for reading', () => {
+    expect(buildFlowItems(mixed, null).map(item => item.key)).toEqual(['finding:local'])
+    expect(threadsOnPr(mixed).map(finding => finding.thread.id)).toEqual([
+      'copilot',
+      'posted',
+      'author',
+    ])
+  })
 })
 
 describe('moving through the queue', () => {

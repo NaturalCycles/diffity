@@ -34,6 +34,8 @@ interface PostScreenProps {
   onRestore?: (finding: Finding) => void
   /** How many threads are already on the pull request, read on their own screen. */
   onPr: number
+  /** How many of them the pull request's author wrote. */
+  onPrByAuthor: number
   onOpenOnPr: () => void
   /** How far the reader is in each part of the flow. */
   progress: ReviewProgress
@@ -73,6 +75,7 @@ export function PostScreen(props: PostScreenProps) {
     dismissed,
     onRestore,
     onPr,
+    onPrByAuthor,
     onOpenOnPr,
     progress,
     undecidedSteps,
@@ -157,7 +160,7 @@ export function PostScreen(props: PostScreenProps) {
               ))}
             </ul>
           )}
-          {onPr > 0 && <OnPrLink count={onPr} onOpen={onOpenOnPr} />}
+          {onPr > 0 && <OnPrLink count={onPr} byAuthor={onPrByAuthor} onOpen={onOpenOnPr} />}
         </div>
       )}
 

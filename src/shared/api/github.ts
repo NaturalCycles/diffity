@@ -25,9 +25,20 @@ export interface GitHubDetails {
   prAuthor: string
   /** GitHub refuses to approve or request changes on your own pull request. */
   viewerDidAuthor: boolean
+  /** The signed-in user's own login on GitHub; null or absent while GitHub did not say. */
+  viewerLogin?: string | null
   /** The description, which is where the author says what the change is for. */
   prBody: string
+  /**
+   * Every submitted review, oldest first. GitHub also makes one, without a text, for comments on the
+   * lines alone and for each reply to them.
+   */
   reviews: PrReview[]
+  /**
+   * GitHub could not be read: the title and the description are the ones the session stored, and
+   * `reviews` is empty although there may be some.
+   */
+  reviewsUnknown?: boolean
 }
 
 export const REVIEW_EVENTS = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const

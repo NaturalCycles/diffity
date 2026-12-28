@@ -208,6 +208,10 @@ describe('the example', () => {
 
     expect(screen.getByText('by alex.example')).toBeTruthy()
     expect(screen.queryByTitle(/on GitHub/)).toBeNull()
+
+    const pullRequest = await screen.findByRole('region', { name: 'Pull request' })
+    expect(await within(pullRequest).findByText('alex.example writes:')).toBeTruthy()
+    expect(within(pullRequest).queryByRole('link')).toBeNull()
   })
 
   it.each([

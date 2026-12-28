@@ -1,21 +1,29 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { CLAMPED_HEIGHT, exceedsClamp } from '../../lib/clamp.js'
+import { clampedHeight, exceedsClamp } from '../../lib/clamp.js'
 import { cn } from '../../lib/cn.js'
 import { MarkdownContent } from '../layout/markdown-content.js'
 
 /** The last line fades out, so a cut-off comment does not read as one that ends there. */
 const FADE = 'linear-gradient(to bottom, black 70%, transparent)'
-const COLLAPSED_STYLE = { maxHeight: CLAMPED_HEIGHT, maskImage: FADE, WebkitMaskImage: FADE }
+
+interface ClampedMarkdownProps {
+  content: string
+  /** How many lines of plain text show before the rest is cut off; four by default. */
+  lines?: number
+  /** What the toggle says while the rest is cut off. */
+  moreLabel?: string
+  className?: string
+}
 
 /**
- * Markdown cut to about four lines, with a toggle to show the rest. The toggle is there only when
- * the content is really taller than the clamp, which is measured again whenever its size changes.
+ * Markdown cut to a few lines, with a toggle to show the rest. The toggle is there only when the
+ * content is really taller than the clamp, which is measured again whenever its size changes.
  */
-export function ClampedMarkdown(props: { content: string; className?: string }) {
-  const { content, className } = props
+export function ClampedMarkdown(props: ClampedMarkdownProps) {
+  const { content, lines = 4, moreLabel = 'Show more', className } = props
   const contentRef = useRef<HTMLDivElement>(null)
-  const clamped = useExceedsClamp(contentRef)
+  const clamped = useExceedsClamp(contentRef, lines)
   const [expanded, setExpanded] = useState(false)
   const regionId = useId()
   const collapsed = clamped && !expanded
@@ -25,7 +33,11 @@ export function ClampedMarkdown(props: { content: string; className?: string }) 
       <div
         id={regionId}
         className="overflow-x-auto overflow-y-hidden"
-        style={collapsed ? COLLAPSED_STYLE : undefined}
+        style={
+          collapsed
+            ? { maxHeight: clampedHeight(lines), maskImage: FADE, WebkitMaskImage: FADE }
+            : undefined
+        }
         // A link in the cut-off part can take keyboard focus, so focus inside shows the whole comment.
         onFocus={() => setExpanded(true)}
         data-testid="post-comment-body"
@@ -42,7 +54,7 @@ export function ClampedMarkdown(props: { content: string; className?: string }) 
           onClick={() => setExpanded(value => !value)}
           className="self-start text-xs font-medium text-accent hover:text-accent-hover cursor-pointer"
         >
-          {expanded ? 'Show less' : 'Show more'}
+          {expanded ? 'Show less' : moreLabel}
         </button>
       )}
     </div>
@@ -50,7 +62,7 @@ export function ClampedMarkdown(props: { content: string; className?: string }) 
 }
 
 /** Whether the element's content is taller than the clamp, measured on mount and on every resize. */
-function useExceedsClamp(ref: RefObject<HTMLElement | null>): boolean {
+function useExceedsClamp(ref: RefObject<HTMLElement | null>, lines: number): boolean {
   const [exceeds, setExceeds] = useState(false)
 
   useEffect(() => {
@@ -59,7 +71,7 @@ function useExceedsClamp(ref: RefObject<HTMLElement | null>): boolean {
       return
     }
     // oxlint-disable-next-line func-style -- an arrow keeps the narrowing of `element` above
-    const measure = () => setExceeds(exceedsClamp(element))
+    const measure = () => setExceeds(exceedsClamp(element, lines))
     measure()
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', measure)
@@ -68,7 +80,7 @@ function useExceedsClamp(ref: RefObject<HTMLElement | null>): boolean {
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [ref])
+  }, [ref, lines])
 
   return exceeds
 }

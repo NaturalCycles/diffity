@@ -5,6 +5,8 @@ import type { CommentActions } from '../../hooks/use-comment-actions.js'
 import type { DiffTarget } from '../../hooks/use-flow.js'
 import { useAskLockedTitle } from '../../lib/example.js'
 import type { Finding } from '../../lib/findings.js'
+import { whoWrote } from '../../lib/pr-people.js'
+import type { PrPeople } from '../../lib/pr-people.js'
 import { CommentBubble } from '../comments/comment-bubble.js'
 import { CommentForm } from '../comments/comment-form.js'
 import { DEFAULT_AUTHOR } from '../comments/types.js'
@@ -12,6 +14,7 @@ import { CodeExcerpt } from './code-excerpt.js'
 
 interface OnPrScreenProps {
   threads: Finding[]
+  people: PrPeople
   /** The diff's files in order, which the threads are listed in. */
   diffPaths: string[]
   filesByPath: Map<string, DiffFile>
@@ -20,17 +23,9 @@ interface OnPrScreenProps {
   onOpenInDiff: (target: DiffTarget) => void
 }
 
-/** Who wrote a thread that is on the pull request, in a few words. */
-export function whoWrote(finding: Finding): string {
-  if (finding.origin === 'posted') {
-    return 'posted by you'
-  }
-  return finding.author ? `by ${finding.author}` : 'on GitHub'
-}
-
 /** The threads already on the pull request, to read: nothing here is decided on or posted again. */
 export function OnPrScreen(props: OnPrScreenProps) {
-  const { threads, diffPaths, filesByPath, theme, commentActions, onOpenInDiff } = props
+  const { threads, people, diffPaths, filesByPath, theme, commentActions, onOpenInDiff } = props
   const byFile = useMemo(() => {
     const order = new Map(diffPaths.map((path, index) => [path, index]))
 
@@ -56,7 +51,7 @@ export function OnPrScreen(props: OnPrScreenProps) {
       <section className="flex flex-col gap-2.5">
         <h1 className="text-3xl font-bold leading-tight text-text">Already on the pull request</h1>
         <p className="text-text-secondary">
-          Comments other reviewers and you have posted. Nothing here is posted again.
+          Comments the author, other reviewers, and you have posted. Nothing here is posted again.
         </p>
       </section>
       {byFile.map(([path, inFile]) => (
@@ -66,6 +61,7 @@ export function OnPrScreen(props: OnPrScreenProps) {
             <ThreadBlock
               key={finding.thread.id}
               finding={finding}
+              people={people}
               file={filesByPath.get(path)}
               theme={theme}
               commentActions={commentActions}
@@ -80,6 +76,7 @@ export function OnPrScreen(props: OnPrScreenProps) {
 
 interface ThreadBlockProps {
   finding: Finding
+  people: PrPeople
   file: DiffFile | undefined
   theme: 'light' | 'dark'
   commentActions: CommentActions
@@ -87,7 +84,7 @@ interface ThreadBlockProps {
 }
 
 function ThreadBlock(props: ThreadBlockProps) {
-  const { finding, file, theme, commentActions, onOpenInDiff } = props
+  const { finding, people, file, theme, commentActions, onOpenInDiff } = props
   const { thread } = finding
   const [showCode, setShowCode] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -125,7 +122,7 @@ function ThreadBlock(props: ThreadBlockProps) {
         <span className="font-mono break-all">
           {thread.filePath}:{lines}
         </span>
-        <span>{whoWrote(finding)}</span>
+        <span>{whoWrote(finding, people)}</span>
       </div>
       <div className="flex flex-col" data-thread-id={thread.id}>
         {thread.comments.map(comment => (

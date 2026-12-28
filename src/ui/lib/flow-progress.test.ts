@@ -5,7 +5,7 @@ import {
   evictOldest,
   loadDecided,
   loadCachedDecisions,
-  onPrReadKey,
+  onPrReadKeys,
   saveDecided,
 } from './flow-progress.js'
 
@@ -123,39 +123,19 @@ describe('evictOldest', () => {
   })
 })
 
-describe('onPrReadKey', () => {
-  it('changes when a thread is swapped for another at the same count', () => {
-    expect(onPrReadKey([onPr('a', 1)])).not.toBe(onPrReadKey([onPr('b', 1)]))
-  })
-
-  it('changes when a thread gets a reply', () => {
-    expect(onPrReadKey([onPr('a', 1), onPr('b', 1)])).not.toBe(
-      onPrReadKey([onPr('a', 1), onPr('b', 2)]),
-    )
-  })
-
-  it('is the same for the same threads in another order', () => {
-    expect(onPrReadKey([onPr('a', 1), onPr('b', 2)])).toBe(
-      onPrReadKey([onPr('b', 2), onPr('a', 1)]),
-    )
-    expect(onPrReadKey([onPr('a', 1)])).toMatch(/^on-pr:[0-9a-z]+$/)
+describe('onPrReadKeys', () => {
+  it('should name each thread with its number of comments, and one the reader posted only after a reply', () => {
+    expect(
+      onPrReadKeys([onPr('a', 1), onPr('b', 2), onPr('c', 1, 'posted'), onPr('d', 2, 'posted')]),
+    ).toEqual(['on-pr:a:1', 'on-pr:b:2', 'on-pr:d:2'])
   })
 })
 
-/** A thread from GitHub with `comments` comments, as the flow reads it. */
-function onPr(id: string, comments: number): Finding {
+/** A thread on the pull request with `comments` comments, as the flow reads it. */
+function onPr(id: string, comments: number, origin: Finding['origin'] = 'github'): Finding {
   const thread = makeThread({
     id,
     comments: Array.from({ length: comments }, (_, index) => makeComment({ id: `${id}-${index}` })),
-    githubCommentId: 1,
   })
-  return {
-    thread,
-    origin: 'github',
-    author: 'reviewer',
-    severity: null,
-    rank: 0,
-    title: id,
-    detail: '',
-  }
+  return { thread, origin, author: 'reviewer', severity: null, rank: 0, title: id, detail: '' }
 }

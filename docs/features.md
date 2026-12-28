@@ -213,6 +213,16 @@ runs all of them.
 - [ ] The place in the flow is in the URL, so Back steps through the screens. — flow-page.test.tsx: "is in the URL, so Back steps through the screens"
 - [ ] Every screen of the flow opens at its top. — flow-page.test.tsx: "should start at the top on every screen"
 - [ ] The next item opens at its top when the item shown leaves the queue. — flow-page.test.tsx: "should go to the top when the next item takes the place of one that left the queue, and not again once the address names it"
+- [ ] The brief shows the pull request's description, cut to about six lines with "Show the whole description". — pull-request-block.test.tsx: "should cut a long description to six lines, and show the whole of it on request"
+- [ ] The brief says what each reviewer did on GitHub, in words, with the reader as "You" and a bot marked. — pull-request-block.test.tsx: "should say in words what each reviewer did, which of them is a bot, and what the reader did"
+- [ ] A reviewer's line on the brief says their latest verdict, which a later comment does not take back, and the author has none. — pr-people.test.ts: "should be $name"
+- [ ] The text of a review opens from its line on the brief. — pull-request-block.test.tsx: "should show the text of a review only when the reader opens it"
+- [ ] The brief links to the pull request and its checks on GitHub, and on the example to neither. — pull-request-block.test.tsx: "should link to the checks and the pull request, and to nothing on the example, which has no address"
+- [ ] The brief keeps the place of the description while it loads. — flow-page.test.tsx: "should keep its place while the details load, and then show the whole description"
+- [ ] When GitHub cannot be read, the brief shows the description the session stored and says that the reviews could not be read. — posting.test.ts: "should keep what the session stored, and say that the reviews are unknown, when GitHub cannot be read"
+- [ ] Descriptions and comments show no HTML comments, such as a template's hints, and show each image as a link to it. — markdown-content.test.tsx: "should $name"
+- [ ] The brief of a session without a pull request shows no description, reviews, or links. — flow-page.test.tsx: "should not be there on a session without a pull request"
+- [ ] The brief shows the agent's general comments as "The agent's summary". — flow-page.test.tsx: "should show on the brief under the heading of the cards, in the order written"
 - [ ] The brief opens only the groups holding a finding. — flow-page.test.tsx: "opens only the groups holding a finding, and mutes a part with nothing in it"
 - [ ] The brief uses the agent's groups, with the rest under Other. — flow-page.test.tsx: "uses the agent’s groups, with what they leave out under Other"
 - [ ] A group in the brief lists its findings and goes to one. — flow-page.test.tsx: "lists its findings with their detail, and goes to one"
@@ -269,7 +279,12 @@ runs all of them.
 - [ ] The rail's sections can be reordered by drag and drop. — flow-page.test.tsx: "moves a section dropped on another into its place, with a line where it lands while dragged"
 - [ ] The section order is kept for the next page load. — flow-page.test.tsx: "is kept for the next page, and has no handles with one section only"
 - [ ] Threads already on the pull request are kept out of the queue behind one rail entry. — flow-page.test.tsx: "keeps them out of the queue, behind one rail entry that is read once opened"
-- [ ] The "Already on the pull request" screen lists those threads by file with who wrote them. — flow-page.test.tsx: "lists them by file in diff order, with who wrote them, and only reads them"
+- [ ] The "Already on the pull request" screen lists those threads by file with who wrote them, the author's among them. — flow-page.test.tsx: "lists them by file in diff order, with who wrote them, and only reads them"
+- [ ] The author's comments on GitHub are never to decide. — flow-page.test.tsx: "should never ask the reader to decide on what the author wrote on GitHub"
+- [ ] The link to the comments on the pull request says how many the author wrote. — flow-page.test.tsx: "should count the agent’s findings in the brief, with chips for the ones to decide on only, and lead to the rest from one line"
+- [ ] The reader's own comments on GitHub say "by you", also when the reader is the author. — flow-page.test.tsx: "should say that a comment is by the reader when they wrote it on GitHub, also as the author"
+- [ ] A new comment or thread on that screen makes it unread again, the author's too. — flow-page.test.tsx: "should be unread again after $change"
+- [ ] The screen of comments on the pull request stays read when one is resolved on GitHub or the reader posts another. — flow-page.test.tsx: "should stay read when one of them is resolved on GitHub or the reader posts another"
 - [ ] The toolbar's comment navigation in the flow opens the diff at the comment. — diff-page-smoke.test.tsx: "opens the diff at the comment it moves to"
 
 ## Comments and threads
@@ -370,7 +385,7 @@ runs all of them.
 - [ ] Pulling brings in GitHub threads with replies, resolves what was resolved there, and leaves out lines the session lacks. — posting.test.ts: "brings in GitHub threads with their replies, resolves what the author resolved there, and leaves out lines this code lacks"
 - [ ] The page pulls once on its own after GitHub answers, and says what it brought. — use-auto-pull.test.tsx: "waits for GitHub, then pulls once and says what it brought"
 - [ ] The pull result names how many comments came, were resolved, or could not be placed. — pull-outcome.test.ts: "says how many, and does not read as a plain success"
-- [ ] The GitHub details say whether the viewer wrote the pull request and list the reviews worth showing. — posting.test.ts: "says whether the viewer wrote the pull request, and lists the reviews worth showing"
+- [ ] The GitHub details say who the viewer is, whether they wrote the pull request, and what each review said. — posting.test.ts: "should say who the viewer is, whether they wrote the pull request, and what each review said"
 
 ## Following the head / update
 
@@ -381,6 +396,7 @@ runs all of them.
 - [ ] Open findings move to the newer head, following renames and moved lines. — service.test.ts: "moves open findings to the pull request’s newer head, following renames and moved lines"
 - [ ] A review is carried to the new head and the listening agent is asked to update it. — update.test.ts: "carries the review to the new head and asks the listening agent to update it, but not while only preparing"
 - [ ] An updated review opens once on "What changed", with fixed, changed and new apart. — flow-page.test.tsx: "opens on the "What changed" screen once, with fixed, changed and new apart"
+- [ ] "What changed" leads to the comments on the pull request that the reader has not read. — flow-page.test.tsx: "should lead from "What changed" to comments on the pull request the reader has not read, until they have"
 - [ ] An updated review opens on "What changed" from its plain link, such as the one on the Sessions page. — diff-page-smoke.test.tsx: "should open on "What changed" by itself from an address without a mode, once only"
 - [ ] New and changed items are badged in the rail, and a changed one decided earlier is asked again. — flow-page.test.tsx: "badges the new and changed items in the rail, and asks again about a changed one decided earlier"
 - [ ] A first visit to a newer session takes the decisions of the newest earlier session. — decisions.test.ts: "should start as those of the newest earlier session of the pull request, and then go their own way"

@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { useHighlighter } from '../../hooks/use-highlighter.js'
 import { getTheme } from '../../hooks/use-theme.js'
 import { cn } from '../../lib/cn.js'
+import { readableHtml } from '../../lib/markdown-html.js'
 import { MermaidDiagram } from '../mermaid-diagram.js'
 
 interface MarkdownContentProps {
@@ -154,7 +155,7 @@ export function MarkdownContent(props: MarkdownContentProps) {
 
   return (
     <div className="markdown-body">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, readableHtml]} components={components}>
         {content}
       </ReactMarkdown>
     </div>

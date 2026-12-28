@@ -125,18 +125,6 @@ export function isToDecide(finding: Finding): boolean {
 }
 
 /**
- * Written on GitHub by the pull request's own author, such as a reply to a reviewer: the flow
- * leaves it to the diff.
- */
-export function isPrAuthors(finding: Finding, prAuthor: string | null): boolean {
-  return (
-    finding.origin === 'github' &&
-    !!prAuthor &&
-    finding.author.toLowerCase() === prAuthor.toLowerCase()
-  )
-}
-
-/**
  * What the reader answered on an item, or null while it is still to decide. A dismissed finding and
  * an item decided before the answers were kept have none.
  */
@@ -193,8 +181,8 @@ export function questionOn(
 }
 
 /** The threads already on the pull request that the flow shows for reading, in the order given. */
-export function threadsOnPr(findings: Finding[], prAuthor: string | null): Finding[] {
-  return findings.filter(finding => !isToDecide(finding) && !isPrAuthors(finding, prAuthor))
+export function threadsOnPr(findings: Finding[]): Finding[] {
+  return findings.filter(finding => !isToDecide(finding))
 }
 
 /** Which step each thread made on a step belongs to; built by `stepThreads`. */

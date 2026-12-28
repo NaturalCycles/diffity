@@ -423,6 +423,61 @@ describe('coming back from GitHub', () => {
       vi.stubGlobal('fetch', stubbedFetch)
     }
   })
+
+  it('should keep the description on the brief when asking GitHub again fails', async () => {
+    let detailsAsked = 0
+    let threadsAsked = 0
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const { pathname } = new URL(requestUrl(input), 'http://localhost')
+      if (pathname === '/api/info') {
+        return Promise.resolve(
+          Response.json({
+            ...info,
+            github: { owner: 'acme', repo: 'widgets' },
+            postedReview: { url: null, event: 'PENDING', at: '2026-12-10T10:00:00.000Z' },
+          } satisfies RepoInfoResponse),
+        )
+      }
+      if (pathname === '/api/github/details') {
+        detailsAsked++
+        return Promise.resolve(
+          detailsAsked === 1
+            ? Response.json({
+                prNumber: 7,
+                prTitle: 'Greet the reviewer',
+                prUrl: 'https://github.com/acme/widgets/pull/7',
+                prCreatedAt: '2026-12-01T00:00:00Z',
+                headSha: 'abc1234567',
+                commentCount: 0,
+                prAuthor: 'octo-author',
+                viewerDidAuthor: false,
+                prBody: 'Greets whoever reviews.',
+                reviews: [],
+              } satisfies GitHubDetails)
+            : Response.json({ error: 'down' }, { status: 502 }),
+        )
+      }
+      if (pathname === '/api/threads') {
+        threadsAsked++
+      }
+      return stubbedFetch(input)
+    })
+    try {
+      mountDiffPage('/diff?mode=flow')
+      expect(
+        await screen.findByText('Greets whoever reviews.', undefined, { timeout: 4000 }),
+      ).toBeTruthy()
+
+      const threadsBefore = threadsAsked
+      document.dispatchEvent(new Event('visibilitychange'))
+      // The page asks for the threads again once the details were answered.
+      await waitFor(() => expect(threadsAsked).toBeGreaterThan(threadsBefore), { timeout: 4000 })
+      expect(detailsAsked).toBe(2)
+      expect(screen.getByText('Greets whoever reviews.')).toBeTruthy()
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch)
+    }
+  })
 })
 
 describe('posting from the flow', () => {

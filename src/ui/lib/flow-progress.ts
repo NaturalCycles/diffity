@@ -1,5 +1,4 @@
 import type { Finding } from './findings.js'
-import { hashString } from './viewed-storage.js'
 
 const STORAGE_KEY = 'diffity-flow'
 const STORAGE_VERSION = 1
@@ -23,15 +22,15 @@ interface FlowStore {
 }
 
 /**
- * Kept among the decided keys once the reader has opened the screen of threads already on the
- * pull request. It hashes each thread's id and number of comments, in any order, so another
- * thread or a new reply there makes the screen unread again.
+ * Kept among the decided keys once the reader has opened the screen of threads already on the pull
+ * request: one key per thread, with its number of comments. So another thread or a new reply makes
+ * the screen unread again, and a thread that was resolved on GitHub does not. A thread the reader
+ * posted has nothing for them to read until somebody replies.
  */
-export function onPrReadKey(findings: Finding[]): string {
-  const identities = findings
-    .map(finding => `${finding.thread.id}:${finding.thread.comments.length}`)
-    .sort()
-  return `on-pr:${hashString(identities.join('\n'))}`
+export function onPrReadKeys(findings: Finding[]): string[] {
+  return findings
+    .filter(({ origin, thread }) => origin !== 'posted' || thread.comments.length > 1)
+    .map(({ thread }) => `on-pr:${thread.id}:${thread.comments.length}`)
 }
 
 /**

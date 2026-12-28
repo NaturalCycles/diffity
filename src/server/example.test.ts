@@ -289,6 +289,7 @@ describe('the example on the server', () => {
         prUrl: '',
         commentCount: 1,
         reviews: [{ state: 'APPROVED' }],
+        reviewsUnknown: false,
       })
 
       const changed = linesByFile(await json<DiffResponse>(reader, `/s/${sid}/api/diff`))

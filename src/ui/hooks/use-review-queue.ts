@@ -1,18 +1,12 @@
 import { useMemo } from 'react'
 import type { DiffResponse, RepoInfoResponse } from '../../shared/api/index.js'
 import type { CommentThread } from '../components/comments/types.js'
-import type { GitHubDetails, Tour } from '../lib/api.js'
+import type { Tour } from '../lib/api.js'
 import { fileCoverage } from '../lib/coverage.js'
 import { getFilePath } from '../lib/diff-utils.js'
 import { resolveFileGroups } from '../lib/file-groups.js'
 import { buildFindings, isOwnAgentFinding } from '../lib/findings.js'
-import {
-  buildFlowItems,
-  isPrAuthors,
-  isToDecide,
-  progressByPart,
-  threadsOnPr,
-} from '../lib/flow-items.js'
+import { buildFlowItems, isToDecide, progressByPart, threadsOnPr } from '../lib/flow-items.js'
 import type { FlowSession } from '../lib/flow-items.js'
 import { isReviewOutstanding, isUnreviewed } from '../lib/review-status.js'
 import {
@@ -31,9 +25,6 @@ interface ReviewQueueInput {
   tours: Tour[] | undefined
   /** An agent's review is under way, or done and not taken in by the reader yet. */
   arriving: boolean
-  githubDetails: GitHubDetails | null
-  /** The details are still being fetched; null details after that mean the request failed. */
-  githubDetailsLoading: boolean
   decided: ReadonlySet<string>
   viewedFiles: ReadonlySet<string>
 }
@@ -45,32 +36,15 @@ export type ReviewQueue = ReturnType<typeof useReviewQueue>
  * page, because the flow and the diff both say it.
  */
 export function useReviewQueue(input: ReviewQueueInput) {
-  const {
-    diff,
-    info,
-    threads,
-    tours,
-    arriving,
-    githubDetails,
-    githubDetailsLoading,
-    decided,
-    viewedFiles,
-  } = input
+  const { diff, info, threads, tours, arriving, decided, viewedFiles } = input
   const { severities } = info
   const diffPaths = useMemo(() => diff.files.map(getFilePath), [diff])
-  const prAuthor = (info.github && githubDetails?.prAuthor) || null
-  // While the pull request's author is being fetched, a thread from GitHub could be one of theirs.
-  const authorPending = !!info.github && !githubDetails && githubDetailsLoading
   const findings = useMemo(
-    () =>
-      buildFindings(threads, severities, diffPaths).filter(
-        finding =>
-          !(authorPending && finding.origin === 'github') && !isPrAuthors(finding, prAuthor),
-      ),
-    [threads, severities, diffPaths, authorPending, prAuthor],
+    () => buildFindings(threads, severities, diffPaths),
+    [threads, severities, diffPaths],
   )
   const toDecide = useMemo(() => findings.filter(isToDecide), [findings])
-  const onPr = useMemo(() => threadsOnPr(findings, prAuthor), [findings, prAuthor])
+  const onPr = useMemo(() => threadsOnPr(findings), [findings])
   const dismissed = useMemo(
     () => buildFindings(threads, severities, diffPaths, 'dismissed'),
     [threads, severities, diffPaths],

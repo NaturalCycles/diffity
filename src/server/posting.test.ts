@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type {
   GitHubDetails,
   PullCommentsResult,
@@ -372,7 +372,7 @@ describe('pulling comments', () => {
 })
 
 describe('GitHub details', () => {
-  it('says whether the viewer wrote the pull request, and lists the reviews worth showing', async () => {
+  it('should say who the viewer is, whether they wrote the pull request, and what each review said', async () => {
     const res = await fetch(`${server.base}/s/${prSession.id}/api/github/details`, {
       headers: { cookie: aliceCookie },
     })
@@ -380,11 +380,35 @@ describe('GitHub details', () => {
     expect(details).toMatchObject({
       prNumber: 1,
       viewerDidAuthor: true,
+      viewerLogin: 'alice-gh',
       headSha: fixture.head1,
       prAuthor: 'alice-gh',
+      reviewsUnknown: false,
     })
     expect(details.commentCount).toBe(github.comments.length)
-    expect(details.reviews.map(r => [r.author, r.state])).toEqual([['carol', 'APPROVED']])
+    expect(details.reviews.map(review => [review.author, review.state])).toEqual([
+      ['carol', 'APPROVED'],
+      ['dave', 'COMMENTED'],
+    ])
+  })
+
+  it('should keep what the session stored, and say that the reviews are unknown, when GitHub cannot be read', async () => {
+    const reviews = vi
+      .spyOn(server.service.github, 'reviews')
+      .mockRejectedValue(new Error('GitHub is down'))
+    try {
+      const res = await fetch(`${server.base}/s/${prSession.id}/api/github/details`, {
+        headers: { cookie: aliceCookie },
+      })
+      expect(await res.json()).toMatchObject({
+        prBody: 'What the change is for',
+        prAuthor: 'alice-gh',
+        reviews: [],
+        reviewsUnknown: true,
+      })
+    } finally {
+      reviews.mockRestore()
+    }
   })
 })
 

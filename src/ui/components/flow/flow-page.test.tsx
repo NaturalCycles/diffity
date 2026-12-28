@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { Toaster } from 'sonner'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { GENERAL_THREAD_FILE_PATH } from '../../../shared/api/index.js'
 import type {
   CommentThread,
   DecisionsUpdate,
@@ -280,8 +281,6 @@ function Harness(props: HarnessProps) {
     threads: props.threads,
     tours: props.tours,
     arriving: false,
-    githubDetails: props.details ?? null,
-    githubDetailsLoading: props.detailsLoading ?? false,
     decided,
     viewedFiles,
   })
@@ -308,6 +307,7 @@ function Harness(props: HarnessProps) {
           queue={queue}
           viewedFiles={viewedFiles}
           githubDetails={props.details ?? null}
+          githubDetailsLoading={props.detailsLoading ?? false}
           theme="light"
           commentActions={commentActions}
           reviewInProgress={false}
@@ -1269,6 +1269,96 @@ describe('the brief', () => {
   })
 })
 
+describe('the pull request on the brief', () => {
+  const details: GitHubDetails = {
+    prNumber: 7,
+    prTitle: 'Make run return more',
+    prUrl: 'https://github.com/acme/widgets/pull/7',
+    prCreatedAt: '2026-12-01T00:00:00Z',
+    headSha: 'abc1234567',
+    commentCount: 0,
+    prAuthor: 'octo-author',
+    viewerDidAuthor: false,
+    prBody: 'One more is **needed**.\n\nSee the second paragraph.',
+    reviews: [],
+  }
+
+  const BLOCK = { name: 'Pull request' }
+
+  function block() {
+    return screen.getByRole('region', BLOCK)
+  }
+
+  it('should keep its place while the details load, and then show the whole description', () => {
+    mountChanging(threads, '/diff?mode=flow', { github: true, detailsLoading: true })
+    expect(block().getAttribute('aria-busy')).toBe('true')
+
+    act(() => setShownDetails(details))
+    expect(block().getAttribute('aria-busy')).toBeNull()
+    expect(block().textContent).toContain('octo-author writes:')
+    expect(within(block()).getByText('needed').tagName).toBe('STRONG')
+    expect(block().textContent).toContain('See the second paragraph.')
+  })
+
+  it('should say so when the details could not be loaded, and leave the rest of the brief as it is', () => {
+    mount({ threads, github: true })
+    expect(block().textContent).toMatch(/could not be loaded/)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Make run return more')
+    expect(screen.getByText('2 findings')).toBeTruthy()
+  })
+
+  it('should not be there on a session without a pull request', () => {
+    mount({ threads })
+    expect(screen.queryByRole('region', BLOCK)).toBeNull()
+    expect(document.body.textContent).not.toMatch(/no description|No other reviews/)
+  })
+})
+
+describe('the agent’s general comments', () => {
+  function general(id: string, body: string, overrides: Partial<CommentThread> = {}) {
+    return makeThread({
+      id,
+      sessionId: 's1',
+      filePath: GENERAL_THREAD_FILE_PATH,
+      startLine: 0,
+      endLine: 0,
+      comments: [makeComment({ id: `c-${id}`, body })],
+      ...overrides,
+    })
+  }
+
+  it('should show on the brief under the heading of the cards, in the order written', () => {
+    const own = [
+      makeComment({ id: 'c-own', body: 'Mine.', author: { name: 'Alice', type: 'user' } }),
+    ]
+    mount({
+      threads: [
+        ...threads,
+        general('first', 'The change is **sound**.'),
+        general('own', '', { comments: own }),
+        general('closed', 'Taken back.', { status: 'dismissed' }),
+        general('second', 'No issues in the tests.'),
+      ],
+    })
+
+    const summary = screen.getByRole('region', { name: 'The agent’s summary' })
+    expect(summary.textContent).toBe(
+      'The agent’s summaryThe change is sound.No issues in the tests.',
+    )
+    const page = document.body.textContent
+    const places = ['Look at these first', 'The agent’s summary', 'Start here'].map(text =>
+      page.indexOf(text),
+    )
+    expect(places).toEqual(places.toSorted((a, b) => a - b))
+    expect(places).not.toContain(-1)
+  })
+
+  it('should leave no trace on the brief when the agent wrote none', () => {
+    mount({ threads })
+    expect(screen.queryByText('The agent’s summary')).toBeNull()
+  })
+})
+
 describe('the brief before an agent has reviewed the change', () => {
   const none = { state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '' } as const
 
@@ -2037,7 +2127,11 @@ describe('threads already on the pull request', () => {
     ).toEqual(['1 P1', '1 P3'])
     expect(card?.textContent).toContain('1 on the PR')
 
-    await user.click(screen.getByRole('button', { name: '3 comments already on the pull request' }))
+    await user.click(
+      screen.getByRole('button', {
+        name: '4 comments already on the pull request, 1 by the author',
+      }),
+    )
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Already on the pull request',
     )
@@ -2056,16 +2150,16 @@ describe('threads already on the pull request', () => {
       'Brief',
       'P1The flag is always true.',
       'P3The name is vague.',
-      'Already on the PR · 3',
+      'Already on the PR · 4',
       'Post',
     ])
     await user.click(rail().getByRole('button', { name: /Already on the PR/ }))
     expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
-      'Already on the PR · 3read',
+      'Already on the PR · 4read',
     )
-    expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toEqual([
-      expect.stringMatching(/^on-pr:/),
-    ])
+    expect(
+      JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided.toSorted(),
+    ).toEqual(['on-pr:copilot:1', 'on-pr:plain:1', 'on-pr:reply:1'])
 
     cleanup()
     mount({
@@ -2073,7 +2167,7 @@ describe('threads already on the pull request', () => {
       details,
     })
     expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
-      'Already on the PR · 4',
+      'Already on the PR · 5',
     )
   })
 
@@ -2083,7 +2177,7 @@ describe('threads already on the pull request', () => {
 
     expect(
       screen.getByText(
-        'Comments other reviewers and you have posted. Nothing here is posted again.',
+        'Comments the author, other reviewers, and you have posted. Nothing here is posted again.',
       ),
     ).toBeTruthy()
     const files = screen
@@ -2096,25 +2190,27 @@ describe('threads already on the pull request', () => {
     const blocks = screen.getAllByRole('article')
     expect(blocks.map(block => block.getAttribute('aria-label'))).toEqual([
       'src/core.ts:1',
+      'src/core.ts:3',
       'src/view.ts:2',
       'src/view.ts:3',
     ])
     expect(within(blocks[0]).getByText('posted by you')).toBeTruthy()
-    expect(within(blocks[1]).getByText('by Copilot')).toBeTruthy()
-    expect(document.body.textContent).not.toContain('Fixed in the next commit.')
+    expect(within(blocks[1]).getByText('by octo-author, the author')).toBeTruthy()
+    expect(within(blocks[1]).getByText('Fixed in the next commit.')).toBeTruthy()
+    expect(within(blocks[2]).getByText('by Copilot')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Keep for the PR|Seen|Not a problem/ })).toBeNull()
     expect(rail().queryByText('decided')).toBeNull()
 
-    const showCode = within(blocks[1]).getByRole('button', { name: 'Show the code' })
-    expect(within(blocks[1]).queryByRole('region', { name: 'Code' })).toBeNull()
+    const showCode = within(blocks[2]).getByRole('button', { name: 'Show the code' })
+    expect(within(blocks[2]).queryByRole('region', { name: 'Code' })).toBeNull()
     await user.click(showCode)
     expect(showCode.getAttribute('aria-expanded')).toBe('true')
-    expect(within(blocks[1]).getByRole('region', { name: 'Code' }).textContent).toContain(
+    expect(within(blocks[2]).getByRole('region', { name: 'Code' }).textContent).toContain(
       'export const shown = true;',
     )
 
-    await user.click(within(blocks[1]).getByRole('button', { name: 'Ask the agent' }))
-    expect(within(blocks[1]).getByPlaceholderText('What do you want to know?')).toBeTruthy()
+    await user.click(within(blocks[2]).getByRole('button', { name: 'Ask the agent' }))
+    expect(within(blocks[2]).getByPlaceholderText('What do you want to know?')).toBeTruthy()
   })
 
   it('is skipped by j and p, and counts only findings in the queue and on the post screen', async () => {
@@ -2149,7 +2245,11 @@ describe('threads already on the pull request', () => {
     )
     expect(screen.queryByText(/in the next step/)).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: '3 comments already on the pull request' }))
+    await user.click(
+      screen.getByRole('button', {
+        name: '4 comments already on the pull request, 1 by the author',
+      }),
+    )
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Already on the pull request',
     )
@@ -2177,22 +2277,74 @@ describe('threads already on the pull request', () => {
     ).toBeTruthy()
   })
 
-  it('is unread again once a reply arrives on one of them', async () => {
+  function withReply(id: string): CommentThread[] {
+    const reply = makeComment({ id: 'c-reply', body: 'Agreed.' })
+    return all.map(thread =>
+      thread.id === id ? { ...thread, comments: [...thread.comments, reply] } : thread,
+    )
+  }
+
+  it.each([
+    { change: 'a reply to another reviewer', next: withReply('copilot'), count: 4 },
+    { change: 'a reply to the author', next: withReply('reply'), count: 4 },
+    { change: 'a reply to what the reader posted', next: withReply('posted'), count: 4 },
+    {
+      change: 'a new thread by the author',
+      next: [...all, { ...authorsReply, id: 'reply-2', startLine: 1, endLine: 1 }],
+      count: 5,
+    },
+  ])('should be unread again after $change', async ({ next, count }) => {
     const user = userEvent.setup({ delay: null })
     mountChanging(all, '/diff?mode=flow&at=on-pr', { details })
     expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
-      'Already on the PR · 3read',
+      'Already on the PR · 4read',
     )
 
     await user.click(rail().getByRole('button', { name: 'Brief' }))
-    const replied = {
-      ...copilot,
-      comments: [...copilot.comments, makeComment({ id: 'c-copilot-2', body: 'Agreed.' })],
-    }
-    act(() => setShownThreads(all.map(thread => (thread.id === 'copilot' ? replied : thread))))
+    act(() => setShownThreads(next))
     expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
-      'Already on the PR · 3',
+      `Already on the PR · ${count}`,
     )
+  })
+
+  it('should stay read when one of them is resolved on GitHub or the reader posts another', async () => {
+    const user = userEvent.setup({ delay: null })
+    mountChanging(all, '/diff?mode=flow&at=on-pr', { details })
+    await user.click(rail().getByRole('button', { name: 'Brief' }))
+
+    const another = {
+      ...finding('another', 'src/view.ts', 1, 'P3: Mine as well.'),
+      submittedAt: '2026-12-03T00:00:00Z',
+    }
+    act(() => setShownThreads([...all.filter(thread => thread.id !== 'plain'), another]))
+    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
+      'Already on the PR · 4read',
+    )
+  })
+
+  it('should never ask the reader to decide on what the author wrote on GitHub', () => {
+    mount({ threads: [authorsReply], details })
+
+    expect(
+      rail()
+        .getAllByRole('button')
+        .map(button => button.textContent),
+    ).toEqual(['Brief', 'Already on the PR · 1', 'Post'])
+    expect(screen.getByText('0 findings')).toBeTruthy()
+  })
+
+  it('should say that a comment is by the reader when they wrote it on GitHub, also as the author', () => {
+    mount(
+      { threads: all, details: { ...details, viewerLogin: 'Octo-Author', viewerDidAuthor: true } },
+      '/diff?mode=flow&at=on-pr',
+    )
+    const reply = within(screen.getByRole('article', { name: 'src/core.ts:3' }))
+    expect(reply.getByText('by you')).toBeTruthy()
+
+    fireEvent.click(rail().getByRole('button', { name: 'Brief' }))
+    expect(
+      screen.getByRole('button', { name: '4 comments already on the pull request' }),
+    ).toBeTruthy()
   })
 
   it('counts a kept finding that was posted since on the post screen', () => {
@@ -2201,23 +2353,16 @@ describe('threads already on the pull request', () => {
     expect(screen.getByText('You decided 1 of 1 finding.')).toBeTruthy()
   })
 
-  it("leaves out the threads from GitHub until the pull request's author is known", () => {
-    mountChanging([copilot, posted], '/diff?mode=flow', { github: true, detailsLoading: true })
-    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
-      'Already on the PR · 1',
-    )
+  it("should be listed before the pull request's details arrive, which then name the author", () => {
+    mountChanging([copilot, authorsReply], '/diff?mode=flow&at=on-pr', {
+      github: true,
+      detailsLoading: true,
+    })
+    expect(screen.getByText('by Copilot')).toBeTruthy()
+    expect(screen.getByText('by octo-author')).toBeTruthy()
 
     act(() => setShownDetails(details))
-    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
-      'Already on the PR · 2',
-    )
-  })
-
-  it("shows the threads from GitHub when the pull request's details could not be fetched", () => {
-    mount({ threads: [copilot, posted], github: true }, '/diff?mode=flow')
-    expect(rail().getByRole('button', { name: /Already on the PR/ }).textContent).toBe(
-      'Already on the PR · 2',
-    )
+    expect(screen.getByText('by octo-author, the author')).toBeTruthy()
   })
 
   it('goes on to posting with j, and back to the last item with p', async () => {
@@ -2262,7 +2407,10 @@ describe('threads already on the pull request', () => {
     ).toEqual(['P2', null])
     expect(listed.getByText('by Copilot')).toBeTruthy()
     expect(listed.getByText('by reviewer')).toBeTruthy()
-    expect(groups.queryByText('Fixed in the next commit.')).toBeNull()
+    const inCore = within(
+      groups.getByRole('list', { name: 'Already on the pull request in src/core.ts' }),
+    )
+    expect(inCore.getByText('by octo-author, the author')).toBeTruthy()
   })
 })
 
@@ -3311,6 +3459,28 @@ describe('a review updated for a newer head', () => {
     mount({ threads: carriedThreads, tours: updatedTours, infoExtra: updated() })
     expect(screen.queryByTestId('changes-screen')).toBeNull()
     expect(rail().getByText('What changed')).toBeTruthy()
+  })
+
+  it('should lead from "What changed" to comments on the pull request the reader has not read, until they have', async () => {
+    const link = { name: /^Comments on the pull request you have not read/ }
+    const fromAuthor = { ...finding('reply', 'src/core.ts', 3, 'Fixed.'), githubCommentId: 5 }
+    const user = userEvent.setup({ delay: null })
+    mount({ threads: carriedThreads, infoExtra: updated() })
+    expect(screen.queryByRole('button', link)).toBeNull()
+    cleanup()
+
+    mount(
+      { threads: [...carriedThreads, fromAuthor], infoExtra: updated() },
+      '/diff?mode=flow&at=changes',
+    )
+    await user.click(screen.getByRole('button', link))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Already on the pull request',
+    )
+
+    await user.click(rail().getByRole('button', { name: 'What changed' }))
+    expect(screen.getByTestId('changes-screen')).toBeTruthy()
+    expect(screen.queryByRole('button', link)).toBeNull()
   })
 
   it('badges the new and changed items in the rail, and asks again about a changed one decided earlier', () => {

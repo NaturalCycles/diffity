@@ -10,10 +10,10 @@ import {
   previousItemKey,
 } from '../lib/flow-items.js'
 import type { FlowItem, FlowItemKind, ItemAnswer, KnownAnswer } from '../lib/flow-items.js'
-import { onPrReadKey } from '../lib/flow-progress.js'
 import { isReviewMode, readStoredMode, resolveMode, writeStoredMode } from '../lib/review-mode.js'
 import type { ReviewMode } from '../lib/review-mode.js'
 import { isReviewOutstanding } from '../lib/review-status.js'
+import type { DecisionChange } from '../lib/session-decisions.js'
 import type { ReaderDecisions } from './use-decisions.js'
 
 /** Where the diff should open when the flow hands the reader over to it. */
@@ -198,10 +198,10 @@ export type FlowScreen =
 /** The threads already on the pull request, as the flow tracks them. */
 export interface OnPrThreads {
   keys: string[]
-  readKey: string
+  readKeys: string[]
 }
 
-const NO_ON_PR_THREADS: OnPrThreads = { keys: [], readKey: onPrReadKey([]) }
+const NO_ON_PR_THREADS: OnPrThreads = { keys: [], readKeys: [] }
 
 /** The "What changed" screen of an updated review: null when the session has none, else the key kept once it was seen. */
 export type ChangesScreen = { seenKey: string } | null
@@ -213,8 +213,8 @@ export type ChangesScreen = { seenKey: string } | null
  * after it that is still to decide, or to posting when there is none; an `at` naming an item that
  * is not in the queue shows the brief, or the threads already on the pull request when it names one
  * of those.
- * `onPr.keys` are the item keys those threads would have, and `onPr.readKey` is kept among the
- * decided keys once their screen is shown (see `onPrReadKey`). From their screen, `next` goes to
+ * `onPr.keys` are the item keys those threads would have, and `onPr.readKeys` are kept among the
+ * decided keys once their screen is shown (see `onPrReadKeys`). From their screen, `next` goes to
  * posting and `previous` to the last item, or to the brief when the queue is empty. With `changes`,
  * the "What changed" screen comes before the brief, opens by itself on the brief until it has been
  * seen once, and `next` goes from it to the brief. Whether it opens is settled once, from the
@@ -228,7 +228,7 @@ export function useFlow(
   onPr: OnPrThreads = NO_ON_PR_THREADS,
   changes: ChangesScreen = null,
 ) {
-  const { keys: onPrKeys, readKey } = onPr
+  const { keys: onPrKeys, readKeys } = onPr
   const [searchParams, setSearchParams] = useSearchParams()
   const at = searchParams.get(AT_PARAM)
   const modeInUrl = isReviewMode(searchParams.get('mode'))
@@ -359,12 +359,13 @@ export function useFlow(
     }
   }, [current, shown.kind, items, setScreen])
 
-  const onPrUnread = shown.kind === 'onPr' && !decided.has(readKey)
+  const unreadKeys = useMemo(() => readKeys.filter(key => !decided.has(key)), [readKeys, decided])
+  const onPrShown = shown.kind === 'onPr'
   useEffect(() => {
-    if (onPrUnread) {
-      changeDecision(readKey, true)
+    if (onPrShown && unreadKeys.length > 0) {
+      changeDecisions(unreadKeys.map((key): DecisionChange => [key, true]))
     }
-  }, [onPrUnread, readKey, changeDecision])
+  }, [onPrShown, unreadKeys, changeDecisions])
 
   const unseenShown = shown.kind === 'changes' && changesUnseen
   useEffect(() => {
@@ -431,7 +432,7 @@ export function useFlow(
     screen: shown,
     current,
     decided,
-    onPrRead: decided.has(readKey),
+    onPrRead: unreadKeys.length === 0,
     setScreen,
     next,
     previous,

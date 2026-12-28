@@ -275,8 +275,6 @@ export function DiffPage() {
     threads,
     tours,
     arriving: arrival.watching,
-    githubDetails,
-    githubDetailsLoading,
     decided: decisions.decided,
     viewedFiles: reviewedFiles,
   })
@@ -594,7 +592,7 @@ export function DiffPage() {
   const refreshAfterPost = useCallback(() => {
     refreshSession()
     fetchGitHubDetails()
-      .then(data => setGithubDetails(data))
+      .then(data => setGithubDetails(shown => data ?? shown))
       .catch(() => {})
   }, [refreshSession])
   // Comments sent to a review still pending on GitHub may be discarded or deleted there; coming back to
@@ -611,7 +609,7 @@ export function DiffPage() {
       }
       fetchGitHubDetails()
         .then(data => {
-          setGithubDetails(data)
+          setGithubDetails(shown => data ?? shown)
           refreshSession()
         })
         .catch(() => {})
@@ -874,6 +872,7 @@ export function DiffPage() {
                         queue={queue}
                         viewedFiles={reviewedFiles}
                         githubDetails={githubDetails}
+                        githubDetailsLoading={githubDetailsLoading}
                         theme={theme}
                         commentActions={commentActions}
                         reviewInProgress={info.review?.state === 'reviewing'}

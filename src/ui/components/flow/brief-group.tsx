@@ -5,10 +5,11 @@ import type { GroupSummary } from '../../lib/file-groups.js'
 import { changeLines, opensInPlace } from '../../lib/file-preview.js'
 import type { Finding } from '../../lib/findings.js'
 import { findingKey, isOwnComment } from '../../lib/flow-items.js'
+import { whoWrote } from '../../lib/pr-people.js'
+import type { PrPeople } from '../../lib/pr-people.js'
 import { ChevronIcon } from '../icons/chevron-icon.js'
 import { MarkdownContent } from '../layout/markdown-content.js'
 import { DiffLinesTable } from './diff-lines-table.js'
-import { whoWrote } from './on-pr-screen.js'
 import { SeverityChip } from './severity-chip.js'
 
 interface BriefGroupProps {
@@ -21,6 +22,7 @@ interface BriefGroupProps {
   rankOf: (severity: string | null) => number
   /** No agent has reviewed the change yet, so a group without findings is not reported as clean. */
   unreviewed: boolean
+  people: PrPeople
   onOpenFile: (path: string) => void
   onReviewFinding: (key: string) => void
 }
@@ -40,6 +42,7 @@ export function BriefGroup(props: BriefGroupProps) {
     theme,
     rankOf,
     unreviewed,
+    people,
     onOpenFile,
     onReviewFinding,
   } = props
@@ -117,6 +120,7 @@ export function BriefGroup(props: BriefGroupProps) {
               file={filesByPath.get(path)}
               findings={group.findings.filter(finding => finding.thread.filePath === path)}
               onPr={group.onPr.filter(finding => finding.thread.filePath === path)}
+              people={people}
               mark={fileMark(path, notShown, viewedFiles)}
               theme={theme}
               rankOf={rankOf}
@@ -157,6 +161,7 @@ interface FileRowProps {
   file: DiffFile | undefined
   findings: Finding[]
   onPr: Finding[]
+  people: PrPeople
   /** Whether the reader marked the file Viewed, or no step shows it; null otherwise. */
   mark: 'viewed' | 'not shown' | null
   theme: 'light' | 'dark'
@@ -166,7 +171,8 @@ interface FileRowProps {
 }
 
 function FileRow(props: FileRowProps) {
-  const { path, file, findings, onPr, mark, theme, rankOf, onOpenFile, onReviewFinding } = props
+  const { path, file, findings, onPr, people, mark, theme, rankOf, onOpenFile, onReviewFinding } =
+    props
   const [open, setOpen] = useState(false)
   const inPlace = opensInPlace(file)
   const name = (
@@ -267,7 +273,7 @@ function FileRow(props: FileRowProps) {
               <div className="flex flex-wrap items-start gap-2">
                 <SeverityChip severity={finding.severity} rank={rankOf(finding.severity)} />
                 <span className="text-sm text-text break-words">{finding.title || path}</span>
-                <span className="text-xs text-text-secondary">{whoWrote(finding)}</span>
+                <span className="text-xs text-text-secondary">{whoWrote(finding, people)}</span>
               </div>
               {finding.detail && (
                 <div className="text-sm text-text-secondary">
