@@ -114,6 +114,12 @@ type Fetch = typeof fetch
 
 const PAGE_SIZE = 100
 const MAX_PAGES = 30
+const REQUEST_TIMEOUT_MS = 60_000
+
+/** `listedRepoCount` reads one page, so it counts no further. */
+export const MAX_COUNTED_REPOS = PAGE_SIZE
+/** The user waits for this answer after saving a token, and the save does not depend on it. */
+const REPO_COUNT_TIMEOUT_MS = 5000
 
 const REVIEW_REQUESTS_QUERY = 'is:pr is:open archived:false review-requested:@me'
 const OWN_PULLS_QUERY = 'is:pr is:open archived:false author:@me'
@@ -221,7 +227,7 @@ export class GitHubApi {
   private async request(
     token: string | null,
     path: string,
-    init: { method?: string; body?: unknown } = {},
+    init: { method?: string; body?: unknown; timeoutMs?: number } = {},
   ): Promise<Response> {
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github+json',
@@ -238,14 +244,14 @@ export class GitHubApi {
       method: init.method ?? 'GET',
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS),
     })
   }
 
   private async json<T>(
     token: string | null,
     path: string,
-    init: { method?: string; body?: unknown } = {},
+    init: { method?: string; body?: unknown; timeoutMs?: number } = {},
   ): Promise<T> {
     const res = await this.request(token, path, init)
     if (!res.ok) {
@@ -374,6 +380,22 @@ export class GitHubApi {
       return { login: user.login ?? null }
     } catch (err) {
       return err instanceof GitHubApiError && err.status === 401 ? 'rejected' : 'unreachable'
+    }
+  }
+
+  /**
+   * How many repositories GitHub lists for the token, up to MAX_COUNTED_REPOS; null when GitHub gave no list.
+   * The list holds what the token's account has explicit permission to access, so a public repository that
+   * diffity could read anyway is counted only when the account has a role on it.
+   */
+  async listedRepoCount(token: string): Promise<number | null> {
+    try {
+      const repos = await this.json<unknown>(token, `/user/repos?per_page=${MAX_COUNTED_REPOS}`, {
+        timeoutMs: REPO_COUNT_TIMEOUT_MS,
+      })
+      return Array.isArray(repos) ? repos.length : null
+    } catch {
+      return null
     }
   }
 

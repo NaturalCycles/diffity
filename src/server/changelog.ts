@@ -12,10 +12,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: 50,
+    id: 51,
     date: '2026-12-28',
     title: 'Continue where you stopped',
     text: 'The Brief says how much of each part you have decided, and Continue opens the first item still to decide. The list and each item say whether you agreed, asked the author, or kept a finding, and Undo takes it back.',
+  },
+  {
+    id: 50,
+    date: '2026-12-28',
+    title: 'A clearer start',
+    text: 'Getting started opens one step at a time, and ticks a step only when you have done it. After you save a GitHub token, Settings says how many repositories GitHub lists for it, warns you when there are none, and links to the next step.',
   },
   {
     id: 49,
