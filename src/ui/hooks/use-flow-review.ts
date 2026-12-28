@@ -24,6 +24,8 @@ export interface FlowReview {
   /** A saved draft was taken up and the flow has not shown it on its post screen yet. */
   showDraft: boolean
   onDraftShown: () => void
+  /** How many reviews GitHub took from this page. */
+  posts: number
 }
 
 /**
@@ -35,6 +37,16 @@ export interface FlowReview {
  */
 export function useFlowReview(input: FlowReviewInput): FlowReview {
   const { details, threads, sessionId, reviewInProgress, mode, onPosted } = input
+  const [posts, setPosts] = useState(0)
+  const onSubmitted = useCallback(
+    (result: ReviewResult, event: PostedReviewEvent) => {
+      if (result.accepted) {
+        setPosts(count => count + 1)
+      }
+      onPosted(result, event)
+    },
+    [onPosted],
+  )
   const unposted = useMemo(() => threads.filter(thread => !wasSubmitted(thread)), [threads])
   const review = useReviewSubmission({
     details,
@@ -42,11 +54,11 @@ export function useFlowReview(input: FlowReviewInput): FlowReview {
     sessionId,
     reviewInProgress,
     restore: mode === null ? null : mode === 'flow',
-    onSubmitted: onPosted,
+    onSubmitted,
   })
   const holding = review.dirty || review.submitting
   useEffect(() => (holding ? holdUnsavedWork() : undefined), [holding])
   const [draftShown, setDraftShown] = useState(false)
   const onDraftShown = useCallback(() => setDraftShown(true), [])
-  return { review, showDraft: review.restored && !draftShown, onDraftShown }
+  return { review, showDraft: review.restored && !draftShown, onDraftShown, posts }
 }

@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 49,
+    date: '2026-12-28',
+    title: 'Steps open at the top',
+    text: 'An updated review opens on What changed again, each step opens at its top, and the buttons of a decision stay visible while you scroll. A group on the Brief says how many comments are on the PR already.',
+  },
+  {
     id: 48,
     date: '2026-12-23',
     title: 'Decisions follow you between browsers',

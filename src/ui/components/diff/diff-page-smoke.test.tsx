@@ -112,6 +112,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   queryClient?.clear()
+  localStorage.clear()
 })
 
 afterAll(() => {
@@ -136,6 +137,7 @@ function mountDiffPage(url = '/diff?mode=diff', view: 'unified' | 'split' = 'uni
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
 }
 
 // The page orchestrates threads, live status, tours, presence and the diff itself; a wiring
@@ -259,6 +261,45 @@ describe('a session no agent has reviewed', () => {
         },
         { timeout: 4000 },
       )
+    } finally {
+      vi.stubGlobal('fetch', stubbedFetch)
+    }
+  })
+})
+
+describe('a review updated for a newer head', () => {
+  it('should open on "What changed" by itself from an address without a mode, once only', async () => {
+    const updated: RepoInfoResponse = {
+      ...info,
+      headSha: 'b'.repeat(40),
+      review: { state: 'done', queuedAt: null, startedAt: null, doneAt: null, note: '' },
+      update: {
+        previousHead: 'a'.repeat(40),
+        commits: [{ sha: 'c'.repeat(40), subject: 'Greet by name' }],
+        moreCommits: 0,
+        rewritten: false,
+        stepsRemoved: 0,
+      },
+    }
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) =>
+      new URL(requestUrl(input), 'http://localhost').pathname === '/api/info'
+        ? Promise.resolve(Response.json(updated))
+        : stubbedFetch(input),
+    )
+    try {
+      const router = mountDiffPage('/diff')
+
+      await screen.findByTestId('changes-screen', undefined, { timeout: 4000 })
+      expect(router.state.location.search).toBe('?mode=flow&at=changes')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Go to the brief' }))
+      await waitFor(() => expect(screen.queryByTestId('changes-screen')).toBeNull())
+      cleanup()
+
+      const again = mountDiffPage('/diff')
+      await screen.findByTestId('review-flow', undefined, { timeout: 4000 })
+      await waitFor(() => expect(again.state.location.search).toBe('?mode=flow'))
+      expect(screen.queryByTestId('changes-screen')).toBeNull()
     } finally {
       vi.stubGlobal('fetch', stubbedFetch)
     }
