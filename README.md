@@ -98,8 +98,12 @@ once per page load.
 
 Until the user closes it with `×`, the **Sessions** page opens with a getting-started guide: connect
 GitHub, connect an agent and ask it in any chat to review a pull request with diffity (all that is
-needed), optionally set up the attendant routine on Settings, and read a review in the flow. Each
-step is marked done when diffity can tell; Settings has a button that shows the guide again.
+needed), optionally set up the attendant routine on Settings, and read a review in the flow. The
+guide shows the text of the next step; the other steps are one line each and open on a click. The
+agent step is done while an agent is connected, and stays done after an agent's first MCP call. The
+last step is done once the user opens a session whose review an agent has started. Settings has a
+button that shows the guide again. After a token is saved, Settings says how many repositories
+GitHub lists for it.
 
 The **Sessions** page also lists the open pull requests that ask for the user's review, asked of
 GitHub's search with the user's own access (cached for a minute). Each row shows the title, the pull

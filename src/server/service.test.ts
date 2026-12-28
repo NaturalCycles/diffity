@@ -427,6 +427,7 @@ describe('review requests', () => {
       ...noFilters,
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -437,6 +438,7 @@ describe('review requests', () => {
       includeDrafts: true,
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -450,6 +452,7 @@ describe('review requests', () => {
       hiddenPulls: ['acme/gadgets#7'],
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -478,6 +481,7 @@ describe('review requests', () => {
       ...noFilters,
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })

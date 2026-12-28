@@ -7,6 +7,7 @@ import { escapeHtml } from './html.js'
 import type { ReviewSessionRecord } from './reviews.js'
 import { routinePrompt } from './routine.js'
 import {
+  connectAgent,
   fakeUiDir,
   git,
   login,
@@ -73,6 +74,18 @@ async function api(
     // An HTML page or a plain answer.
   }
   return { status: res.status, body, headers: res.headers }
+}
+
+async function saveToken(
+  cookie: string,
+  token: string,
+): Promise<{ status: number; body: any; headers: Headers }> {
+  return api('/settings/github-token', {
+    method: 'POST',
+    cookie,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token }).toString(),
+  })
 }
 
 beforeAll(async () => {
@@ -234,10 +247,10 @@ describe('web pages', () => {
       body: 'token=ghp_pasted',
     })
     expect(save.status).toBe(303)
-    expect(save.headers.get('location')).toBe('/settings?saved=github-access#github-access')
+    expect(save.headers.get('location')).toBe('/settings?saved=github-access&repos=0#github-access')
     const notice = '<p class="notice" role="status" id="settings-notice">Saved.</p>'
-    expect((await api('/settings?saved=github-access', { cookie: aliceCookie })).body).toMatch(
-      new RegExp(`<h2 id="github-access">GitHub access</h2>\\s*${notice}`),
+    expect((await api('/settings?saved=cleanup', { cookie: aliceCookie })).body).toMatch(
+      new RegExp(`<h3 id="cleanup">Old sessions</h3>\\s*${notice}`),
     )
     const routineSaved = (await api('/settings?saved=call-agent', { cookie: aliceCookie }))
       .body as string
@@ -307,6 +320,108 @@ describe('web pages', () => {
     expect(await server.users.gitHubToken(aliceId)).toBeNull()
   })
 
+  it('should refuse an empty token next to its field and keep the stored token', async () => {
+    const cookie = await login(server.base, 'rita@example.com')
+    const rita = (await server.users.findOrCreate('rita@example.com')).id
+    await server.users.setGitHubToken(rita, 'ghp_kept', 'rita-gh')
+    for (const token of ['', '  ']) {
+      const refused = await saveToken(cookie, token)
+      expect(refused.status).toBe(400)
+      expect(refused.body).toMatch(
+        /name="token" autocomplete="off" aria-invalid="true" aria-describedby="settings-notice" autofocus><\/label>\s*<button type="submit">Save<\/button>\s*<span class="error" id="settings-notice">Paste a token first\.<\/span>/,
+      )
+      expect(refused.body.match(/id="settings-notice"/g)).toHaveLength(1)
+      expect(await server.users.gitHubToken(rita)).toBe('ghp_kept')
+    }
+  })
+
+  it.each([
+    {
+      name: 'none',
+      listed: 0,
+      failWith: null,
+      notice:
+        '<p class="note" role="status" id="settings-notice">Saved, but GitHub lists no repository for this token. Give it access to the repositories you review. In an organization, an owner may have to approve the token first. <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Your tokens on GitHub</a></p>',
+    },
+    {
+      name: 'one',
+      listed: 1,
+      failWith: null,
+      notice:
+        '<p class="notice" role="status" id="settings-notice">Saved. GitHub lists 1 repository for this token. <a href="/#getting-started">Next: connect your agent →</a></p>',
+    },
+    {
+      name: 'some',
+      listed: 14,
+      failWith: null,
+      notice:
+        '<p class="notice" role="status" id="settings-notice">Saved. GitHub lists 14 repositories for this token. <a href="/#getting-started">Next: connect your agent →</a></p>',
+    },
+    {
+      name: 'more than a page',
+      listed: 140,
+      failWith: null,
+      notice:
+        '<p class="notice" role="status" id="settings-notice">Saved. GitHub lists 100 or more repositories for this token. <a href="/#getting-started">Next: connect your agent →</a></p>',
+    },
+    {
+      name: 'an error',
+      listed: 14,
+      failWith: 502,
+      notice:
+        '<p class="notice" role="status" id="settings-notice">Saved. <a href="/#getting-started">Next: connect your agent →</a></p>',
+    },
+  ])(
+    'should save a token and say which repositories GitHub lists for it: $name',
+    async ({ listed, failWith, notice }) => {
+      const cookie = await login(server.base, 'rosa@example.com')
+      const rosa = (await server.users.findOrCreate('rosa@example.com')).id
+      github.logins['ghp_rosa'] = 'rosa-gh'
+      github.listedRepos['ghp_rosa'] = listed
+      github.failRepoListWith = failWith
+      try {
+        const saved = await saveToken(cookie, 'ghp_rosa')
+        expect(saved.status).toBe(303)
+        expect(await server.users.gitHubToken(rosa)).toBe('ghp_rosa')
+        const settings = (await api(saved.headers.get('location')!, { cookie })).body as string
+        expect(settings).toContain(notice)
+      } finally {
+        github.failRepoListWith = null
+        await server.users.setGitHubToken(rosa, null)
+      }
+    },
+  )
+
+  it('should link the saved notice to the next step of the guide, and to nothing without one', async () => {
+    const cookie = await login(server.base, 'sven@example.com')
+    const sven = (await server.users.findOrCreate('sven@example.com')).id
+
+    async function notice(): Promise<string> {
+      const { body } = await api('/settings?saved=github-access&repos=3', { cookie })
+      return /id="settings-notice">(.*?)<\/p>/.exec(body)?.[1] ?? ''
+    }
+
+    const saved = 'Saved. GitHub lists 3 repositories for this token.'
+    expect(await notice()).toBe(
+      `${saved} <a href="/#getting-started">Next: connect your agent →</a>`,
+    )
+    await server.users.setSettings(sven, { gettingStartedDismissed: true })
+    expect(await notice()).toBe(saved)
+    await server.users.setSettings(sven, { gettingStartedDismissed: false, agentUsed: true })
+    expect(await notice()).toBe(`${saved} <a href="/#getting-started">Next: read a review →</a>`)
+    await server.users.setSettings(sven, { reviewPageOpened: true })
+    expect(await notice()).toBe(saved)
+  })
+
+  it('should show no repository count that a save did not produce', async () => {
+    for (const repos of ['101', '-1', '1.5', 'many', '']) {
+      const { body } = await api(`/settings?saved=github-access&repos=${repos}`, {
+        cookie: aliceCookie,
+      })
+      expect(body, repos).toContain('id="settings-notice">Saved. <a href="/#getting-started">')
+    }
+  })
+
   it('returns to a session page after a token is saved, and to Settings for any other next', async () => {
     const connect = await api('/github/connect?next=%2Fs%2Fabc%2Fdiff%3Fmode%3Dflow', {
       cookie: aliceCookie,
@@ -352,7 +467,7 @@ describe('web pages', () => {
       ]) {
         expect({ next, location: (await save(next)).headers.get('location') }).toEqual({
           next,
-          location: '/settings?saved=github-access#github-access',
+          location: '/settings?saved=github-access&repos=0#github-access',
         })
       }
     } finally {
@@ -690,9 +805,7 @@ describe('pull requests awaiting review', () => {
       const without = (await api('/', { cookie: aliceCookie })).body as string
       expect(without).not.toContain('name="review"')
       expect(without).not.toContain('/review-request"')
-      expect(without).toContain(
-        'title="Creates a review session; your agent reviews it when you ask it to">Create session</button>',
-      )
+      expect(without).toContain('>Create session</button>')
       expect(await userStatus()).toMatchObject({ listening: false, routine: false })
       expect(await sessionStatus()).toMatchObject({ listening: false, routine: false })
 
@@ -711,6 +824,67 @@ describe('pull requests awaiting review', () => {
     } finally {
       await server.users.setRoutine(aliceId, null, null)
       await server.users.setGitHubToken(aliceId, null)
+    }
+  })
+
+  it('should make Create session a secondary button that says so until an agent is connected', async () => {
+    const cookie = await login(server.base, 'tilda@example.com')
+    const tilda = (await server.users.findOrCreate('tilda@example.com')).id
+    github.reviewRequests['tilda-token'] = [
+      {
+        owner: 'acme',
+        repo: 'widgets',
+        number: 2,
+        title: 'Rename a file',
+        author: 'carol',
+        updatedAt: '2026-10-02T09:00:00Z',
+      },
+    ]
+    await server.users.setGitHubToken(tilda, 'tilda-token')
+    expect((await api('/', { cookie })).body).toContain(
+      '<button type="submit" class="btn btn-secondary" title="No agent is connected yet. This creates a review session, which stays empty until you connect an agent and ask it to review">Create session</button>',
+    )
+
+    await connectAgent(server.base, cookie)
+    expect((await api('/', { cookie })).body).toContain(
+      '<button type="submit" class="btn btn-primary" title="Creates a review session; your agent reviews it when you ask it to">Create session</button>',
+    )
+  })
+
+  it('should say why a pull request can be missing only when GitHub lists none at all', async () => {
+    const cookie = await login(server.base, 'ulla@example.com')
+    const ulla = (await server.users.findOrCreate('ulla@example.com')).id
+    const missing =
+      '<p>Nothing is waiting for your review.</p><p class="muted">Missing a pull request? diffity sees only the repositories your token can read. See <a href="/settings#github-access">GitHub access</a> on Settings.</p>'
+
+    async function page(token: string): Promise<string> {
+      await server.users.setGitHubToken(ulla, token)
+      return (await api('/', { cookie })).body as string
+    }
+
+    expect(await page('ulla-token-none')).toContain(missing)
+
+    github.ownPulls['ulla-token-own'] = [
+      {
+        owner: 'acme',
+        repo: 'widgets',
+        number: 1,
+        title: 'Change line ten',
+        author: 'ulla',
+        updatedAt: '2026-10-03T09:15:00Z',
+      },
+    ]
+    const own = await page('ulla-token-own')
+    expect(own).toContain('Nothing is waiting for your review.')
+    expect(own).not.toContain('Missing a pull request?')
+
+    github.failSearchWith = 502
+    try {
+      const failed = await page('ulla-token-failing')
+      expect(failed).toContain('GitHub could not be asked')
+      expect(failed).not.toContain('Missing a pull request?')
+    } finally {
+      github.failSearchWith = null
     }
   })
 
@@ -1080,6 +1254,7 @@ describe('pull requests awaiting review', () => {
       hiddenPulls: [],
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: 4,
       cleanupDays: 14,
     })
@@ -1098,6 +1273,7 @@ describe('pull requests awaiting review', () => {
       hiddenPulls: [],
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: 4,
       cleanupDays: 14,
     })
@@ -1113,6 +1289,7 @@ describe('pull requests awaiting review', () => {
       hiddenPulls: [],
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: 4,
       cleanupDays: 14,
     })
@@ -1123,6 +1300,7 @@ describe('pull requests awaiting review', () => {
       hiddenPulls: [],
       gettingStartedDismissed: false,
       reviewPageOpened: false,
+      agentUsed: false,
       changelogSeenId: null,
       cleanupDays: 14,
     })
@@ -1657,9 +1835,21 @@ describe('the getting-started guide', () => {
 
   /** The titles of the steps marked done. */
   function doneSteps(page: string): string[] {
-    return [...page.matchAll(/<li class="done">[\s\S]*?<div class="step-title">([^<]+)/g)].map(
-      match => match[1],
-    )
+    return [
+      ...page.matchAll(/data-state="done">\s*<summary>.*?<span class="step-title">([^<]+)/g),
+    ].map(match => match[1])
+  }
+
+  /** A session of the user's on pull request 2, which no agent has reviewed yet. */
+  async function emptySession(userId: string): Promise<ReviewSessionRecord> {
+    return (await server.service.createSession(userId, { repo: 'acme/widgets', pr: 2 })).session
+  }
+
+  async function startReview(sessionId: string): Promise<void> {
+    await server.db.query('UPDATE sessions SET review_started_at = $1 WHERE id = $2', [
+      '2026-10-03T10:00:00Z',
+      sessionId,
+    ])
   }
 
   it('is shown to a new user, with no step done', async () => {
@@ -1669,10 +1859,12 @@ describe('the getting-started guide', () => {
     expect(page).toContain('<button type="submit" class="dismiss" aria-label="Dismiss"')
     expect(page).toContain('<a href="/settings#connect-agent">Connect an agent</a>')
     expect(page).toContain('<a href="/settings#call-agent">Call an agent</a>')
-    expect(page).toContain('Let diffity start Claude for you<span class="badge">Optional</span>')
+    expect(page).toContain(
+      'Let diffity start Claude for you</span> <span class="badge">Optional</span></summary>',
+    )
     expect(page).toContain('<q>Review &lt;pull request URL&gt; with diffity</q>')
     expect(page).toContain('<strong>That is all you need to use diffity.</strong>')
-    expect(page).toContain('<div class="step-title">Add a GitHub token</div>')
+    expect(page).toContain('<span class="step-title">Add a GitHub token</span>')
     expect(page).toContain(
       `<pre class="wrap" id="guide-command">claude mcp add --transport http diffity ${server.base}/mcp</pre><button type="button" data-copy="guide-command">Copy</button>`,
     )
@@ -1724,8 +1916,7 @@ describe('the getting-started guide', () => {
         'Let diffity start Claude for you',
       ])
 
-      const created = (await server.service.createSession(kate, { repo: 'acme/widgets', pr: 2 }))
-        .session
+      const created = await emptySession(kate)
       expect(doneSteps(await page())).toEqual([
         'Add a GitHub token',
         'Let diffity start Claude for you',
@@ -1741,7 +1932,7 @@ describe('the getting-started guide', () => {
         'Let diffity start Claude for you',
       ])
 
-      expect((await api(`/s/${created.id}/`, { cookie })).status).toBe(200)
+      expect((await api(`/s/${created.id}/api/info`, { cookie })).status).toBe(200)
       expect(doneSteps(await page())).toEqual([
         'Add a GitHub token',
         'Connect your agent',
@@ -1776,10 +1967,63 @@ describe('the getting-started guide', () => {
   it('should not tick Read a review when another user opens a shared session', async () => {
     const cookie = await login(server.base, 'nora@example.com')
     const nora = (await server.users.findOrCreate('nora@example.com')).id
-    await api(`/s/${session.id}/`, { cookie })
+    const vera = (await server.users.findOrCreate('vera@example.com')).id
+    const shared = await emptySession(vera)
+    await startReview(shared.id)
+    await server.users.setGitHubToken(nora, 'nora-token')
+    expect((await api(`/s/${shared.id}/api/info`, { cookie })).body.access).toBe('guest')
     expect((await server.users.settings(nora)).reviewPageOpened).toBe(false)
-    await api(`/s/${session.id}/`, { cookie: aliceCookie })
-    expect((await server.users.settings(aliceId)).reviewPageOpened).toBe(true)
+  })
+
+  it('should tick Read a review once an agent has started the review of the session opened, not for an empty one', async () => {
+    const cookie = await login(server.base, 'walt@example.com')
+    const walt = (await server.users.findOrCreate('walt@example.com')).id
+    const opened = await emptySession(walt)
+    const info = `/s/${opened.id}/api/info`
+    expect((await api(info, { cookie })).status).toBe(200)
+    expect(doneSteps((await api('/', { cookie })).body)).not.toContain('Read a review')
+
+    // The page asks again while it is open, so a review that arrives then counts without a reload.
+    await startReview(opened.id)
+    await api(info, { cookie })
+    expect(doneSteps((await api('/', { cookie })).body)).toContain('Read a review')
+  })
+
+  it('should count a connected agent as connected until it is revoked, when it never used diffity', async () => {
+    const cookie = await login(server.base, 'yara@example.com')
+    const yara = (await server.users.findOrCreate('yara@example.com')).id
+    const agent = await connectAgent(server.base, cookie)
+    expect(doneSteps((await api('/', { cookie })).body)).toEqual(['Connect your agent'])
+    await server.oauth.disconnectClient(yara, agent.clientId)
+    expect(doneSteps((await api('/', { cookie })).body)).toEqual([])
+  })
+
+  it('should keep Connect your agent done after the first MCP call, with the agent revoked and no session', async () => {
+    const cookie = await login(server.base, 'zoe@example.com')
+    const zoe = (await server.users.findOrCreate('zoe@example.com')).id
+    const agent = await connectAgent(server.base, cookie)
+    const called = await fetch(`${server.base}/mcp`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${agent.accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    })
+    expect(called.status).toBe(200)
+    await server.oauth.disconnectClient(zoe, agent.clientId)
+    expect(doneSteps((await api('/', { cookie })).body)).toEqual(['Connect your agent'])
+  })
+
+  it('should keep Connect your agent done after the user deletes the only session an agent reviewed', async () => {
+    const cookie = await login(server.base, 'abel@example.com')
+    const abel = (await server.users.findOrCreate('abel@example.com')).id
+    const reviewed = await emptySession(abel)
+    await startReview(reviewed.id)
+    expect(doneSteps((await api('/', { cookie })).body)).toEqual(['Connect your agent'])
+    await server.service.reviews.deleteSession(abel, reviewed.id)
+    expect(doneSteps((await api('/', { cookie })).body)).toEqual(['Connect your agent'])
   })
 
   it('counts an agent that polled the queue as connected', async () => {
@@ -1790,6 +2034,7 @@ describe('the getting-started guide', () => {
       leo,
     ])
     expect(doneSteps((await api('/', { cookie })).body)).toEqual(['Connect your agent'])
+    expect((await server.users.settings(leo)).agentUsed).toBe(true)
   })
 
   it('is dismissed and shown again, per user and only from this site', async () => {

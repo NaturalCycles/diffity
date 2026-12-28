@@ -24,8 +24,10 @@ export interface UserSettings {
   hiddenPulls: string[]
   /** The user closed the getting-started guide on the Sessions page. */
   gettingStartedDismissed: boolean
-  /** The user opened one of their own review pages. */
+  /** The user opened one of their own review pages whose review an agent had started or finished. */
   reviewPageOpened: boolean
+  /** An agent has used diffity for the user. */
+  agentUsed: boolean
   /** The newest changelog entry the user has seen; null until a page first counted it for them. */
   changelogSeenId: number | null
   /** Sessions not updated for this many days are deleted; null keeps them. */
@@ -137,6 +139,15 @@ export class Users {
       ])
       await writeSettings(tx, userId, change(readSettings(row)))
     })
+  }
+
+  /** Stores that a step of the getting-started guide was done. One statement, since every MCP call makes it; written once. */
+  async markGuideStep(userId: string, step: 'agentUsed' | 'reviewPageOpened'): Promise<void> {
+    await this.db.query(
+      `UPDATE users SET settings = COALESCE(settings, '{}'::jsonb) || $1::jsonb
+        WHERE id = $2 AND NOT COALESCE(settings, '{}'::jsonb) @> $1::jsonb`,
+      [JSON.stringify({ [step]: true }), userId],
+    )
   }
 
   async skipRepo(userId: string, slug: string): Promise<void> {
@@ -298,6 +309,7 @@ function readSettings(row: SettingsRow | null | undefined): UserSettings {
     hiddenPulls: [...new Set(strings(stored.hiddenPulls).map(key => key.toLowerCase()))],
     gettingStartedDismissed: stored.gettingStartedDismissed === true,
     reviewPageOpened: stored.reviewPageOpened === true,
+    agentUsed: stored.agentUsed === true,
     changelogSeenId: entryId(stored.changelogSeenId),
     cleanupDays: cleanupDaysOf(stored),
   }

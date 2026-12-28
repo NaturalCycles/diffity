@@ -203,6 +203,10 @@ export interface FakeGitHub {
   resolved: Set<number>
   /** Token login for `GET /user`. */
   logins: Record<string, string>
+  /** How many repositories `GET /user/repos` lists for a token; by default those whose `tokens` name it. */
+  listedRepos: Record<string, number>
+  /** Makes `GET /user/repos` answer this status instead. */
+  failRepoListWith: number | null
   /** `POST /login/oauth/access_token`, answered by the test. */
   tokenEndpoint: (params: URLSearchParams) => unknown
   /** Makes `POST .../reviews` answer this status instead. */
@@ -248,6 +252,8 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
     postedReviews: [],
     resolved: new Set(),
     logins: {},
+    listedRepos: {},
+    failRepoListWith: null,
     tokenEndpoint: () => ({ error: 'bad_verification_code' }),
     failReviewWith: null,
     failReviewError: 'Line could not be resolved',
@@ -291,6 +297,16 @@ export async function startFakeGitHub(repos: FakeRepo[]): Promise<FakeGitHub> {
       if (url.pathname === '/user') {
         const login = token ? fake.logins[token] : undefined
         send(login ? 200 : 401, login ? { login } : { message: 'Bad credentials' })
+        return
+      }
+      if (url.pathname === '/user/repos') {
+        if (fake.failRepoListWith || !token) {
+          send(fake.failRepoListWith ?? 401, { message: 'Requires authentication' })
+          return
+        }
+        const listed =
+          fake.listedRepos[token] ?? repos.filter(repo => repo.tokens.includes(token)).length
+        send(200, page(Array.from({ length: listed }, (_, index) => ({ id: index + 1 }))))
         return
       }
       if (url.pathname === '/search/issues') {

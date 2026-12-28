@@ -236,6 +236,11 @@ export function uiApiRouter(deps: UiApiDeps): Router {
     '/info',
     handle(async ({ user, session, access }, _req, res) => {
       const guest = access === 'guest'
+      const reviewed = session.review.startedAt !== null || session.review.doneAt !== null
+      if (!guest && reviewed) {
+        // Here and not where the page is served, because a review can arrive while the page is open.
+        await users.markGuideStep(user.id, 'reviewPageOpened')
+      }
       res.json({
         name: `${session.owner}/${session.repo}`,
         branch: session.prMeta?.headRef ?? session.headSha.slice(0, 7),
