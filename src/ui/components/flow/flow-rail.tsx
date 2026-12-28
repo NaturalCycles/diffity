@@ -19,6 +19,8 @@ interface FlowRailProps {
   screen: FlowScreen
   currentKey: string | null
   decided: ReadonlySet<string>
+  /** The items, by key, with an answer of the agent that the reader has not seen. */
+  answered: ReadonlySet<string>
   /** The threads already on the pull request: how many, and whether their screen has been opened. */
   onPr: { count: number; read: boolean }
   /** The review was updated for a newer head, so its "What changed" screen leads the flow. */
@@ -69,6 +71,7 @@ export function FlowRail(props: FlowRailProps) {
     screen,
     currentKey,
     decided,
+    answered,
     onPr,
     changes,
     onSelect: select,
@@ -343,9 +346,17 @@ export function FlowRail(props: FlowRailProps) {
                       )}
                       <span className="min-w-0 break-words">
                         <span className="line-clamp-2">{item.title}</span>
-                        {(answer || item.change) && (
+                        {(answer || item.change || answered.has(item.key)) && (
                           <span className="flex flex-wrap items-center gap-1.5 mt-0.5">
                             {item.change && <ChangeBadge change={item.change} />}
+                            {answered.has(item.key) && (
+                              <span
+                                className="text-xs font-semibold text-accent"
+                                title="The agent answered your question"
+                              >
+                                answered
+                              </span>
+                            )}
                             {answer && (
                               <span className="text-xs text-added">
                                 {ANSWER_LABELS[item.own ? 'decided' : answer]}

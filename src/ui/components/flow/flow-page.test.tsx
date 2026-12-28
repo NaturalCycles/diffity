@@ -24,6 +24,7 @@ import { useDecisions } from '../../hooks/use-decisions.js'
 import { useFlowReview } from '../../hooks/use-flow-review.js'
 import type { DiffTarget } from '../../hooks/use-flow.js'
 import { useReviewQueue } from '../../hooks/use-review-queue.js'
+import { useUnreadAnswers } from '../../hooks/use-unread-answers.js'
 import { AgentReachableContext } from '../../lib/agent-listening.js'
 import type * as BaseModule from '../../lib/base.js'
 import type * as ClampModule from '../../lib/clamp.js'
@@ -284,6 +285,7 @@ function Harness(props: HarnessProps) {
     decided,
     viewedFiles,
   })
+  const unreadAnswers = useUnreadAnswers(props.threads)
   const flowReview = useFlowReview({
     details: props.details ?? null,
     threads: props.threads,
@@ -303,6 +305,7 @@ function Harness(props: HarnessProps) {
           info={shownInfo}
           sessionId="s1"
           threads={props.threads}
+          unreadAnswers={unreadAnswers}
           tours={props.tours}
           queue={queue}
           viewedFiles={viewedFiles}
@@ -4218,6 +4221,173 @@ describe('the answer the reader gave on an item', () => {
         .getAllByText(ANSWERED)
         .map(entry => entry.textContent),
     ).toEqual(['decided'])
+  })
+})
+
+describe('an answer of the agent the reader has not seen', () => {
+  const FINDING_URL = '/diff?mode=flow&at=finding%3Amajor'
+  const STEP_URL = '/diff?mode=flow&at=step%3Ad1'
+  const CARD_LINK = { name: /^The agent answered your question/ }
+
+  /** The reader's question and the agent's answer, as the comments `<id>-q` and `<id>-a`. */
+  function questioned(id: string, overrides: Partial<CommentThread> = {}): CommentThread {
+    return makeThread({
+      id,
+      sessionId: 's1',
+      filePath: 'src/core.ts',
+      startLine: 5,
+      endLine: 5,
+      seenCommentId: null,
+      ...overrides,
+      comments: [
+        ...(overrides.comments ?? []),
+        makeComment({
+          id: `${id}-q`,
+          kind: 'aside',
+          body: 'Why?',
+          author: { name: 'You', type: 'user' },
+        }),
+        makeComment({ id: `${id}-a`, kind: 'aside', body: `Because of ${id}.` }),
+      ],
+    })
+  }
+
+  const onFinding = questioned('major', { ...threads[1], seenCommentId: null })
+  const onStep = questioned('asked', { stepId: 'd1' })
+  const elsewhere = questioned('elsewhere')
+
+  function answerElement(commentId: string): HTMLElement {
+    const element = document.querySelector<HTMLElement>(`[data-comment-id="${commentId}"]`)
+    if (!element) {
+      throw new Error(`No comment ${commentId} is shown`)
+    }
+    return element
+  }
+
+  /** The labels under each entry of the rail that has any. */
+  function railLabels(): string[] {
+    return rail()
+      .getAllByRole('button')
+      .flatMap(entry => {
+        const labels = [...entry.querySelectorAll('.flex-wrap > span')].map(
+          label => label.textContent,
+        )
+        return labels.length > 0 ? [labels.join(', ')] : []
+      })
+  }
+
+  it('should be marked in the contents, before what the reader answered on the item', () => {
+    saveDecided('s1', ['step:d1', 'agreed:step:d1'])
+    const seen = { ...onFinding, seenCommentId: 'major-a' }
+    mount({ threads: [threads[0], seen, onStep], tours })
+    expect(railLabels()).toEqual(['answered, agreed'])
+  })
+
+  it.each([
+    {
+      name: 'the only one',
+      threads: [threads[0], onFinding],
+      label: '1 answer from the agent →',
+      shown: 'The flag is always true.',
+    },
+    {
+      name: 'the first one in the order of the flow',
+      threads: [elsewhere, onStep, onFinding],
+      label: '3 answers from the agent →',
+      shown: 'run returns one more',
+    },
+  ])('should open from the brief: $name', async ({ threads: shownThreads, label, shown }) => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads: shownThreads, tours })
+    await user.click(screen.getByRole('button', { name: label }))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(shown)
+  })
+
+  it('should open in the diff from the brief when it belongs to no item', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onOpenInDiff = vi.fn<(target: DiffTarget) => void>()
+    mount({ threads: [threads[0], elsewhere], tours, onOpenInDiff })
+    await user.click(screen.getByRole('button', { name: '1 answer from the agent →' }))
+    expect(onOpenInDiff).toHaveBeenCalledExactlyOnceWith({
+      filePath: 'src/core.ts',
+      line: 5,
+      threadId: 'elsewhere',
+    })
+    expect(railLabels()).toEqual([])
+  })
+
+  it('should open from the brief of a change that no agent has reviewed', () => {
+    mount({
+      threads: [elsewhere],
+      infoExtra: {
+        review: { state: 'none', queuedAt: null, startedAt: null, doneAt: null, note: '' },
+      },
+    })
+    expect(screen.getByTestId('not-reviewed')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '1 answer from the agent →' })).toBeTruthy()
+  })
+
+  it.each([
+    { name: 'a finding', url: FINDING_URL, threads: [onFinding], answerId: 'major-a' },
+    { name: 'a step', url: STEP_URL, threads: [onStep], answerId: 'asked-a' },
+    {
+      name: 'a question that the answer made a finding',
+      url: '/diff?mode=flow&at=finding%3Aodd',
+      threads: [
+        {
+          ...questioned('odd'),
+          comments: questioned('odd').comments.map(comment => ({
+            ...comment,
+            kind: comment.author.type === 'agent' ? ('review' as const) : comment.kind,
+          })),
+        },
+      ],
+      answerId: 'odd-a',
+    },
+  ])(
+    'should have a link at the top of $name that leads to it',
+    async ({ url, threads: shownThreads, answerId }) => {
+      const user = userEvent.setup({ delay: null })
+      mount({ threads: shownThreads, tours }, url)
+      const answer = answerElement(answerId)
+      await user.click(screen.getByRole('button', CARD_LINK))
+      expect(scrolledTo.at(-1)).toBe(answer)
+      expect(document.activeElement).toBe(answer)
+    },
+  )
+
+  it('should keep its marks while the reader reads it on the item, and lose them when they leave', async () => {
+    const user = userEvent.setup({ delay: null })
+    mount({ threads: [onStep, threads[0]], tours }, STEP_URL)
+    expect(railLabels()).toEqual(['answered'])
+
+    const answer = answerElement('asked-a')
+    vi.spyOn(answer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 400, 80))
+    document.elementFromPoint = () => answer
+    act(() => void document.dispatchEvent(new Event('scroll')))
+    await waitFor(() =>
+      expect(requests).toContainEqual({
+        method: 'PATCH',
+        path: '/api/threads/asked/seen',
+        body: { commentId: 'asked-a' },
+      }),
+    )
+    expect(railLabels()).toEqual(['answered'])
+    expect(screen.getByRole('button', CARD_LINK)).toBeTruthy()
+
+    await user.keyboard('j')
+    expect(railLabels()).toEqual([])
+    await user.click(rail().getByRole('button', { name: /run returns one more/ }))
+    expect(screen.queryByRole('button', CARD_LINK)).toBeNull()
+    await user.click(rail().getByRole('button', { name: 'Brief' }))
+    expect(screen.queryByRole('button', { name: /from the agent →$/ })).toBeNull()
+  })
+
+  it('should not be announced on an item whose answer the reader has seen', () => {
+    mount({ threads: [{ ...onStep, seenCommentId: 'asked-a' }], tours }, STEP_URL)
+    expect(screen.getByText('Because of asked.')).toBeTruthy()
+    expect(screen.queryByRole('button', CARD_LINK)).toBeNull()
+    expect(railLabels()).toEqual([])
   })
 })
 

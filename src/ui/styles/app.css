@@ -163,6 +163,17 @@ dialog {
   animation: flash-thread 1.5s ease-out;
 }
 
+/* A comment takes the focus only when a link leads to it, and then shows where the reader landed. */
+[data-comment-id] {
+  scroll-margin-top: 1rem;
+}
+
+[data-comment-id]:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-lg);
+}
+
 #nprogress .bar {
   background: var(--color-accent) !important;
 }

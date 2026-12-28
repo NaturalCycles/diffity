@@ -294,7 +294,7 @@ describe('the reader’s progress on the server', () => {
           const id = await finding(sid, { author: { name: 'alice', type: 'user' }, kind: 'aside' })
           await decide(alice, sid, keys)
           await posted('APPROVE')
-          await server.service.reviews.addReply(
+          const answer = await server.service.reviews.addReply(
             alice.id,
             id,
             'P2: A finding.',
@@ -302,6 +302,7 @@ describe('the reader’s progress on the server', () => {
             'review',
             AFTER_THE_POST,
           )
+          await server.service.reviews.markAnswerSeen(alice.id, id, answer.id)
           await decide(alice, sid, [`finding:${id}`, `kept:finding:${id}`])
         },
         badge: 'progress: Ready to post',
@@ -358,6 +359,45 @@ describe('the reader’s progress on the server', () => {
     }[])('should show $name as "$badge" in both lists', async ({ prepare, badge }) => {
       await prepare({ keys: await writeReview(sid) })
       expect(await badges(alice)).toEqual([badge, badge])
+    })
+
+    it('should count the answers the reader has not seen next to the state, also without one, until they are seen', async () => {
+      const { reviews } = server.service
+      const you = { name: 'alice', type: 'user' as const }
+      const agent = { name: 'Agent', type: 'agent' as const }
+      const asked = await finding(sid)
+      const question = await finding(sid, { author: you, kind: 'aside' })
+      await reviews.addReply(alice.id, asked, 'Why?', you, 'aside')
+      expect(await badges(alice)).toEqual(['progress: Ready to read', 'progress: Ready to read'])
+
+      const answers = [
+        { thread: asked, comment: await reviews.addReply(alice.id, asked, 'So.', agent, 'aside') },
+        {
+          thread: question,
+          comment: await reviews.addReply(alice.id, question, 'So.', agent, 'aside'),
+        },
+      ]
+      const both = ['progress: Ready to read', 'progress: 2 answers']
+      expect(await badges(alice)).toEqual([...both, ...both])
+
+      await seen(answers[0])
+      const one = ['progress: Ready to read', 'progress: 1 answer']
+      expect(await badges(alice)).toEqual([...one, ...one])
+      await server.db.query("UPDATE threads SET status = 'resolved' WHERE id = $1", [asked])
+      await server.db.query(
+        'UPDATE sessions SET review_started_at = NULL, review_finished_at = NULL',
+      )
+      expect(await badges(alice)).toEqual(['progress: 1 answer', 'progress: 1 answer'])
+
+      await seen(answers[1])
+      expect(await badges(alice)).toEqual([])
+
+      async function seen(answer: { thread: string; comment: { id: string } }): Promise<void> {
+        const res = await patch(alice, `/s/${sid}/api/threads/${answer.thread}/seen`, {
+          commentId: answer.comment.id,
+        })
+        expect(res.status).toBe(200)
+      }
     })
 
     it('should show new commits in the pull request list, and the state of the session below it', async () => {
@@ -584,16 +624,20 @@ describe('the reader’s progress on the server', () => {
   }
 
   async function decide(who: Person, sessionId: string, add: string[]): Promise<void> {
-    const res = await fetch(`${server.base}/s/${sessionId}/api/decisions`, {
+    const res = await patch(who, `/s/${sessionId}/api/decisions`, { add })
+    expect(res.status).toBe(200)
+  }
+
+  async function patch(who: Person, path: string, body: unknown): Promise<Response> {
+    return fetch(`${server.base}${path}`, {
       method: 'PATCH',
-      body: JSON.stringify({ add }),
+      body: JSON.stringify(body),
       headers: {
         cookie: who.cookie,
         'Content-Type': 'application/json',
         'Sec-Fetch-Site': 'same-origin',
       },
     })
-    expect(res.status).toBe(200)
   }
 
   /** Every badge of the page's lists, as "<colour>: <label>", from the page's refresh. */

@@ -127,3 +127,48 @@ function clipsVertically(element: Element): boolean {
     overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden' || overflowY === 'clip'
   )
 }
+
+/** How far apart the points of an answer are that are looked at. */
+const POINT_GAP_PX = 8
+/** How many of them have to show in a long answer, which is its author and the first lines. */
+const ENOUGH_POINTS = 10
+
+/**
+ * Stricter than a thread on the screen: the answer itself shows, a short one as a whole. The browser
+ * says what is on top at points down the start of its lines, so whatever covers or clips it counts,
+ * such as the buttons of an item, the header of a file, and a pane scrolled sideways.
+ */
+export function isAnswerOnScreen(commentId: string): boolean {
+  const element = commentElement(commentId)
+  if (!element) {
+    return false
+  }
+  const { left, top, height } = element.getBoundingClientRect()
+  const points = Math.floor(height / POINT_GAP_PX)
+  const needed = Math.min(points, ENOUGH_POINTS)
+  // A long answer has most of its points outside the window, where nothing shows.
+  const first = Math.max(0, Math.floor(-top / POINT_GAP_PX))
+  const end = Math.min(points, Math.ceil((window.innerHeight - top) / POINT_GAP_PX))
+  let shown = 0
+  for (let point = first; point < end && shown < needed; point++) {
+    const y = top + (point + 0.5) * POINT_GAP_PX
+    if (element.contains(document.elementFromPoint(left + POINT_GAP_PX, y))) {
+      shown += 1
+    }
+  }
+  return shown > 0 && shown === needed
+}
+
+/** Brings the answer to the top of the view and moves the focus to it. */
+export function goToAnswer(commentId: string): void {
+  const element = commentElement(commentId)
+  if (element) {
+    element.scrollIntoView({ behavior: 'instant', block: 'start' })
+    element.tabIndex = -1
+    element.focus({ preventScroll: true })
+  }
+}
+
+function commentElement(commentId: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-comment-id="${commentId}"]`)
+}

@@ -1,5 +1,6 @@
 import type { CommentSide, CommentThread, Tour, TourStep } from '../../shared/api/index.js'
 import {
+  answerIn,
   isToDecide,
   originOf,
   stepDecidedKey,
@@ -195,12 +196,51 @@ export function asidesAt(
   step: TourStep,
   steps: StepThreads,
 ): CommentThread[] {
-  return threads.filter(
-    thread =>
-      thread.comments.length > 0 &&
-      !thread.comments.some(comment => comment.kind === 'review') &&
-      stepOf(thread, steps) === step.id,
+  return threads.filter(thread => isAsideOn(step, thread, steps))
+}
+
+function isAsideOn(step: TourStep, thread: CommentThread, steps: StepThreads): boolean {
+  return (
+    thread.comments.length > 0 &&
+    !thread.comments.some(comment => comment.kind === 'review') &&
+    stepOf(thread, steps) === step.id
   )
+}
+
+/** An answer of the agent that ends its thread, with the item whose card shows it. */
+export interface AgentAnswer {
+  commentId: string
+  thread: CommentThread
+  /** Null when the thread belongs to no item, such as a question on lines without a step. */
+  itemKey: string | null
+}
+
+/** The agent's answers, read or not: those that `items` show in the flow's order, then the others. */
+export function agentAnswers(
+  items: FlowItem[],
+  threads: CommentThread[],
+  steps: StepThreads,
+): AgentAnswer[] {
+  const answers = threads.flatMap(thread => {
+    const answer = answerIn(thread)
+    return answer ? [{ commentId: answer.id, thread }] : []
+  })
+  const onItems = items.flatMap(item =>
+    answers
+      .filter(({ thread }) => isShownOn(item, thread, steps))
+      .map(answer => ({ ...answer, itemKey: item.key })),
+  )
+  const placed = new Set(onItems.map(answer => answer.commentId))
+  return [
+    ...onItems,
+    ...answers
+      .filter(answer => !placed.has(answer.commentId))
+      .map(answer => ({ ...answer, itemKey: null })),
+  ]
+}
+
+function isShownOn(item: FlowItem, thread: CommentThread, steps: StepThreads): boolean {
+  return item.step ? isAsideOn(item.step, thread, steps) : item.finding?.thread.id === thread.id
 }
 
 /** `flowSteps` in the flow's order, and `tours` for every step that still exists. */

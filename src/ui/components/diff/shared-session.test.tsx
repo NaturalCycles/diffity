@@ -96,6 +96,9 @@ const threads: CommentThread[] = [
   }),
 ]
 
+/** Longer than the page waits between two looks at the screen. */
+const SCREEN_CHECK_MS = 1200
+
 interface Request {
   method: string
   path: string
@@ -104,6 +107,7 @@ interface Request {
 let requests: Request[]
 let info: RepoInfoResponse
 let copyAnswer: CopySessionResponse
+let servedThreads: CommentThread[]
 let queryClient: QueryClient
 
 async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -114,7 +118,7 @@ async function stubbedFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   const answers: Record<string, unknown> = {
     '/api/info': info,
     '/api/diff': diff,
-    '/api/threads': threads,
+    '/api/threads': servedThreads,
     '/api/tours': [],
     '/api/github/details': details,
     '/api/live/status': {
@@ -161,8 +165,10 @@ beforeEach(() => {
     y: 0,
     toJSON: () => ({}),
   })
+  document.elementFromPoint = () => document.querySelector('[data-comment-id="answer"]')
   requests = []
   info = guestInfo
+  servedThreads = threads
   copyAnswer = { sessionId: 's2', url: 'http://localhost/s/s2/', copied: true }
   forgetAutoPulls()
   vi.stubGlobal('fetch', stubbedFetch)
@@ -312,6 +318,55 @@ describe('a session shared with a guest', () => {
 
     await settle()
     expect(writes()).toEqual([])
+  })
+
+  describe('with an answer the owner has not seen', () => {
+    const [asked] = threads
+    const answered: CommentThread = {
+      ...asked,
+      comments: [
+        ...asked.comments,
+        makeComment({ id: 'answer', kind: 'aside', body: 'The name is not known here.' }),
+      ],
+    }
+
+    // The mocked layout puts the answer on top wherever the page looks.
+    it.each([{ mode: 'flow&at=finding%3Afinding' }, { mode: 'diff' }])(
+      'should not mark it seen for a guest who has it on the screen in $mode, nor say that it is unread',
+      async ({ mode }) => {
+        servedThreads = [answered]
+        mountPage(`/diff?mode=${mode}`)
+        await screen.findByText('The name is not known here.', undefined, { timeout: 4000 })
+        await settle()
+        await new Promise(resolve => setTimeout(resolve, SCREEN_CHECK_MS))
+        expect(writes()).toEqual([])
+        expect(screen.queryByText(/^The agent answered your question/)).toBeNull()
+      },
+    )
+
+    it.each([{ mode: 'flow&at=finding%3Afinding' }, { mode: 'diff' }])(
+      'should mark it seen for the owner who has it on the screen in $mode',
+      async ({ mode }) => {
+        info = { ...guestInfo, access: 'owner', sharedBy: undefined, movedOn: undefined }
+        servedThreads = [{ ...answered, seenCommentId: null }]
+        mountPage(`/diff?mode=${mode}`)
+        await screen.findByText('The name is not known here.', undefined, { timeout: 4000 })
+        await waitFor(
+          () =>
+            expect(writes()).toContainEqual({ method: 'PATCH', path: '/api/threads/finding/seen' }),
+          { timeout: 2 * SCREEN_CHECK_MS },
+        )
+      },
+    )
+
+    it('should not mark it seen for the owner who is on the brief', async () => {
+      info = { ...guestInfo, access: 'owner', sharedBy: undefined, movedOn: undefined }
+      servedThreads = [{ ...answered, seenCommentId: null }]
+      mountPage('/diff?mode=flow')
+      await screen.findByRole('button', { name: '1 answer from the agent →' }, { timeout: 4000 })
+      await new Promise(resolve => setTimeout(resolve, SCREEN_CHECK_MS))
+      expect(writes().filter(request => request.path.endsWith('/seen'))).toEqual([])
+    })
   })
 
   it('copies the session and opens the copy', async () => {

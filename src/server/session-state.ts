@@ -1,5 +1,10 @@
 import type { PostedReviewEvent, ReviewState } from '../shared/api/index.js'
-import { itemsToDecide, reviewProgress, unpostedComment } from '../shared/review-items.js'
+import {
+  itemsToDecide,
+  reviewProgress,
+  unpostedComment,
+  unreadAnswer,
+} from '../shared/review-items.js'
 import type { PartProgress } from '../shared/review-items.js'
 import type { Decisions } from './decisions.js'
 import type { PrSessionSummary, Reviews } from './reviews.js'
@@ -25,21 +30,30 @@ export type SessionBadgeKind =
   | 'ready-to-post'
   | 'posted'
 
-export interface SessionBadge {
-  kind: SessionBadgeKind
+export interface BadgeText {
   label: string
   /** One sentence that explains the label. */
   title: string
 }
 
-export type BadgeOf = (session: PrSessionSummary, moved: boolean) => SessionBadge | null
+export interface SessionBadge extends BadgeText {
+  kind: SessionBadgeKind
+}
+
+export interface SessionBadges {
+  state: SessionBadge | null
+  /** How many answers of the agent the user has not seen; null when there are none. */
+  answers: BadgeText | null
+}
+
+export type BadgesOf = (session: PrSessionSummary, moved: boolean) => SessionBadges
 
 /** The badges of these sessions of the user, from the progress as the review page counts it. */
 export async function sessionBadges(
   deps: { reviews: Reviews; decisions: Decisions },
   userId: string,
   sessions: PrSessionSummary[],
-): Promise<BadgeOf> {
+): Promise<BadgesOf> {
   const ids = [...new Set(sessions.map(session => session.id))]
   const [facts, decisions] = await Promise.all([
     deps.reviews.reviewFacts(userId, ids),
@@ -55,19 +69,22 @@ export async function sessionBadges(
       return posted !== null && added !== null && added.createdAt > posted.at
     }
 
-    return sessionBadge({
-      review: session.review,
-      moved,
-      carried: session.carried,
-      posted: posted?.event ?? null,
-      total: parts.reduce((sum, part) => sum + part.total, 0),
-      decided: parts.reduce((sum, part) => sum + part.decided, 0),
-      newSincePost:
-        threads.some(thread => isNew(unpostedComment(thread))) ||
-        itemsToDecide(threads, activeTour).some(
-          item => isNew(item) && !decided.has(item.decidedKey),
-        ),
-    })
+    return {
+      state: sessionBadge({
+        review: session.review,
+        moved,
+        carried: session.carried,
+        posted: posted?.event ?? null,
+        total: parts.reduce((sum, part) => sum + part.total, 0),
+        decided: parts.reduce((sum, part) => sum + part.decided, 0),
+        newSincePost:
+          threads.some(thread => isNew(unpostedComment(thread))) ||
+          itemsToDecide(threads, activeTour).some(
+            item => isNew(item) && !decided.has(item.decidedKey),
+          ),
+      }),
+      answers: answersBadge(threads.filter(thread => unreadAnswer(thread) !== null).length),
+    }
   }
 }
 
@@ -145,7 +162,22 @@ export function sessionBadge(state: SessionState): SessionBadge | null {
   }
 }
 
-const POSTED_BADGES: Record<PostedReviewEvent, { label: string; title: string }> = {
+function answersBadge(unread: number): BadgeText | null {
+  if (unread === 0) {
+    return null
+  }
+  return unread === 1
+    ? {
+        label: '1 answer',
+        title: 'The agent answered a question, and you have not read the answer',
+      }
+    : {
+        label: `${unread} answers`,
+        title: `The agent answered ${unread} questions, and you have not read the answers`,
+      }
+}
+
+const POSTED_BADGES: Record<PostedReviewEvent, BadgeText> = {
   APPROVE: { label: 'Approved', title: 'An approval was posted from this session' },
   REQUEST_CHANGES: {
     label: 'Changes requested',

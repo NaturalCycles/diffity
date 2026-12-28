@@ -61,7 +61,7 @@ import type { Routine } from './routine.js'
 import { ServiceError, describeSession, parseRepoSlug } from './service.js'
 import type { ReviewRequestRow, ReviewService } from './service.js'
 import { sessionBadges } from './session-state.js'
-import type { BadgeOf, SessionBadge, SessionBadgeKind } from './session-state.js'
+import type { BadgesOf, BadgeText, SessionBadgeKind, SessionBadges } from './session-state.js'
 import { uiApiRouter } from './ui-api.js'
 import { MAX_CLEANUP_DAYS, WEB_SESSION_MAX_AGE_SECONDS, cleanupDaysFromForm } from './users.js'
 import type { Users, User, UserSettings, WebSessions } from './users.js'
@@ -163,7 +163,7 @@ interface PullsFound {
 /** What a row of the Sessions page says beyond its pull request. */
 interface RowContext {
   agent: { reachable: boolean; connected: boolean }
-  badgeOf: BadgeOf
+  badgesOf: BadgesOf
   now: number
 }
 
@@ -1224,7 +1224,7 @@ export function createApp(deps: AppDeps): express.Express {
     connectFor: string,
     empty: string,
     found: PullsFound | null | Error,
-    { agent, badgeOf, now }: RowContext,
+    { agent, badgesOf, now }: RowContext,
     own = false,
   ): {
     html: string
@@ -1270,7 +1270,7 @@ export function createApp(deps: AppDeps): express.Express {
       <tr>
         <td><div class="row-title">${escapeHtml(request.title)}${request.draft ? draftBadge : ''}</div><div class="row-meta">${meta}</div></td>
         ${own ? `<td class="row-status">${ownStatus(request)}</td>` : ''}
-        <td class="row-actions"><div class="actions">${pullActions(request, slug, agent, badgeOf)}${pullMenu(slug, request.number, request.session?.id ?? null)}</div></td>
+        <td class="row-actions"><div class="actions">${pullActions(request, slug, agent, badgesOf)}${pullMenu(slug, request.number, request.session?.id ?? null)}</div></td>
       </tr>`
       })
       .join('')
@@ -1321,13 +1321,13 @@ export function createApp(deps: AppDeps): express.Express {
       changelogSeen(user, settings),
       status.working > 0 ? live.workingSessions(user.id) : Promise.resolve([]),
     ])
-    const badgeOf = await sessionBadges({ reviews, decisions: deps.decisions }, user.id, [
+    const badgesOf = await sessionBadges({ reviews, decisions: deps.decisions }, user.id, [
       ...sessions.map(prSessionSummary),
       ...[requestsFound, ownFound].flatMap(found =>
         found && !(found instanceof Error) ? found.rows.flatMap(row => row.session ?? []) : [],
       ),
     ])
-    const context = { agent: agentState, badgeOf, now }
+    const context = { agent: agentState, badgesOf, now }
     const requests = pullsList(
       'pull requests waiting for your review',
       'Nothing is waiting for your review.',
@@ -1361,7 +1361,7 @@ export function createApp(deps: AppDeps): express.Express {
       <tr>
         <td><a class="row-title" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">${escapeHtml(describeSession(session))}${isExample(session) ? ' <span class="badge">Example</span>' : ''}</a>
           <div class="row-meta">${sessionMeta(session, newestHeads, now)}</div></td>
-        <td class="row-actions"><div class="actions">${badgeHtml(badgeOf(prSessionSummary(session), false))}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">Open</a>${deleteSessionMenu(session.id)}</div></td>
+        <td class="row-actions"><div class="actions">${badgesHtml(badgesOf(prSessionSummary(session), false))}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">Open</a>${deleteSessionMenu(session.id)}</div></td>
       </tr>`,
       )
       .join('')
@@ -1840,7 +1840,7 @@ function pullActions(
   request: ReviewRequestRow,
   slug: string,
   agent: RowContext['agent'],
-  badgeOf: BadgeOf,
+  badgesOf: BadgesOf,
 ): string {
   const { reachable } = agent
   if (!request.session) {
@@ -1868,7 +1868,7 @@ function pullActions(
   const title = request.movedTo
     ? `Reviewed at ${session.headSha.slice(0, 7)}; opens on the current head, ${request.movedTo.slice(0, 7)}`
     : `Opens the session at ${session.headSha.slice(0, 7)}`
-  return `${badgeHtml(badgeOf(session, request.movedTo !== null))}${again}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener" title="${escapeHtml(title)}">Open</a>`
+  return `${badgesHtml(badgesOf(session, request.movedTo !== null))}${again}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener" title="${escapeHtml(title)}">Open</a>`
 }
 
 function createSessionButton(agentConnected: boolean): string {
@@ -1877,10 +1877,13 @@ function createSessionButton(agentConnected: boolean): string {
     : '<button type="submit" class="btn btn-secondary" title="No agent is connected yet. This creates a review session, which stays empty until you connect an agent and ask it to review">Create session</button>'
 }
 
-function badgeHtml(badge: SessionBadge | null): string {
-  return badge
-    ? `<span class="badge ${BADGE_CLASSES[badge.kind]}" title="${escapeHtml(badge.title)}">${escapeHtml(badge.label)}</span>`
-    : ''
+/** The state of a session, and next to it the answers the user has not seen. */
+function badgesHtml({ state, answers }: SessionBadges): string {
+  return `${state ? badgeHtml(state, BADGE_CLASSES[state.kind]) : ''}${answers ? badgeHtml(answers, 'badge-progress') : ''}`
+}
+
+function badgeHtml({ label, title }: BadgeText, className: string): string {
+  return `<span class="badge ${className}" title="${escapeHtml(title)}">${escapeHtml(label)}</span>`
 }
 
 const BADGE_CLASSES: Record<SessionBadgeKind, string> = {

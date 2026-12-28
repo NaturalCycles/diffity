@@ -129,7 +129,7 @@ export function CommentBubble(props: CommentBubbleProps) {
   }
 
   return (
-    <div className="px-1.5 py-1 first:pt-1.5 last:pb-1.5 group">
+    <div className="px-1.5 py-1 first:pt-1.5 last:pb-1.5 group" data-comment-id={comment.id}>
       <div className="bg-bg rounded-lg px-3 py-2.5">
         <div className="flex items-center gap-2 mb-1.5">
           <AuthorAvatar

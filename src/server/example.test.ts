@@ -11,6 +11,7 @@ import type {
   RepoInfoResponse,
   Tour,
 } from '../shared/api/index.js'
+import { unreadAnswer } from '../shared/review-items.js'
 import { EXAMPLE, examplePrMeta, isExample } from './example.js'
 import { MissingObjectError, Mirrors, runGit } from './git.js'
 import {
@@ -302,6 +303,12 @@ describe('the example on the server', () => {
       expect(
         new Set(steps.filter(step => step.kind === 'stop').map(step => step.filePath)),
       ).toEqual(new Set(changed.keys()))
+    })
+
+    it('should hold no answer the reader has not seen', async () => {
+      const { threads } = await content(reader, sid)
+      expect(threads.map(thread => thread.comments.length)).toContain(2)
+      expect(threads.filter(thread => unreadAnswer(thread) !== null)).toEqual([])
     })
 
     it('should still show its files and context after the mirror is deleted', async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { Comment } from '../components/comments/types.js'
 import { makeComment, makeThread } from '../test/wire.js'
 import {
@@ -6,6 +6,7 @@ import {
   alertLabel,
   answeredThreads,
   dropSeenAlerts,
+  isAnswerOnScreen,
   isThreadOnScreen,
   overlaps,
 } from './answer-alerts.js'
@@ -191,21 +192,70 @@ describe('tab badge text', () => {
   })
 })
 
-describe('isThreadOnScreen', () => {
-  function rect(top: number, bottom: number) {
-    return {
-      top,
-      bottom,
-      left: 0,
-      right: 0,
-      width: 0,
-      height: bottom - top,
-      x: 0,
-      y: top,
-      toJSON: () => ({}),
-    }
+function rect(top: number, bottom: number) {
+  return {
+    top,
+    bottom,
+    left: 0,
+    right: 0,
+    width: 0,
+    height: bottom - top,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
   }
+}
 
+describe('isAnswerOnScreen', () => {
+  // The answer shows from 100 to 600: a header covers it above, and the buttons of the item below.
+  it.each([
+    { name: 'a short answer in view', top: 300, bottom: 360, seen: true },
+    { name: 'a short answer down to the buttons', top: 540, bottom: 600, seen: true },
+    { name: 'a short answer partly behind the buttons', top: 550, bottom: 610, seen: false },
+    { name: 'a short answer partly behind the header', top: 90, bottom: 150, seen: false },
+    { name: 'a long answer whose first lines show', top: 520, bottom: 1500, seen: true },
+    { name: 'a long answer of which one line shows', top: 570, bottom: 1500, seen: false },
+    { name: 'a long answer that fills the view', top: -500, bottom: 1500, seen: true },
+    { name: 'an answer behind the buttons', top: 620, bottom: 680, seen: false },
+    { name: 'an answer behind the header', top: 20, bottom: 90, seen: false },
+    { name: 'an answer scrolled out sideways', top: 300, bottom: 360, left: -900, seen: false },
+    { name: 'an answer that is not laid out', top: 0, bottom: 0, seen: false },
+  ])('should be $seen for $name', ({ top, bottom, left = 0, seen }) => {
+    document.body.innerHTML = '<div data-comment-id="a"><p>Yes.</p></div>'
+    const answer = document.querySelector('[data-comment-id="a"]')
+    if (!answer) {
+      throw new Error('No answer in the fixture')
+    }
+    answer.getBoundingClientRect = () => ({ ...rect(top, bottom), left })
+    document.elementFromPoint = (x, y) =>
+      x >= 0 && y >= 100 && y < 600 ? answer.querySelector('p') : document.body
+    expect(isAnswerOnScreen('a')).toBe(seen)
+  })
+
+  it.each([
+    { name: 'below the window', top: 5000, looks: 0 },
+    { name: 'above the window', top: -90_000, looks: 0 },
+    { name: 'around the window, behind something', top: -40_000, looks: window.innerHeight / 8 },
+  ])('should look inside the window only for a very long answer $name', ({ top, looks }) => {
+    document.body.innerHTML = '<div data-comment-id="a"></div>'
+    const answer = document.querySelector('[data-comment-id="a"]')
+    if (!answer) {
+      throw new Error('No answer in the fixture')
+    }
+    answer.getBoundingClientRect = () => rect(top, top + 80_000)
+    const elementFromPoint = vi.fn<Document['elementFromPoint']>(() => document.body)
+    document.elementFromPoint = elementFromPoint
+    expect(isAnswerOnScreen('a')).toBe(false)
+    expect(elementFromPoint).toHaveBeenCalledTimes(looks)
+  })
+
+  it('should be false for an answer that is not rendered, as in a collapsed thread', () => {
+    document.body.innerHTML = '<div data-thread-id="t1">2 comments</div>'
+    expect(isAnswerOnScreen('a')).toBe(false)
+  })
+})
+
+describe('isThreadOnScreen', () => {
   function mountThread(
     scroller: { top: number; bottom: number },
     thread: { top: number; bottom: number },

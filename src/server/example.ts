@@ -303,7 +303,9 @@ export async function fillExample(
         kind: 'aside',
         stepId: step.id,
       })
-      await reviews.addReply(userId, thread.id, answer, AGENT, 'aside')
+      const reply = await reviews.addReply(userId, thread.id, answer, AGENT, 'aside')
+      // The reader asked nothing themself, so nothing waits for them to read it.
+      await reviews.markAnswerSeen(userId, thread.id, reply.id)
     }
   }
   for (const step of INTERFACES) {

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CommentThread, ReviewRun } from '../shared/api/index.js'
+import { unreadAnswer } from '../shared/review-items.js'
 import type { Db } from './db.js'
 import { REVIEW_STALE_MS } from './live.js'
 import { AmbiguousIdError, Reviews, reviewRun } from './reviews.js'
@@ -167,6 +168,46 @@ describe('threads', () => {
     expect(after.comments.map(c => c.body)).toEqual(['Finding', 'Fixed it', 'Noted', 'Not fixed'])
     expect(after.comments[2].kind).toBe('aside')
     expect(await reviews.threadsForSession(alice, session.id, 'resolved')).toEqual([])
+  })
+
+  it('should mark an answer as seen for its owner only, never back to an older one, and not as an update of the session', async () => {
+    const { id } = await thread()
+    const other = await thread()
+    await reviews.addReply(alice, id, 'Why?', { name: 'Alice', type: 'user' }, 'aside')
+    const first = await reviews.addReply(alice, id, 'Because.', agent, 'aside')
+    const second = await reviews.addReply(alice, id, 'And more.', agent, 'aside')
+
+    async function seen(): Promise<string | null | undefined> {
+      return (await reviews.getThread(alice, id))?.seenCommentId
+    }
+
+    await db.query(
+      "UPDATE threads SET created_at = '2026-01-01T00:00:00Z', updated_at = '2026-01-01T00:00:00Z'",
+    )
+    const [before] = await reviews.listSessions(alice)
+    expect(await seen()).toBeNull()
+
+    await reviews.markAnswerSeen(bob, id, first.id)
+    await reviews.markAnswerSeen(alice, other.id, first.id)
+    await reviews.markAnswerSeen(alice, id, 'missing')
+    expect(await seen()).toBeNull()
+    expect((await reviews.getThread(alice, other.id))?.seenCommentId).toBeNull()
+
+    await reviews.markAnswerSeen(alice, id, second.id)
+    await reviews.markAnswerSeen(alice, id, first.id)
+    expect(await seen()).toBe(second.id)
+    expect((await reviews.getThread(alice, id))?.updatedAt).toBe('2026-01-01T00:00:00Z')
+    expect(await reviews.listSessions(alice)).toEqual([before])
+  })
+
+  it('should not call an older answer unread once the one seen last is deleted', async () => {
+    const { id } = await thread()
+    await reviews.addReply(alice, id, 'Why?', { name: 'Alice', type: 'user' }, 'aside')
+    const first = await reviews.addReply(alice, id, 'Because.', agent, 'aside')
+    const second = await reviews.addReply(alice, id, 'And more.', agent, 'aside')
+    await reviews.markAnswerSeen(alice, id, second.id)
+    await reviews.deleteComment(alice, second.id)
+    expect((await reviews.getThread(alice, id))?.seenCommentId).toBe(first.id)
   })
 
   it('takes the thread away with its last comment', async () => {
@@ -415,6 +456,22 @@ describe('carrying a review to a newer head', () => {
 
     const own = await thread(alice, second.id)
     expect((await reviews.getThread(alice, own.id))?.carried).toBe(false)
+  })
+
+  it('should keep which answers were seen', async () => {
+    const first = await reviewed('1')
+    const [read, unread] = [await thread(alice, first.id), await thread(alice, first.id)]
+    for (const { id } of [read, unread]) {
+      await reviews.addReply(alice, id, 'Why?', { name: 'Alice', type: 'user' }, 'aside')
+    }
+    const answer = await reviews.addReply(alice, read.id, 'Because.', agent, 'aside')
+    await reviews.addReply(alice, unread.id, 'Because.', agent, 'aside')
+    await reviews.markAnswerSeen(alice, read.id, answer.id)
+
+    const second = await at('2')
+    await reviews.moveOpenWork(alice, [first.id], second.id)
+    const carried = await reviews.threadsForSession(alice, second.id)
+    expect(carried.map(moved => unreadAnswer(moved)?.body ?? null)).toEqual([null, 'Because.'])
   })
 
   it('keeps the head of the last finished review across hops with no review in between', async () => {

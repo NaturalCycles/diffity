@@ -26,6 +26,9 @@ afterEach(async () => {
   }
 })
 
+/** The migration that adds the mark of the answer seen last. */
+const SEEN_ANSWERS = 18
+
 describe('migrations', () => {
   it('creates every table once, and a reopened database applies nothing twice', async () => {
     dir = tempDir('db')
@@ -81,6 +84,29 @@ describe('migrations', () => {
     ).rejects.toThrow('Migration 4 failed')
     expect(await schemaVersion(db)).toBe(2)
     expect(await db.query("SELECT tablename FROM pg_tables WHERE tablename = 'u'")).toEqual([])
+  })
+
+  it('should count every answer that exists before the marks do as seen', async () => {
+    db = await openPglite('memory://')
+    await migrate(
+      db,
+      MIGRATIONS.filter(migration => migration.version < SEEN_ANSWERS),
+    )
+    await db.exec(`
+      INSERT INTO users (id, email, name, created_at) VALUES ('u', 'u@example.com', 'U', '');
+      INSERT INTO repos (id, owner, name) OVERRIDING SYSTEM VALUE VALUES (1, 'acme', 'widgets');
+      INSERT INTO sessions (id, user_id, repo_id, kind, base_sha, head_sha, created_at) VALUES ('s', 'u', 1, 'shas', 'a', 'b', '');
+      INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, status, created_at, updated_at)
+        VALUES ('answered', 'u', 's', 'a.ts', 'new', 1, 1, 'open', '', ''), ('finding', 'u', 's', 'a.ts', 'new', 2, 2, 'open', '', '');
+      INSERT INTO comments (id, user_id, thread_id, author_name, author_type, body, created_at)
+        VALUES ('question', 'u', 'answered', 'U', 'user', '', ''), ('first', 'u', 'finding', 'Agent', 'agent', '', ''),
+               ('answer', 'u', 'answered', 'Agent', 'agent', '', '');
+    `)
+    await migrate(db)
+    expect(await db.query('SELECT id, seen_comment_id FROM threads ORDER BY id')).toEqual([
+      { id: 'answered', seen_comment_id: 'answer' },
+      { id: 'finding', seen_comment_id: 'first' },
+    ])
   })
 
   it('allows only the known tour step kinds, a stop by default', async () => {

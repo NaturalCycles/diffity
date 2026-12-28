@@ -94,5 +94,10 @@ export interface CommentThread {
    * step. The step may have been removed since, such as when the agent rewrote the walkthrough.
    */
   stepId: string | null
+  /**
+   * The answer the owner of the session has seen last, or null when they have seen none. Absent for
+   * a guest, who is not told what the owner has read.
+   */
+  seenCommentId?: string | null
   comments: Comment[]
 }

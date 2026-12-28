@@ -10,6 +10,7 @@ import { CommentBubble } from '../comments/comment-bubble.js'
 import { CommentForm } from '../comments/comment-form.js'
 import { DEFAULT_AUTHOR } from '../comments/types.js'
 import { MarkdownContent } from '../layout/markdown-content.js'
+import { AnswerLink } from './answer-link.js'
 import { ChangeBadge } from './change-badge.js'
 import { EarlierWording } from './changes-screen.js'
 import { CodeExcerpt } from './code-excerpt.js'
@@ -28,6 +29,8 @@ interface FindingCardProps {
   onSaveDraft: () => void
   asking: boolean
   onAskingChange: (asking: boolean) => void
+  /** The agent's answer in the thread to lead the reader to, by comment id, or null. */
+  agentAnswer: string | null
   /** What the reader answered on the finding, or null while it is still to decide. */
   answer: KnownAnswer | null
   onUndo: () => void
@@ -48,6 +51,7 @@ export function FindingCard(props: FindingCardProps) {
     onSaveDraft,
     asking,
     onAskingChange,
+    agentAnswer,
     answer,
     onUndo,
     onKeep,
@@ -88,6 +92,7 @@ export function FindingCard(props: FindingCardProps) {
           <SeverityChip severity={finding.severity} rank={finding.rank} />
           {item.change && <ChangeBadge change={item.change} />}
           <span className="font-mono text-xs text-text-secondary break-all">{thread.filePath}</span>
+          {agentAnswer !== null && <AnswerLink commentId={agentAnswer} />}
         </div>
         <h1 className="text-2xl font-bold leading-tight text-text">
           {finding.title || thread.filePath}
@@ -116,6 +121,7 @@ export function FindingCard(props: FindingCardProps) {
       {first && (
         <CommentEditor
           label={`Comment as it will appear on ${lines}`}
+          commentId={first.id}
           body={first.body}
           draft={draft}
           onDraftChange={onDraftChange}
@@ -192,6 +198,7 @@ export function FindingCard(props: FindingCardProps) {
 
 interface CommentEditorProps {
   label: string
+  commentId: string
   body: string
   draft: string | null
   onDraftChange: (body: string | null) => void
@@ -199,7 +206,7 @@ interface CommentEditorProps {
 }
 
 function CommentEditor(props: CommentEditorProps) {
-  const { label, body, draft, onDraftChange, onSave } = props
+  const { label, commentId, body, draft, onDraftChange, onSave } = props
   const readOnly = useReadOnly()
   const shown = draft ?? body
   const changed = shown.trim() !== body.trim() && shown.trim() !== ''
@@ -236,7 +243,7 @@ function CommentEditor(props: CommentEditorProps) {
   }, [shown])
 
   return (
-    <section className="flex flex-col gap-2 max-w-4xl">
+    <section className="flex flex-col gap-2 max-w-4xl" data-comment-id={commentId}>
       <label className="flex flex-col gap-2">
         <span className="text-xs font-semibold text-text-secondary">{label}</span>
         <textarea

@@ -3,6 +3,7 @@ import type { Tour, TourStep } from '../../shared/api/index.js'
 import { makeComment, makeThread } from '../test/wire.js'
 import { buildFindings } from './findings.js'
 import {
+  agentAnswers,
   answerChanges,
   answerTo,
   asidesAt,
@@ -292,6 +293,59 @@ describe('questionOn', () => {
     const second = step('d2', 3, 'decision')
     const steps = stepThreads([first, second], [tour([first, second])])
     expect(questionOn(first, threads, steps)).toBe(expected)
+  })
+})
+
+describe('agentAnswers', () => {
+  function conversation(id: string, overrides: Parameters<typeof makeThread>[0] = {}) {
+    return makeThread({
+      id,
+      filePath: 'a.ts',
+      comments: [
+        makeComment({ id: `${id}-q`, kind: 'aside', author: { name: 'You', type: 'user' } }),
+        makeComment({ id: `${id}-a`, kind: 'aside' }),
+      ],
+      ...overrides,
+    })
+  }
+
+  it('should list the answers of the items in the flow’s order, and then those that belong to none', () => {
+    const [finding] = findings
+    const asked = {
+      ...finding.thread,
+      comments: [...finding.thread.comments, ...conversation('finding').comments],
+    }
+    const threads = [
+      conversation('stop', { stepId: 's1' }),
+      conversation('elsewhere', { startLine: 90, endLine: 90 }),
+      conversation('general', { filePath: '__general__' }),
+      asked,
+      conversation('interface', { stepId: 'i1' }),
+      conversation('decision', { stepId: 'd2' }),
+      conversation('decision-lines', { startLine: 3, endLine: 4 }),
+      makeThread({ id: 'waiting', stepId: 'd2', comments: [conversation('w').comments[0]] }),
+    ]
+    const items = buildFlowItems([{ ...finding, thread: asked }], walkthrough, [
+      'decision',
+      'finding',
+      'interface',
+    ])
+    const steps = stepThreads(
+      items.flatMap(item => (item.step ? [item.step] : [])),
+      [walkthrough],
+    )
+
+    expect(
+      agentAnswers(items, threads, steps).map(({ commentId, itemKey }) => [commentId, itemKey]),
+    ).toEqual([
+      ['decision-a', 'step:d2'],
+      ['decision-lines-a', 'step:d2'],
+      ['finding-a', `finding:${asked.id}`],
+      ['interface-a', 'step:i1'],
+      ['stop-a', null],
+      ['elsewhere-a', null],
+      ['general-a', null],
+    ])
   })
 })
 

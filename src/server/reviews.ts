@@ -146,6 +146,7 @@ interface ThreadRow {
   recheck_head_sha: string | null
   revised_head_sha: string | null
   tour_step_id: string | null
+  seen_comment_id: string | null
   created_at: string
   updated_at: string
   /** The head of the session the thread is in, joined in for `carried` and `recheck`. */
@@ -382,6 +383,7 @@ function rowToThread(row: ThreadRow, comments: Comment[]): CommentThread {
     recheck: recheckOf(row),
     revision: row.revised_head_sha,
     stepId: row.tour_step_id,
+    seenCommentId: row.seen_comment_id,
     comments,
   }
 }
@@ -1047,7 +1049,7 @@ export class Reviews {
     return rows.map(row => rowToThread(row, comments.get(row.id) ?? []))
   }
 
-  /** What there is to decide in each of the user's sessions, loaded for all of them at once. */
+  /** What there is to decide and to read in each of the user's sessions, loaded for all of them at once. */
   async reviewFacts(userId: string, sessionIds: string[]): Promise<Map<string, ReviewFacts>> {
     const facts = new Map<string, ReviewFacts>(
       sessionIds.map(id => [id, { threads: [], activeTour: null }]),
@@ -1055,7 +1057,7 @@ export class Reviews {
     if (sessionIds.length === 0) {
       return facts
     }
-    const [threads, tours] = await Promise.all([
+    const [threads, comments, tours] = await Promise.all([
       this.db.query<
         Pick<
           ThreadRow,
@@ -1066,15 +1068,16 @@ export class Reviews {
           | 'submitted_at'
           | 'github_comment_id'
           | 'revised_head_sha'
-        > & { author_type: string; created_at: string | null }
+          | 'seen_comment_id'
+        >
       >(
-        `SELECT t.id, t.session_id, t.file_path, t.status, t.submitted_at, t.github_comment_id, t.revised_head_sha,
-                c.author_type, c.created_at
-           FROM threads t LEFT JOIN LATERAL (
-             SELECT author_type, created_at FROM comments
-              WHERE thread_id = t.id AND kind = 'review' ORDER BY seq LIMIT 1
-           ) c ON true
-          WHERE t.user_id = $1 AND t.session_id = ANY($2)`,
+        `SELECT id, session_id, file_path, status, submitted_at, github_comment_id, revised_head_sha, seen_comment_id
+           FROM threads WHERE user_id = $1 AND session_id = ANY($2)`,
+        [userId, sessionIds],
+      ),
+      this.db.query<Pick<CommentRow, 'id' | 'thread_id' | 'author_type' | 'kind' | 'created_at'>>(
+        `SELECT c.id, c.thread_id, c.author_type, c.kind, c.created_at FROM comments c JOIN threads t ON t.id = c.thread_id
+          WHERE t.user_id = $1 AND t.session_id = ANY($2) ORDER BY c.seq ASC`,
         [userId, sessionIds],
       ),
       this.db.query<{ id: string; sessionId: string; createdAt: string }>(
@@ -1083,6 +1086,7 @@ export class Reviews {
         [userId, sessionIds],
       ),
     ])
+    const commentsByThread = Map.groupBy(comments, comment => comment.thread_id)
     for (const row of threads) {
       facts.get(row.session_id)?.threads.push({
         id: row.id,
@@ -1091,16 +1095,13 @@ export class Reviews {
         submittedAt: row.submitted_at,
         githubCommentId: row.github_comment_id,
         revision: row.revised_head_sha,
-        comments:
-          row.created_at === null
-            ? []
-            : [
-                {
-                  kind: 'review',
-                  author: { type: authorType(row.author_type) },
-                  createdAt: row.created_at,
-                },
-              ],
+        seenCommentId: row.seen_comment_id,
+        comments: (commentsByThread.get(row.id) ?? []).map(comment => ({
+          id: comment.id,
+          kind: isCommentKind(comment.kind) ? comment.kind : 'review',
+          author: { type: authorType(comment.author_type) },
+          createdAt: comment.created_at,
+        })),
       })
     }
     const stepsByTour = new Map<string, StepFacts[]>()
@@ -1152,6 +1153,19 @@ export class Reviews {
     })
     return rowToComment(
       (await this.db.one<CommentRow>('SELECT * FROM comments WHERE id = $1', [id]))!,
+    )
+  }
+
+  /**
+   * Keeps that the user has seen this answer in their thread, unless they have seen a later one, as
+   * in another tab. It is a read, so the session does not count as updated.
+   */
+  async markAnswerSeen(userId: string, threadId: string, commentId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE threads t SET seen_comment_id = c.id FROM comments c
+        WHERE t.id = $1 AND t.user_id = $2 AND c.id = $3 AND c.thread_id = t.id
+          AND NOT EXISTS (SELECT 1 FROM comments s WHERE s.id = t.seen_comment_id AND s.seq > c.seq)`,
+      [threadId, userId, commentId],
     )
   }
 
@@ -1371,7 +1385,11 @@ export class Reviews {
     })
   }
 
-  /** The last comment of a thread takes the thread with it: an empty thread renders as nothing. */
+  /**
+   * The last comment of a thread takes the thread with it: an empty thread renders as nothing. When
+   * the answer seen last is deleted, the comment before it takes its place, so that no older answer
+   * counts as unread.
+   */
   async deleteComment(userId: string, commentId: string): Promise<void> {
     await this.db.transaction(async tx => {
       await touchSession(
@@ -1380,11 +1398,17 @@ export class Reviews {
         'SELECT t.session_id FROM comments c JOIN threads t ON t.id = c.thread_id WHERE c.id = $1',
         commentId,
       )
-      const deleted = await tx.one<{ thread_id: string }>(
-        'DELETE FROM comments WHERE id = $1 AND user_id = $2 RETURNING thread_id',
+      const deleted = await tx.one<{ thread_id: string; seq: number }>(
+        'DELETE FROM comments WHERE id = $1 AND user_id = $2 RETURNING thread_id, seq',
         [commentId, userId],
       )
       if (deleted) {
+        await tx.query(
+          `UPDATE threads SET seen_comment_id =
+             (SELECT id FROM comments WHERE thread_id = $1 AND seq < $2 ORDER BY seq DESC LIMIT 1)
+            WHERE id = $1 AND user_id = $3 AND seen_comment_id = $4`,
+          [deleted.thread_id, deleted.seq, userId, commentId],
+        )
         await tx.query(
           'DELETE FROM threads WHERE id = $1 AND user_id = $2 AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = $1)',
           [deleted.thread_id, userId],
@@ -1662,10 +1686,12 @@ async function copyThreads(
   )
   // The two reads are separate statements. A thread deleted or created between them has no comments here and is
   // left out, so the copy never holds an empty thread.
-  const withComments = new Set(comments.map(comment => comment.thread_id))
+  const lastComments = new Map(comments.map(comment => [comment.thread_id, comment.id]))
   const newIds = new Map<string, string>()
+  const newCommentIds = new Map(comments.map(comment => [comment.id, randomUUID()]))
   for (const thread of threads) {
-    if (!withComments.has(thread.id)) {
+    const lastComment = lastComments.get(thread.id)
+    if (lastComment === undefined) {
       continue
     }
     const id = randomUUID()
@@ -1678,8 +1704,8 @@ async function copyThreads(
       `INSERT INTO threads (id, user_id, session_id, file_path, side, start_line, end_line, status, anchor_content,
          submitted_at, submitted_review_url, submitted_head_sha, submitted_body, github_comment_id,
          carried_head_sha, recheck_verdict, recheck_note, recheck_previous_body, recheck_head_sha, revised_head_sha,
-         tour_step_id, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
+         tour_step_id, seen_comment_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
       [
         id,
         to.userId,
@@ -1702,6 +1728,8 @@ async function copyThreads(
         thread.recheck_head_sha,
         thread.revised_head_sha,
         thread.tour_step_id === null ? null : (stepIds.get(thread.tour_step_id) ?? null),
+        // The questions were the owner's, so no answer in the copy waits for the copier.
+        newCommentIds.get(lastComment),
         thread.created_at,
         thread.updated_at,
       ],
@@ -1716,7 +1744,7 @@ async function copyThreads(
       `INSERT INTO comments (id, user_id, thread_id, author_name, author_type, body, kind, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
-        randomUUID(),
+        newCommentIds.get(comment.id),
         to.userId,
         threadId,
         comment.author_name,

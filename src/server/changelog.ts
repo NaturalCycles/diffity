@@ -12,6 +12,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 56,
+    date: '2026-12-28',
+    title: 'Answers you have not read',
+    text: 'When the agent answers a question after you have left, the Sessions page, the Brief, and the list of steps say so until you have read the answer. The step it belongs to has a link that takes you to it.',
+  },
+  {
     id: 55,
     date: '2026-12-28',
     title: 'Your progress on Sessions',

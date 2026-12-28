@@ -6,6 +6,7 @@ import { CommentBubble } from '../comments/comment-bubble.js'
 import { CommentForm } from '../comments/comment-form.js'
 import type { CommentThread } from '../comments/types.js'
 import { MarkdownContent } from '../layout/markdown-content.js'
+import { AnswerLink } from './answer-link.js'
 import { CodeExcerpt } from './code-excerpt.js'
 import { FlowButton } from './flow-button.js'
 import { ItemActions, ItemDecision, ItemForm } from './item-actions.js'
@@ -24,6 +25,8 @@ interface StepCardProps {
   onAsk: (body: string) => Promise<void>
   /** The questions to the agent on the step's lines, with its answers. */
   conversation: CommentThread[]
+  /** The agent's answer in the conversation to lead the reader to, by comment id, or null. */
+  agentAnswer: string | null
   /** What the reader answered on the step, or null while it is still to decide. */
   answer: KnownAnswer | null
   /** The text of the reader's question to the author about the step, while its comment exists. */
@@ -50,6 +53,7 @@ export function StepCard(props: StepCardProps) {
     onAskingChange,
     onAsk,
     conversation,
+    agentAnswer,
     answer,
     question,
     onUndo,
@@ -75,9 +79,12 @@ export function StepCard(props: StepCardProps) {
       aria-label={decision ? 'Decision' : 'Interface change'}
     >
       <header className="flex flex-col gap-3">
-        <div className="text-xs text-text-secondary">
-          {decision ? 'Decision' : 'Interface change'} ·{' '}
-          <span className="font-mono break-all">{step.filePath}</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
+          <span>
+            {decision ? 'Decision' : 'Interface change'} ·{' '}
+            <span className="font-mono break-all">{step.filePath}</span>
+          </span>
+          {agentAnswer !== null && <AnswerLink commentId={agentAnswer} />}
         </div>
         <h1 className="text-2xl font-bold leading-tight text-text">{item.title}</h1>
         {step.body && (

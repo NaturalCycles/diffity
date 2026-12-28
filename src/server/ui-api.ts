@@ -10,6 +10,7 @@ import {
   parsePullCommentsRequest,
   parseReplyRequest,
   parseReviewSubmission,
+  parseSeenAnswerRequest,
   parseUpdateThreadStatusRequest,
   THREAD_STATUSES,
 } from '../shared/api/index.js'
@@ -330,7 +331,7 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.get(
     '/threads',
-    handle(async ({ session }, req, res) => {
+    handle(async ({ session, access }, req, res) => {
       if (!sessionMatches(res, session, req.query['session'])) {
         return
       }
@@ -342,7 +343,8 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         fail(res, 400, `status must be one of: ${THREAD_STATUSES.join(', ')}`)
         return
       }
-      res.json(await reviews.threadsForSession(session.userId, session.id, status))
+      const threads = await reviews.threadsForSession(session.userId, session.id, status)
+      res.json(access === 'guest' ? threads.map(withoutSeen) : threads)
     }),
   )
 
@@ -430,6 +432,19 @@ export function uiApiRouter(deps: UiApiDeps): Router {
         body.summary,
         body.summary ? { name: 'System', type: 'user' } : undefined,
       )
+      res.json({ ok: true })
+    }),
+  )
+
+  router.patch(
+    '/threads/:id/seen',
+    handle(async (scoped, req, res) => {
+      const thread = await threadInSession(res, scoped, String(req.params['id']))
+      const body = thread && parsed(res, parseSeenAnswerRequest(req.body))
+      if (!thread || !body) {
+        return
+      }
+      await reviews.markAnswerSeen(scoped.user.id, thread.id, body.commentId)
       res.json({ ok: true })
     }),
   )
@@ -594,6 +609,11 @@ export function uiApiRouter(deps: UiApiDeps): Router {
 
   router.use((_req: Request, res: Response) => fail(res, 404, 'Not found'))
   return router
+}
+
+/** A guest is not told which answers the owner has read. */
+function withoutSeen(thread: CommentThread): CommentThread {
+  return { ...thread, seenCommentId: undefined }
 }
 
 function statusOf(err: unknown): number {

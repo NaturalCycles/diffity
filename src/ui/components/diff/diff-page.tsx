@@ -22,6 +22,7 @@ import { useReviewThreads } from '../../hooks/use-review-threads.js'
 import { useTabBadge } from '../../hooks/use-tab-badge.js'
 import { useTheme } from '../../hooks/use-theme.js'
 import { useTours } from '../../hooks/use-tours.js'
+import { useUnreadAnswers } from '../../hooks/use-unread-answers.js'
 import { useViewedFiles } from '../../hooks/use-viewed-files.js'
 import { useWrapLines } from '../../hooks/use-wrap-lines.js'
 import {
@@ -127,6 +128,8 @@ export function DiffPage() {
     isThreadOnScreen,
   )
   useTabBadge(answerAlerts.unseenWhileHidden)
+  // The marks are the owner's too.
+  const unreadAnswers = useUnreadAnswers(reviewsEnabled && !readOnly ? serverThreads : undefined)
   const liveStatus = useQuery(liveStatusOptions(sessionId)).data
   const agentListening = !!liveStatus?.listening
   const agentCalled = !agentListening && !!liveStatus?.calledAt
@@ -864,6 +867,7 @@ export function DiffPage() {
                         info={info}
                         sessionId={sessionId}
                         threads={threads}
+                        unreadAnswers={unreadAnswers}
                         tours={tours}
                         queue={queue}
                         viewedFiles={reviewedFiles}
