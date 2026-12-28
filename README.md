@@ -139,18 +139,19 @@ then **Open**. The state is **New commits** when the pull request moved past the
 everything is decided in a review of an earlier commit and no agent was asked about the newer ones,
 **Reviewing** or **Not picked up** until the agent is done, and then how far the user is: **Ready to
 read**, **3 of 12 decided**, **Ready to post**, or what was posted (**Approved**, **Changes
-requested**, **Comments posted**, or **Sent to GitHub**). Without a session, one button creates it
-(**Review** when an agent can be reached, which also asks for the review, else **Create session**);
-the first session on a repository clones it, which can take half a minute. Below it the page lists
-the user's own open pull requests. On **Settings** the user filters the review list: titles
-containing any of a list of patterns (one per line, ignoring case) are left out, and drafts are
-unless they tick **List drafts too**. Both lists leave out the repositories the user skips and the
-pull requests they hide: the `⋯` menu at the end of a row has **Hide this pull request** and **Skip
-repository owner/name**, and Settings lists every repository seen in the two lists with a checkbox
-(unchecked is skipped) and the hidden pull requests with **Show again**. The note under a list, "N
-hidden by your filters" for what the user's own filters left out and "N drafts hidden" for drafts
-left out by default, links there. The `list_review_requests` tool answers the same filtered list, so
-an agent can be asked to review what is waiting.
+requested**, **Comments posted**, or **Sent to GitHub**). A finding or comment added after the post
+counts again until it is decided and posted. Without a session, one button creates it (**Review**
+when an agent can be reached, which also asks for the review, else **Create session**); the first
+session on a repository clones it, which can take half a minute. Below it the page lists the user's
+own open pull requests. On **Settings** the user filters the review list: titles containing any of a
+list of patterns (one per line, ignoring case) are left out, and drafts are unless they tick **List
+drafts too**. Both lists leave out the repositories the user skips and the pull requests they hide:
+the `⋯` menu at the end of a row has **Hide this pull request** and **Skip repository owner/name**,
+and Settings lists every repository seen in the two lists with a checkbox (unchecked is skipped) and
+the hidden pull requests with **Show again**. The note under a list, "N hidden by your filters" for
+what the user's own filters left out and "N drafts hidden" for drafts left out by default, links
+there. The `list_review_requests` tool answers the same filtered list, so an agent can be asked to
+review what is waiting.
 
 Below the lists, **Your review sessions** shows each session with the same state, the commit it is
 of, "older commit" when there is a newer session of the pull request, and when it was last updated:

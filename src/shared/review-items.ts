@@ -98,6 +98,11 @@ function hasLeftDecided(thread: ThreadFacts): boolean {
   )
 }
 
+/** An open comment on the code, of the agent or the reader, that is not on the pull request. */
+export function isUnposted(thread: ThreadFacts): boolean {
+  return thread.status === 'open' && originOf(thread) === 'local' && findingComment(thread) !== null
+}
+
 /** A finding not on the pull request yet, so the reader keeps or dismisses it. */
 export function isToDecide(finding: { origin: FindingOrigin }): boolean {
   return finding.origin === 'local'

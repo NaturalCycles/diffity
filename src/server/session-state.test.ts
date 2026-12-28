@@ -125,6 +125,21 @@ describe('sessionBadge', () => {
       state: { decided: 11, posted: 'APPROVE', newSincePost: true },
       expected: { kind: 'in-progress', label: '11 of 12 decided' },
     },
+    {
+      name: 'something new came after the post and is decided',
+      state: { decided: 12, posted: 'APPROVE', newSincePost: true },
+      expected: { kind: 'ready-to-post', label: 'Ready to post' },
+    },
+    {
+      name: 'the reader wrote a comment after they approved a review without any item',
+      state: { total: 0, posted: 'APPROVE', newSincePost: true },
+      expected: { kind: 'ready-to-post', label: 'Ready to post' },
+    },
+    {
+      name: 'the reader wrote a comment after they posted on commits no agent reviewed',
+      state: { carried: true, review: 'none', decided: 12, posted: 'COMMENT', newSincePost: true },
+      expected: { kind: 'ready-to-post', label: 'Ready to post' },
+    },
   ] satisfies {
     name: string
     state: Partial<SessionState>
@@ -136,6 +151,7 @@ describe('sessionBadge', () => {
 })
 
 describe('the reader’s progress on the server', () => {
+  const AFTER_THE_POST = '2099-01-01T00:00:00.000Z'
   let fixture: Fixture
   let github: FakeGitHub
   let server: TestServer
@@ -245,9 +261,54 @@ describe('the reader’s progress on the server', () => {
         prepare: async ({ keys }) => {
           await decide(alice, sid, keys)
           await posted('APPROVE')
-          await finding(sid, { createdAt: '2099-01-01T00:00:00.000Z' })
+          await finding(sid, { createdAt: AFTER_THE_POST })
         },
         badge: 'progress: 4 of 5 decided',
+      },
+      {
+        name: 'a finding that came after the post and was kept',
+        prepare: async ({ keys }) => {
+          await decide(alice, sid, keys)
+          await posted('APPROVE')
+          const id = await finding(sid, { createdAt: AFTER_THE_POST })
+          await decide(alice, sid, [`finding:${id}`, `kept:finding:${id}`])
+        },
+        badge: 'progress: Ready to post',
+      },
+      {
+        name: 'a comment the reader wrote after the post',
+        prepare: async ({ keys }) => {
+          await decide(alice, sid, keys)
+          await posted('APPROVE')
+          await finding(sid, {
+            createdAt: AFTER_THE_POST,
+            author: { name: 'alice', type: 'user' },
+          })
+        },
+        badge: 'progress: Ready to post',
+      },
+      {
+        name: 'a finding that came after the post and was marked not a problem',
+        prepare: async ({ keys }) => {
+          await decide(alice, sid, keys)
+          await posted('APPROVE')
+          const id = await finding(sid, { createdAt: AFTER_THE_POST })
+          await server.db.query("UPDATE threads SET status = 'dismissed' WHERE id = $1", [id])
+        },
+        badge: 'done: Approved',
+      },
+      {
+        name: 'a question to the agent after the post',
+        prepare: async ({ keys }) => {
+          await decide(alice, sid, keys)
+          await posted('APPROVE')
+          await finding(sid, {
+            createdAt: AFTER_THE_POST,
+            author: { name: 'alice', type: 'user' },
+            kind: 'aside',
+          })
+        },
+        badge: 'done: Approved',
       },
     ] satisfies {
       name: string

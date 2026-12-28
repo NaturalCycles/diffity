@@ -1,5 +1,5 @@
 import type { PostedReviewEvent, ReviewState } from '../shared/api/index.js'
-import { itemsToDecide, reviewProgress } from '../shared/review-items.js'
+import { isUnposted, itemsToDecide, reviewProgress } from '../shared/review-items.js'
 import type { PartProgress } from '../shared/review-items.js'
 import type { Decisions } from './decisions.js'
 import type { PrSessionSummary, Reviews } from './reviews.js'
@@ -12,7 +12,7 @@ export interface SessionState extends PartProgress {
   /** The review is of an older head; no agent was asked about the commits since. */
   carried: boolean
   posted: PostedReviewEvent | null
-  /** Something undecided was added after the last review was posted from the session. */
+  /** Something added after the last review was posted from the session is still to decide or to post. */
   newSincePost: boolean
 }
 
@@ -50,6 +50,11 @@ export async function sessionBadges(
     const decided = new Set(decisions.get(session.id))
     const parts = Object.values(reviewProgress(threads, activeTour, decided))
     const posted = session.postedReview
+
+    function isNew({ createdAt }: { createdAt: string }): boolean {
+      return posted !== null && createdAt > posted.at
+    }
+
     return sessionBadge({
       review: session.review,
       moved,
@@ -58,9 +63,9 @@ export async function sessionBadges(
       total: parts.reduce((sum, part) => sum + part.total, 0),
       decided: parts.reduce((sum, part) => sum + part.decided, 0),
       newSincePost:
-        posted !== null &&
+        threads.some(thread => isNew(thread) && isUnposted(thread)) ||
         itemsToDecide(threads, activeTour).some(
-          item => !decided.has(item.decidedKey) && item.createdAt > posted.at,
+          item => isNew(item) && !decided.has(item.decidedKey),
         ),
     })
   }
@@ -95,6 +100,13 @@ export function sessionBadge(state: SessionState): SessionBadge | null {
   }
   if (posted && !newSincePost) {
     return { kind: 'posted', ...POSTED_BADGES[posted] }
+  }
+  if (posted && decided === total) {
+    return {
+      kind: 'ready-to-post',
+      label: 'Ready to post',
+      title: 'A comment that was added since your last review is not posted yet',
+    }
   }
   if (carried && decided === total) {
     return {
