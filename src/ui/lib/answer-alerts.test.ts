@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { Comment } from '../components/comments/types.js'
 import { makeComment, makeThread } from '../test/wire.js'
 import {
@@ -230,6 +230,23 @@ describe('isAnswerOnScreen', () => {
     document.elementFromPoint = (x, y) =>
       x >= 0 && y >= 100 && y < 600 ? answer.querySelector('p') : document.body
     expect(isAnswerOnScreen('a')).toBe(seen)
+  })
+
+  it.each([
+    { name: 'below the window', top: 5000, looks: 0 },
+    { name: 'above the window', top: -90_000, looks: 0 },
+    { name: 'around the window, behind something', top: -40_000, looks: window.innerHeight / 8 },
+  ])('should look inside the window only for a very long answer $name', ({ top, looks }) => {
+    document.body.innerHTML = '<div data-comment-id="a"></div>'
+    const answer = document.querySelector('[data-comment-id="a"]')
+    if (!answer) {
+      throw new Error('No answer in the fixture')
+    }
+    answer.getBoundingClientRect = () => rect(top, top + 80_000)
+    const elementFromPoint = vi.fn<Document['elementFromPoint']>(() => document.body)
+    document.elementFromPoint = elementFromPoint
+    expect(isAnswerOnScreen('a')).toBe(false)
+    expect(elementFromPoint).toHaveBeenCalledTimes(looks)
   })
 
   it('should be false for an answer that is not rendered, as in a collapsed thread', () => {

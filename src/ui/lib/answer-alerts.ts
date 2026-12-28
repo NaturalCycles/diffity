@@ -146,8 +146,11 @@ export function isAnswerOnScreen(commentId: string): boolean {
   const { left, top, height } = element.getBoundingClientRect()
   const points = Math.floor(height / POINT_GAP_PX)
   const needed = Math.min(points, ENOUGH_POINTS)
+  // A long answer has most of its points outside the window, where nothing shows.
+  const first = Math.max(0, Math.floor(-top / POINT_GAP_PX))
+  const end = Math.min(points, Math.ceil((window.innerHeight - top) / POINT_GAP_PX))
   let shown = 0
-  for (let point = 0; point < points && shown < needed; point++) {
+  for (let point = first; point < end && shown < needed; point++) {
     const y = top + (point + 0.5) * POINT_GAP_PX
     if (element.contains(document.elementFromPoint(left + POINT_GAP_PX, y))) {
       shown += 1
