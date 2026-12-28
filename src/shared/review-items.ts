@@ -20,6 +20,7 @@ export type FindingOrigin = 'local' | 'posted' | 'github'
 
 /** What the rules here read of a comment, so the Sessions page does not load the texts. */
 export interface CommentFacts {
+  id: string
   kind: Comment['kind']
   author: Pick<Comment['author'], 'type'>
   createdAt: string
@@ -27,7 +28,7 @@ export interface CommentFacts {
 
 export interface ThreadFacts extends Pick<
   CommentThread,
-  'id' | 'filePath' | 'status' | 'submittedAt' | 'githubCommentId' | 'revision'
+  'id' | 'filePath' | 'status' | 'submittedAt' | 'githubCommentId' | 'revision' | 'seenCommentId'
 > {
   comments: CommentFacts[]
 }
@@ -135,6 +136,35 @@ export function findingComment<C extends CommentFacts>(thread: {
     return null
   }
   return thread.comments.find(comment => comment.kind === 'review') ?? null
+}
+
+/**
+ * The agent's answer in the thread that its owner has not seen yet, or null. Always null where the
+ * thread does not say what was seen, as for a guest.
+ */
+export function unreadAnswer<C extends CommentFacts>(
+  thread: Pick<ThreadFacts, 'seenCommentId' | 'githubCommentId'> & { comments: C[] },
+): C | null {
+  const answer = answerIn(thread)
+  return thread.seenCommentId === undefined || answer?.id === thread.seenCommentId ? null : answer
+}
+
+/**
+ * The agent's answer that ends the thread: its last comment, when a person wrote one before it. In a
+ * thread on GitHub, where bots and people talk with each other, only the asides are the reader's
+ * talk with their agent.
+ */
+export function answerIn<C extends CommentFacts>(
+  thread: Pick<ThreadFacts, 'githubCommentId'> & { comments: C[] },
+): C | null {
+  const talk =
+    thread.githubCommentId === null
+      ? thread.comments
+      : thread.comments.filter(comment => comment.kind === 'aside')
+  const last = talk.at(-1)
+  return last?.author.type === 'agent' && talk.some(comment => comment.author.type === 'user')
+    ? last
+    : null
 }
 
 export function originOf(

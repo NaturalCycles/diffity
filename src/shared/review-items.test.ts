@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { itemsToDecide, originOf, pickActiveTour, reviewProgress } from './review-items.js'
-import type { StepFacts, ThreadFacts } from './review-items.js'
+import {
+  itemsToDecide,
+  originOf,
+  pickActiveTour,
+  reviewProgress,
+  unreadAnswer,
+} from './review-items.js'
+import type { CommentFacts, StepFacts, ThreadFacts } from './review-items.js'
 
 const WRITTEN = '2026-12-01T10:00:00.000Z'
 
@@ -11,9 +17,17 @@ function finding(id: string, overrides: Partial<ThreadFacts> = {}): ThreadFacts 
     status: 'open',
     submittedAt: null,
     githubCommentId: null,
-    comments: [{ kind: 'review', author: { type: 'agent' }, createdAt: WRITTEN }],
+    comments: [comment('finding', 'agent')],
     ...overrides,
   }
+}
+
+function comment(
+  id: string,
+  type: CommentFacts['author']['type'],
+  kind: CommentFacts['kind'] = 'review',
+): CommentFacts {
+  return { id, kind, author: { type }, createdAt: WRITTEN }
 }
 
 function step(id: string, kind: StepFacts['kind'], revision: string | null = null): StepFacts {
@@ -21,6 +35,95 @@ function step(id: string, kind: StepFacts['kind'], revision: string | null = nul
 }
 
 const POSTED = { submittedAt: '2026-12-02T10:00:00.000Z', githubCommentId: 7 }
+
+const FINDING = comment('finding', 'agent')
+const QUESTION = comment('question', 'user', 'aside')
+const ANSWER = comment('answer', 'agent', 'aside')
+
+describe('an answer the owner has not seen', () => {
+  it.each([
+    { name: 'no comment in a finding alone', comments: [FINDING], seen: null, unread: null },
+    {
+      name: 'no comment in a finding the agent added to',
+      comments: [FINDING, ANSWER],
+      seen: null,
+      unread: null,
+    },
+    { name: 'no comment in an empty thread', comments: [], seen: null, unread: null },
+    {
+      name: 'no comment while the question waits',
+      comments: [FINDING, QUESTION],
+      seen: null,
+      unread: null,
+    },
+    {
+      name: 'the answer on a finding',
+      comments: [FINDING, QUESTION, ANSWER],
+      seen: null,
+      unread: 'answer',
+    },
+    {
+      name: 'the answer to a question on its own',
+      comments: [QUESTION, ANSWER],
+      seen: null,
+      unread: 'answer',
+    },
+    {
+      name: 'an answer the agent gave without marking it as an aside',
+      comments: [QUESTION, comment('answer', 'agent')],
+      seen: null,
+      unread: 'answer',
+    },
+    {
+      name: 'no comment once the answer was seen',
+      comments: [QUESTION, ANSWER],
+      seen: 'answer',
+      unread: null,
+    },
+    {
+      name: 'no comment while the next question waits',
+      comments: [QUESTION, ANSWER, comment('next', 'user', 'aside')],
+      seen: null,
+      unread: null,
+    },
+    {
+      name: 'the later one of two answers',
+      comments: [QUESTION, ANSWER, comment('more', 'agent', 'aside')],
+      seen: 'answer',
+      unread: 'more',
+    },
+    {
+      name: 'no comment where a bot replies to a person on GitHub',
+      comments: [comment('person', 'user'), comment('bot', 'agent')],
+      githubCommentId: 7,
+      seen: null,
+      unread: null,
+    },
+    {
+      name: 'the answer to a question about a thread on GitHub',
+      comments: [comment('bot', 'agent'), comment('person', 'user'), QUESTION, ANSWER],
+      githubCommentId: 7,
+      seen: null,
+      unread: 'answer',
+    },
+    {
+      name: 'no comment for a guest, who is not told what was seen',
+      comments: [QUESTION, ANSWER],
+      seen: undefined,
+      unread: null,
+    },
+  ] satisfies {
+    name: string
+    comments: CommentFacts[]
+    githubCommentId?: number
+    seen: string | null | undefined
+    unread: string | null
+  }[])('should be $name', ({ comments, githubCommentId = null, seen, unread }) => {
+    expect(unreadAnswer({ comments, githubCommentId, seenCommentId: seen })?.id ?? null).toBe(
+      unread,
+    )
+  })
+})
 
 describe('what there is to decide in a review', () => {
   it.each([
@@ -43,12 +146,12 @@ describe('what there is to decide in a review', () => {
     },
     {
       name: 'a comment the reader wrote',
-      thread: { comments: [{ kind: 'review', author: { type: 'user' }, createdAt: WRITTEN }] },
+      thread: { comments: [comment('c', 'user')] },
       counted: { total: 0, decided: 0 },
     },
     {
       name: 'a conversation with the agent',
-      thread: { comments: [{ kind: 'aside', author: { type: 'agent' }, createdAt: WRITTEN }] },
+      thread: { comments: [comment('c', 'agent', 'aside')] },
       counted: { total: 0, decided: 0 },
     },
     {

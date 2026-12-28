@@ -62,9 +62,13 @@ take is sent again with the next change, the next focus of the window, or the ne
 page reads the decisions again when its window gets the focus. On a decision or an interface change,
 **Ask the agent** (no key) asks the agent about the step's lines; the step stays shown and
 undecided, and lists that conversation under its code. The conversation belongs to that step only,
-even where other steps cover the same lines. The reader can reorder the decisions, interface changes
-and findings by dragging a section's heading in the left rail by its handle, or with the arrow keys
-on the handle; the queue follows that order in every review.
+even where other steps cover the same lines. An answer of the agent that the owner of the session
+has not seen marks its item as "answered" in the left rail, the brief links to the first of them,
+and a link at the top of the item leads to the answer under the code. The brief opens an answer in a
+thread of no item in the diff. An answer counts as seen once it was on the owner's screen, in the
+flow or in the diff. The reader can reorder the decisions, interface changes and findings by
+dragging a section's heading in the left rail by its handle, or with the arrow keys on the handle;
+the queue follows that order in every review.
 
 On a pull request the brief starts with what its author wrote as the description, the latest verdict
 of each reviewer on GitHub with the text of their review, and links to the pull request and its
@@ -140,18 +144,19 @@ everything is decided in a review of an earlier commit and no agent was asked ab
 **Reviewing** or **Not picked up** until the agent is done, and then how far the user is: **Ready to
 read**, **3 of 12 decided**, **Ready to post**, or what was posted (**Approved**, **Changes
 requested**, **Comments posted**, or **Sent to GitHub**). A finding or comment added after the post
-counts again until it is decided and posted. Without a session, one button creates it (**Review**
-when an agent can be reached, which also asks for the review, else **Create session**); the first
-session on a repository clones it, which can take half a minute. Below it the page lists the user's
-own open pull requests. On **Settings** the user filters the review list: titles containing any of a
-list of patterns (one per line, ignoring case) are left out, and drafts are unless they tick **List
-drafts too**. Both lists leave out the repositories the user skips and the pull requests they hide:
-the `⋯` menu at the end of a row has **Hide this pull request** and **Skip repository owner/name**,
-and Settings lists every repository seen in the two lists with a checkbox (unchecked is skipped) and
-the hidden pull requests with **Show again**. The note under a list, "N hidden by your filters" for
-what the user's own filters left out and "N drafts hidden" for drafts left out by default, links
-there. The `list_review_requests` tool answers the same filtered list, so an agent can be asked to
-review what is waiting.
+counts again until it is decided and posted. Next to the state, **1 answer** says that the agent
+answered a question and the user has not seen the answer yet. Without a session, one button creates
+it (**Review** when an agent can be reached, which also asks for the review, else **Create
+session**); the first session on a repository clones it, which can take half a minute. Below it the
+page lists the user's own open pull requests. On **Settings** the user filters the review list:
+titles containing any of a list of patterns (one per line, ignoring case) are left out, and drafts
+are unless they tick **List drafts too**. Both lists leave out the repositories the user skips and
+the pull requests they hide: the `⋯` menu at the end of a row has **Hide this pull request** and
+**Skip repository owner/name**, and Settings lists every repository seen in the two lists with a
+checkbox (unchecked is skipped) and the hidden pull requests with **Show again**. The note under a
+list, "N hidden by your filters" for what the user's own filters left out and "N drafts hidden" for
+drafts left out by default, links there. The `list_review_requests` tool answers the same filtered
+list, so an agent can be asked to review what is waiting.
 
 Below the lists, **Your review sessions** shows each session with the same state, the commit it is
 of, "older commit" when there is a newer session of the pull request, and when it was last updated:
@@ -200,8 +205,8 @@ that changes the session is shown greyed out, with the tooltip "Copy the session
 the server refuses every request from a guest that would change the session. Navigation, the switch
 between Flow and Diff, marking items decided, and marking files Viewed keep working; a guest's
 decisions and marks are their own, and neither the owner nor another guest sees them. A guest gets
-no answer alerts and no agent status, and the page does not pull comments from GitHub or move to a
-newer head for them.
+no answer alerts, no marks for answers the owner has not seen, and no agent status, and the page
+does not pull comments from GitHub or move to a newer head for them.
 
 A banner, "Shared by <name> · read-only", offers **Copy session**. It makes the guest's own session
 of the same change, without asking GitHub again, copies the review into it (threads with their

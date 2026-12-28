@@ -101,24 +101,62 @@ export function overlaps(rect: VerticalSpan, viewport: VerticalSpan): boolean {
 
 /**
  * A thread far from the reader is not rendered at all, which answers the question as well as a
- * measurement would. A rendered one is on screen when it shows inside the window and inside every
- * container that scrolls it, since such a container clips what is scrolled out of it.
+ * measurement would.
  */
 export function isThreadOnScreen(threadId: string): boolean {
   const element = document.querySelector(`[data-thread-id="${threadId}"]`)
+  return element !== null && overlaps(element.getBoundingClientRect(), viewportOf(element))
+}
+
+/** How much of a long answer has to show to count as in front of the reader: its author and the first lines. */
+const FIRST_LINES_PX = 80
+
+/** Stricter than a thread on the screen: the answer itself shows, a short one as a whole. */
+export function isAnswerOnScreen(commentId: string): boolean {
+  const element = commentElement(commentId)
   if (!element) {
     return false
   }
+  const rect = element.getBoundingClientRect()
+  const viewport = viewportOf(element)
+  const shown = Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, viewport.top)
+  return shown > 0 && shown >= Math.min(rect.height, FIRST_LINES_PX)
+}
 
+/** Brings the answer to the top of the view and moves the focus to it. */
+export function goToAnswer(commentId: string): void {
+  const element = commentElement(commentId)
+  if (element) {
+    element.scrollIntoView({ behavior: 'instant', block: 'start' })
+    element.tabIndex = -1
+    element.focus({ preventScroll: true })
+  }
+}
+
+function commentElement(commentId: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-comment-id="${commentId}"]`)
+}
+
+/**
+ * The part of the window in which the element can show: inside every container that scrolls it,
+ * since such a container clips what is scrolled out of it, and above the buttons that stay at the
+ * bottom of the view.
+ */
+function viewportOf(element: Element): VerticalSpan {
   const viewport = { top: 0, bottom: window.innerHeight }
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     if (clipsVertically(parent)) {
       const rect = parent.getBoundingClientRect()
+      const buttons = parent.querySelector('[data-sticky-buttons]')
       viewport.top = Math.max(viewport.top, rect.top)
-      viewport.bottom = Math.min(viewport.bottom, rect.bottom)
+      viewport.bottom = Math.min(
+        viewport.bottom,
+        rect.bottom,
+        buttons?.getBoundingClientRect().top ?? Infinity,
+      )
     }
   }
-  return overlaps(element.getBoundingClientRect(), viewport)
+  return viewport
 }
 
 function clipsVertically(element: Element): boolean {

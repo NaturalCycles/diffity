@@ -62,6 +62,11 @@ export interface EditCommentRequest {
   body: string
 }
 
+/** What `PATCH /api/threads/:id/seen` accepts: the agent's answer in the thread that the reader has seen. */
+export interface SeenAnswerRequest {
+  commentId: string
+}
+
 /** What `POST /api/github/pull-comments` accepts. */
 export interface PullCommentsRequest {
   sessionId: string
@@ -110,6 +115,12 @@ export function parseDeleteThreadsRequest(body: unknown): ParseResult<DeleteThre
 export function parseEditCommentRequest(body: unknown): ParseResult<EditCommentRequest> {
   return parseWith(body, obj => ({
     body: str(obj['body'], 'body'),
+  }))
+}
+
+export function parseSeenAnswerRequest(body: unknown): ParseResult<SeenAnswerRequest> {
+  return parseWith(body, obj => ({
+    commentId: str(obj['commentId'], 'commentId'),
   }))
 }
 

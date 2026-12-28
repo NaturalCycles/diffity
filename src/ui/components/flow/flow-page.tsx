@@ -18,6 +18,7 @@ import { buildFindings, countBySeverity } from '../../lib/findings.js'
 import type { Finding } from '../../lib/findings.js'
 import { buildChanges } from '../../lib/flow-changes.js'
 import {
+  agentAnswers,
   answerTo,
   asidesAt,
   findingDecidedKey,
@@ -28,7 +29,7 @@ import {
   stepThreads,
   undecidedFindingIds,
 } from '../../lib/flow-items.js'
-import type { FlowItem } from '../../lib/flow-items.js'
+import type { AgentAnswer, FlowItem } from '../../lib/flow-items.js'
 import { changesSeenKey, onPrReadKeys } from '../../lib/flow-progress.js'
 import { isByAuthor, prPeople } from '../../lib/pr-people.js'
 import { READ_ONLY_KEY_NOTE, useReadOnly } from '../../lib/read-only.js'
@@ -50,6 +51,8 @@ interface FlowPageProps {
   info: RepoInfoResponse
   sessionId: string
   threads: CommentThread[]
+  /** The agent's answers the reader has not seen, by comment id. */
+  unreadAnswers: ReadonlySet<string>
   tours: Tour[] | undefined
   /** What there is to decide, and which files the review did not show. */
   queue: ReviewQueue
@@ -99,6 +102,7 @@ export function FlowPage(props: FlowPageProps) {
     info,
     sessionId,
     threads,
+    unreadAnswers,
     tours,
     queue,
     viewedFiles,
@@ -217,6 +221,8 @@ export function FlowPage(props: FlowPageProps) {
   const [draft, setDraft] = useState<{ key: string; body: string } | null>(null)
   const formOpen = !!current && formFor?.key === current.key
   const openForm = formOpen ? (formFor?.form ?? null) : null
+  /** The answer the shown item was marked for, which keeps its marks while the reader reads it there. */
+  const [heldAnswer, setHeldAnswer] = useState<string | null>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   // By the item shown, not by the address, which follows a moment later when an item left the queue. The confirmation
   // of a post shows at the top, so a post counts as a new screen.
@@ -228,6 +234,7 @@ export function FlowPage(props: FlowPageProps) {
     }
     // A form left open would take the focus when the reader comes back, and scroll down to it.
     setFormFor(null)
+    setHeldAnswer(null)
   }, [shownScreen])
   const steps = useMemo(
     () =>
@@ -241,6 +248,21 @@ export function FlowPage(props: FlowPageProps) {
     () => (current?.step ? asidesAt(threads, current.step, steps) : []),
     [threads, current, steps],
   )
+  const answers = useMemo(() => agentAnswers(items, threads, steps), [items, threads, steps])
+  const unread = answers.filter(({ commentId }) => unreadAnswers.has(commentId))
+  const answersHere = answers.filter(({ itemKey }) => itemKey !== null && itemKey === current?.key)
+  const unreadHere = answersHere.find(({ commentId }) => unreadAnswers.has(commentId))?.commentId
+  useEffect(() => {
+    if (unreadHere !== undefined) {
+      setHeldAnswer(unreadHere)
+    }
+  }, [unreadHere])
+  const answerHere =
+    unreadHere ?? answersHere.find(({ commentId }) => commentId === heldAnswer)?.commentId
+  const answeredKeys = new Set(unread.flatMap(({ itemKey }) => itemKey ?? []))
+  if (current && answerHere !== undefined) {
+    answeredKeys.add(current.key)
+  }
   // An edit is kept while the reader is on another screen, where no field shows it, so it is held as unsaved work.
   const drafting = draft !== null
   useEffect(() => (drafting ? holdUnsavedWork() : undefined), [drafting])
@@ -256,6 +278,14 @@ export function FlowPage(props: FlowPageProps) {
     },
     [onOpenInDiff],
   )
+
+  function openAnswer({ itemKey, thread }: AgentAnswer) {
+    if (itemKey === null) {
+      onOpenInDiff({ filePath: thread.filePath, line: thread.startLine, threadId: thread.id })
+    } else {
+      flow.setScreen({ kind: 'item', key: itemKey })
+    }
+  }
 
   const saving = useRef(false)
   const edit = useMemo(() => {
@@ -547,6 +577,7 @@ export function FlowPage(props: FlowPageProps) {
           screen={flow.screen}
           currentKey={current?.key ?? null}
           decided={decided}
+          answered={answeredKeys}
           onPr={{ count: onPr.length, read: flow.onPrRead }}
           changes={changesScreen !== null}
           onSelect={flow.setScreen}
@@ -590,6 +621,8 @@ export function FlowPage(props: FlowPageProps) {
               onPrByAuthor={onPrByAuthor}
               people={people}
               agentSummaries={agentSummaries(threads)}
+              unreadAnswers={unread.length}
+              onOpenAnswer={() => openAnswer(unread[0])}
               carriedFrom={carriedFrom}
               unreviewed={unreviewed}
               prUrl={githubDetails?.prUrl ?? null}
@@ -636,6 +669,7 @@ export function FlowPage(props: FlowPageProps) {
                 setFormFor(asking ? { key: current.key, form: 'ask' } : null)
               }
               answer={answer}
+              agentAnswer={answerHere ?? null}
               onUndo={takeBack}
               onKeep={keep}
               onNotAProblem={notAProblem}
@@ -661,6 +695,7 @@ export function FlowPage(props: FlowPageProps) {
               conversation={conversation}
               onQuestion={question}
               answer={answer}
+              agentAnswer={answerHere ?? null}
               question={askedAuthor}
               onUndo={takeBack}
               onAgree={() => flow.decide('agreed')}

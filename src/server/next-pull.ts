@@ -30,14 +30,14 @@ export async function nextPull(
   if (!found) {
     return null
   }
-  const badgeOf = await sessionBadges(
+  const badgesOf = await sessionBadges(
     { reviews: deps.service.reviews, decisions: deps.decisions },
     userId,
     found.requests.flatMap(row => row.session ?? []),
   )
   const candidates = found.requests.map((row): NextPullCandidate => ({
     row,
-    badge: (row.session && badgeOf(row.session, row.movedTo !== null)?.kind) ?? null,
+    badge: (row.session && badgesOf(row.session, row.movedTo !== null).state?.kind) ?? null,
   }))
   return chooseNextPull(candidates, current)
 }

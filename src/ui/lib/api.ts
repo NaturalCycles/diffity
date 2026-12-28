@@ -18,6 +18,7 @@ import type {
   ReviewRequestResponse,
   ReviewResult,
   ReviewSubmission,
+  SeenAnswerRequest,
   ThreadStatus,
   Tour,
 } from '../../shared/api/index.js'
@@ -139,6 +140,22 @@ export async function editComment(commentId: string, body: string): Promise<void
     headers: JSON_HEADERS,
     body: JSON.stringify({ body }),
   })
+}
+
+/**
+ * A plain fetch rather than `apiRequest`: the page sends the mark again while the server lacks it,
+ * so a failure must neither show anything nor count as a lost write.
+ */
+export async function markAnswerSeen(threadId: string, commentId: string): Promise<void> {
+  const res = await fetch(apiPath(`/api/threads/${threadId}/seen`), {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ commentId } satisfies SeenAnswerRequest),
+    redirect: 'manual',
+  })
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`)
+  }
 }
 
 export async function deleteComment(commentId: string): Promise<void> {

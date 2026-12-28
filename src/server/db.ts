@@ -350,6 +350,15 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_flow_decisions_session ON flow_decisions(session_id);
     `,
   },
+  {
+    version: 18,
+    // The agent's answer that the owner of the thread saw last. Every comment that exists already counts as seen.
+    sql: `
+      ALTER TABLE threads ADD COLUMN seen_comment_id TEXT;
+      UPDATE threads t SET seen_comment_id =
+        (SELECT c.id FROM comments c WHERE c.thread_id = t.id ORDER BY c.seq DESC LIMIT 1);
+    `,
+  },
 ]
 
 /** Any constant; two instances starting together take turns migrating. */

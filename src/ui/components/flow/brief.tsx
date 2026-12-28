@@ -44,6 +44,10 @@ interface BriefProps {
   people: PrPeople
   /** What the agent wrote about the change as a whole. */
   agentSummaries: AgentSummary[]
+  /** How many answers of the agent the reader has not seen. */
+  unreadAnswers: number
+  /** Opens the first of them where it can be read. */
+  onOpenAnswer: () => void
   /** The head the findings were carried from, while the agent has not updated them for this head yet. */
   carriedFrom: string | null
   /** No agent has reviewed the change and the session holds nothing to decide, so the counts would read as a result. */
@@ -90,6 +94,8 @@ export function Brief(props: BriefProps) {
     onPrByAuthor,
     people,
     agentSummaries,
+    unreadAnswers,
+    onOpenAnswer,
     carriedFrom,
     unreviewed,
     prUrl,
@@ -128,6 +134,16 @@ export function Brief(props: BriefProps) {
   ]
     .filter(Boolean)
     .join(', ')
+
+  const answersLink = unreadAnswers > 0 && (
+    <button
+      type="button"
+      className="text-left text-sm font-semibold text-accent hover:text-accent-hover cursor-pointer"
+      onClick={onOpenAnswer}
+    >
+      {plural(unreadAnswers, 'answer')} from the agent →
+    </button>
+  )
 
   function rankOf(severity: string | null) {
     return severity === null ? severities.length : severities.indexOf(severity)
@@ -171,6 +187,7 @@ export function Brief(props: BriefProps) {
         )}
       </section>
 
+      {!showCounts && answersLink && <div>{answersLink}</div>}
       {!showCounts && <AgentSummaries summaries={agentSummaries} />}
       {!showCounts && onPr > 0 && (
         <OnPrLink count={onPr} byAuthor={onPrByAuthor} onOpen={onOpenOnPr} />
@@ -178,7 +195,7 @@ export function Brief(props: BriefProps) {
       {showCounts && (
         <section className="flex flex-col gap-3">
           {/* As high as the button, which may show only once the server has answered. */}
-          <div className="flex items-center gap-4 min-h-11 -mt-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-h-11 -mt-3">
             {allDecided ? (
               <>
                 <h2 className="text-sm font-semibold text-text">You have decided everything.</h2>
@@ -189,6 +206,7 @@ export function Brief(props: BriefProps) {
             ) : (
               <h2 className="text-sm font-semibold text-text-secondary">Look at these first</h2>
             )}
+            {answersLink}
           </div>
           <AgentSummaries summaries={agentSummaries} />
           <div className="flex flex-wrap gap-3">

@@ -5,6 +5,7 @@ import type {
   RepoInfoResponse,
   Tour,
 } from '../shared/api/index.js'
+import { unreadAnswer } from '../shared/review-items.js'
 import type { ReviewSessionRecord } from './reviews.js'
 import {
   fakeUiDir,
@@ -96,6 +97,7 @@ function mutatingRoutes(
       json: { body: 'x', author: { name: 'a', type: 'user' }, ask: true },
     },
     { method: 'PATCH', path: `${base}/threads/${thread.id}/status`, json: { status: 'dismissed' } },
+    { method: 'PATCH', path: `${base}/threads/${thread.id}/seen`, json: { commentId: comment } },
     { method: 'DELETE', path: `${base}/threads/${thread.id}` },
     { method: 'PATCH', path: `${base}/comments/${comment}`, json: { body: 'x' } },
     { method: 'DELETE', path: `${base}/comments/${comment}` },
@@ -341,9 +343,9 @@ describe('a session shared by its link', () => {
 
     const threads = (await api(`${base}/threads?session=${session.id}`, { cookie: bobCookie }))
       .body as CommentThread[]
-    expect(threads).toEqual(
-      (await api(`${base}/threads?session=${session.id}`, { cookie: aliceCookie })).body,
-    )
+    const ownThreads = (await api(`${base}/threads?session=${session.id}`, { cookie: aliceCookie }))
+      .body as CommentThread[]
+    expect(threads).toEqual(ownThreads.map(thread => ({ ...thread, seenCommentId: undefined })))
     expect(threads).toHaveLength(5)
     expect(
       (await api(`${base}/threads?session=${session.id}&status=dismissed`, { cookie: bobCookie }))
@@ -408,6 +410,67 @@ describe('a session shared by its link', () => {
     expect(github.requests.slice(requests).filter(request => !request.startsWith('GET'))).toEqual(
       [],
     )
+  })
+
+  it('should tell only the owner which answers are unread, also when a guest copies the session', async () => {
+    const { reviews } = server.service
+    const shared = (
+      await reviews.findOrCreateSession({
+        userId: aliceId,
+        owner: 'acme',
+        repo: 'widgets',
+        kind: 'shas',
+        prNumber: null,
+        prMeta: null,
+        baseSha: fixture.mainTip,
+        headSha: fixture.head2,
+      })
+    ).session
+    for (const body of ['Seen?', 'Not seen?']) {
+      const asked = await reviews.createThread({
+        userId: aliceId,
+        sessionId: shared.id,
+        filePath: 'src.ts',
+        side: 'new',
+        startLine: 7,
+        endLine: 7,
+        body,
+        author: { name: 'alice', type: 'user' },
+        kind: 'aside',
+      })
+      const answer = await reviews.addReply(
+        aliceId,
+        asked.id,
+        'Yes.',
+        { name: 'Agent', type: 'agent' },
+        'aside',
+      )
+      if (body === 'Seen?') {
+        const path = `/s/${shared.id}/api/threads/${asked.id}/seen`
+        const mark = { method: 'PATCH', json: { commentId: answer.id } }
+        expect((await api(path, { ...mark, cookie: bobCookie })).status).toBe(403)
+        expect((await reviews.getThread(aliceId, asked.id))?.seenCommentId).toBeNull()
+        expect((await api(path, { ...mark, cookie: aliceCookie })).status).toBe(200)
+      }
+    }
+
+    async function unread(cookie: string, sessionId = shared.id): Promise<string[]> {
+      const { body } = await api(`/s/${sessionId}/api/threads?session=${sessionId}`, { cookie })
+      return (body as CommentThread[])
+        .filter(thread => unreadAnswer(thread) !== null)
+        .map(thread => thread.comments[0].body)
+    }
+
+    expect(await unread(aliceCookie)).toEqual(['Not seen?'])
+    expect(await unread(bobCookie)).toEqual([])
+
+    const { sessionId } = (
+      await api(`/s/${shared.id}/api/copy`, { method: 'POST', cookie: bobCookie, json: {} })
+    ).body as CopySessionResponse
+    expect(sessionId).not.toBe(shared.id)
+    expect(await unread(bobCookie, sessionId)).toEqual([])
+    await reviews.deleteSession(bobId, sessionId)
+    await reviews.deleteSession(aliceId, shared.id)
   })
 
   it('needs the full id from a guest', async () => {
@@ -476,6 +539,8 @@ describe('a session shared by its link', () => {
         id: undefined,
         sessionId: undefined,
         stepId: undefined,
+        // In the copy every answer counts as seen; see the test on unread answers.
+        seenCommentId: undefined,
         comments: thread.comments.map(comment => ({ ...comment, id: undefined, ask: undefined })),
       }
     }

@@ -7,6 +7,7 @@ import {
   parseEditCommentRequest,
   parsePullCommentsRequest,
   parseReviewSubmission,
+  parseSeenAnswerRequest,
 } from './index.js'
 
 const goodThread = {
@@ -127,6 +128,14 @@ describe('the smaller bodies', () => {
   it('an edit needs its new body', () => {
     expect(parseEditCommentRequest({ body: 'new text' }).ok).toBe(true)
     expect(errorOf(parseEditCommentRequest({ body: 2 }))).toContain('body')
+  })
+
+  it('should need the comment of a seen answer', () => {
+    expect(parseSeenAnswerRequest({ commentId: 'c1' })).toEqual({
+      ok: true,
+      value: { commentId: 'c1' },
+    })
+    expect(errorOf(parseSeenAnswerRequest({}))).toContain('commentId')
   })
 
   it('pulling comments names the session', () => {

@@ -6,6 +6,7 @@ import {
   alertLabel,
   answeredThreads,
   dropSeenAlerts,
+  isAnswerOnScreen,
   isThreadOnScreen,
   overlaps,
 } from './answer-alerts.js'
@@ -191,21 +192,60 @@ describe('tab badge text', () => {
   })
 })
 
-describe('isThreadOnScreen', () => {
-  function rect(top: number, bottom: number) {
-    return {
-      top,
-      bottom,
-      left: 0,
-      right: 0,
-      width: 0,
-      height: bottom - top,
-      x: 0,
-      y: top,
-      toJSON: () => ({}),
-    }
+function rect(top: number, bottom: number) {
+  return {
+    top,
+    bottom,
+    left: 0,
+    right: 0,
+    width: 0,
+    height: bottom - top,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
   }
+}
 
+describe('isAnswerOnScreen', () => {
+  // The container shows from 100 to 700, and the buttons of the item cover it from 600.
+  it.each([
+    { name: 'a short answer in view', top: 300, bottom: 360, seen: true },
+    { name: 'a short answer down to the buttons', top: 540, bottom: 600, seen: true },
+    { name: 'a short answer partly behind the buttons', top: 550, bottom: 610, seen: false },
+    { name: 'a short answer partly scrolled out', top: 90, bottom: 150, seen: false },
+    { name: 'a long answer whose first lines show', top: 520, bottom: 1500, seen: true },
+    { name: 'a long answer of which one line shows', top: 570, bottom: 1500, seen: false },
+    { name: 'a long answer that fills the view', top: -500, bottom: 1500, seen: true },
+    { name: 'an answer behind the buttons', top: 620, bottom: 680, seen: false },
+    { name: 'an answer scrolled out of the view', top: 20, bottom: 90, seen: false },
+    { name: 'an answer that is not laid out', top: 0, bottom: 0, seen: false },
+  ])('should be $seen for $name', ({ top, bottom, seen }) => {
+    document.body.innerHTML = `
+      <div id="scroller" style="overflow-y: auto">
+        <div data-comment-id="a"></div>
+        <div data-sticky-buttons></div>
+      </div>`
+    place('#scroller', 100, 700)
+    place('[data-comment-id="a"]', top, bottom)
+    place('[data-sticky-buttons]', 600, 700)
+    expect(isAnswerOnScreen('a')).toBe(seen)
+  })
+
+  it('should be false for an answer that is not rendered, as in a collapsed thread', () => {
+    document.body.innerHTML = '<div data-thread-id="t1">2 comments</div>'
+    expect(isAnswerOnScreen('a')).toBe(false)
+  })
+
+  function place(selector: string, top: number, bottom: number) {
+    const element = document.querySelector(selector)
+    if (!element) {
+      throw new Error(`No ${selector} in the fixture`)
+    }
+    element.getBoundingClientRect = () => rect(top, bottom)
+  }
+})
+
+describe('isThreadOnScreen', () => {
   function mountThread(
     scroller: { top: number; bottom: number },
     thread: { top: number; bottom: number },
