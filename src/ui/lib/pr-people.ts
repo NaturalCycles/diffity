@@ -5,16 +5,18 @@ import type { Finding } from './findings.js'
 export interface PrPeople {
   author: string | null
   reader: string | null
+  /** The reader opened a session shared by another user, whose review the posted threads come from. */
+  guest: boolean
 }
 
-export function prPeople(details: GitHubDetails | null): PrPeople {
-  return { author: details?.prAuthor || null, reader: details?.viewerLogin ?? null }
+export function prPeople(details: GitHubDetails | null, guest = false): PrPeople {
+  return { author: details?.prAuthor || null, reader: details?.viewerLogin ?? null, guest }
 }
 
 /** Who wrote a thread that is on the pull request, in a few words. */
 export function whoWrote(finding: Finding, people: PrPeople): string {
   if (finding.origin === 'posted') {
-    return 'posted by you'
+    return people.guest ? 'posted from this review' : 'posted by you'
   }
   if (isLogin(finding.author, people.reader)) {
     return 'by you'

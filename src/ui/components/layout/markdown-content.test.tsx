@@ -47,6 +47,24 @@ describe('HTML and images in Markdown', () => {
       text: 'Image: the cart',
     },
     {
+      name: 'link to an image within other HTML, which still shows as its source',
+      content: `<p align="center">\n<img src="${SHOT}">\n</p>`,
+      text: '<p align="center"> Image </p>',
+      href: SHOT,
+    },
+    {
+      name: 'link to an image whose address is defined elsewhere',
+      content: `![the cart][Shot]\n\n[shot]: ${SHOT}\n[shot]: https://example.com/second`,
+      text: 'Image: the cart',
+      href: SHOT,
+    },
+    {
+      name: 'keep a link defined elsewhere around an image',
+      content: `[![build](${SHOT})][ci]\n\n[ci]: https://ci.example.com/`,
+      text: 'Image: build',
+      href: 'https://ci.example.com/',
+    },
+    {
       name: 'keep the link around an image',
       content: `[![build](${SHOT})](https://ci.example.com/)`,
       text: 'Image: build',

@@ -2171,6 +2171,17 @@ describe('threads already on the pull request', () => {
     )
   })
 
+  it('should not tell a guest that they posted what the owner of the review did', () => {
+    mount({ threads: all, details, readOnly: true }, '/diff?mode=flow&at=on-pr')
+
+    const [posted] = screen.getAllByRole('article')
+    expect(within(posted).getByText('posted from this review')).toBeTruthy()
+    expect(screen.queryByText('posted by you')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('diffity-flow') ?? '{}').entries.s1.decided).toContain(
+      'on-pr:posted:1',
+    )
+  })
+
   it('lists them by file in diff order, with who wrote them, and only reads them', async () => {
     const user = userEvent.setup({ delay: null })
     mount({ threads: all, details }, '/diff?mode=flow&at=on-pr')
@@ -2278,7 +2289,11 @@ describe('threads already on the pull request', () => {
   })
 
   function withReply(id: string): CommentThread[] {
-    const reply = makeComment({ id: 'c-reply', body: 'Agreed.' })
+    const reply = makeComment({
+      id: 'c-reply',
+      body: 'Agreed.',
+      createdAt: '2026-12-04T00:00:00Z',
+    })
     return all.map(thread =>
       thread.id === id ? { ...thread, comments: [...thread.comments, reply] } : thread,
     )

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { GitHubDetails } from '../../lib/api.js'
 import { hasVisibleText } from '../../lib/markdown-html.js'
 import { readPanelOpen, writePanelOpen } from '../../lib/panel-state.js'
@@ -29,6 +29,9 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
       : readPanelOpen(globalThis.localStorage, 'pull-request', scope),
   )
 
+  const prBody = details?.prBody ?? ''
+  const described = useMemo(() => hasVisibleText(prBody), [prBody])
+
   function toggle() {
     const next = !open
     setOpen(next)
@@ -43,7 +46,6 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
     return hasPullRequest ? <div className="border-b border-border bg-bg-secondary h-9" /> : null
   }
 
-  const { prBody } = details
   // A review with neither a text nor a verdict is only the wrapper of comments on the lines.
   const reviews = details.reviews.filter(
     review => review.body.trim() !== '' || review.state !== 'COMMENTED',
@@ -72,7 +74,7 @@ export function PullRequestPanel(props: PullRequestPanelProps) {
       {open && (
         <div className="px-4 pb-3 space-y-3">
           <div className="text-xs text-text-secondary max-h-64 overflow-y-auto">
-            {hasVisibleText(prBody) ? (
+            {described ? (
               <MarkdownContent content={prBody} />
             ) : (
               <span className="italic text-text-muted">No description on the pull request.</span>

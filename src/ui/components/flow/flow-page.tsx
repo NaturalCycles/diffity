@@ -145,8 +145,8 @@ export function FlowPage(props: FlowPageProps) {
     [toDecide],
   )
   const onPrThreads = useMemo(
-    () => ({ keys: onPr.map(findingKey), readKeys: onPrReadKeys(onPr) }),
-    [onPr],
+    () => ({ keys: onPr.map(findingKey), readKeys: onPrReadKeys(onPr, readOnly) }),
+    [onPr, readOnly],
   )
   const changes = useMemo(
     () =>
@@ -184,7 +184,7 @@ export function FlowPage(props: FlowPageProps) {
   }, [briefShown, onBriefShown])
   useEffect(() => () => onBriefShown?.(false), [onBriefShown])
   const { current, decided, undecide } = flow
-  const people = prPeople(githubDetails)
+  const people = prPeople(githubDetails, readOnly)
   const onPrByAuthor = onPr.filter(finding => isByAuthor(finding, people)).length
   const { review, showDraft, onDraftShown, posts } = flowReview
   const { resetChoice } = review

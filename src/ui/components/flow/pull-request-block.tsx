@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { GitHubDetails } from '../../../shared/api/index.js'
 import { hasVisibleText } from '../../lib/markdown-html.js'
 import { latestVerdicts, prPeople } from '../../lib/pr-people.js'
@@ -16,6 +16,8 @@ interface PullRequestBlockProps {
 /** What the author says about the change, what the other reviewers said, and the way to GitHub. */
 export function PullRequestBlock(props: PullRequestBlockProps) {
   const { details, loading } = props
+  const prBody = details?.prBody ?? ''
+  const described = useMemo(() => hasVisibleText(prBody), [prBody])
   const boxClass = 'max-w-[80ch] rounded-lg border border-border bg-bg-secondary px-5 py-4 text-sm'
   if (!details) {
     return loading ? (
@@ -32,10 +34,10 @@ export function PullRequestBlock(props: PullRequestBlockProps) {
       </section>
     )
   }
-  const { prAuthor, prBody, prUrl } = details
+  const { prAuthor, prUrl } = details
   return (
     <section className={`${boxClass} flex flex-col gap-4`} aria-label="Pull request">
-      {hasVisibleText(prBody) ? (
+      {described ? (
         <div className="flex flex-col gap-1.5">
           <p className="text-text-secondary">{prAuthor || 'The author'} writes:</p>
           <ClampedMarkdown

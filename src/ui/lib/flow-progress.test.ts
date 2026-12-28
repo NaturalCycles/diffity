@@ -124,18 +124,43 @@ describe('evictOldest', () => {
 })
 
 describe('onPrReadKeys', () => {
+  // The comments are from days 1, 2, and so on.
+  const THREADS = [
+    onPr('a', 1),
+    onPr('b', 2),
+    onPr('posted-alone', 1, '2026-12-01T12:00:00Z'),
+    onPr('discussed-before-the-post', 3, '2026-12-03T12:00:00Z'),
+    onPr('answered-after-the-post', 3, '2026-12-02T12:00:00Z'),
+  ]
+
   it('should name each thread with its number of comments, and one the reader posted only after a reply', () => {
-    expect(
-      onPrReadKeys([onPr('a', 1), onPr('b', 2), onPr('c', 1, 'posted'), onPr('d', 2, 'posted')]),
-    ).toEqual(['on-pr:a:1', 'on-pr:b:2', 'on-pr:d:2'])
+    expect(onPrReadKeys(THREADS, false)).toEqual([
+      'on-pr:a:1',
+      'on-pr:b:2',
+      'on-pr:answered-after-the-post:3',
+    ])
+  })
+
+  it('should name every thread for a guest, who posted none of them', () => {
+    expect(onPrReadKeys(THREADS, true)).toEqual([
+      'on-pr:a:1',
+      'on-pr:b:2',
+      'on-pr:posted-alone:1',
+      'on-pr:discussed-before-the-post:3',
+      'on-pr:answered-after-the-post:3',
+    ])
   })
 })
 
 /** A thread on the pull request with `comments` comments, as the flow reads it. */
-function onPr(id: string, comments: number, origin: Finding['origin'] = 'github'): Finding {
+function onPr(id: string, comments: number, submittedAt: string | null = null): Finding {
   const thread = makeThread({
     id,
-    comments: Array.from({ length: comments }, (_, index) => makeComment({ id: `${id}-${index}` })),
+    submittedAt,
+    comments: Array.from({ length: comments }, (_, index) =>
+      makeComment({ id: `${id}-${index}`, createdAt: `2026-12-0${index + 1}T00:00:00Z` }),
+    ),
   })
+  const origin = submittedAt ? 'posted' : 'github'
   return { thread, origin, author: 'reviewer', severity: null, rank: 0, title: id, detail: '' }
 }

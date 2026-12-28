@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PrReview } from '../../shared/api/index.js'
 import { latestVerdicts } from './pr-people.js'
 
-const PEOPLE = { author: 'dana-k', reader: 'regular' }
+const PEOPLE = { author: 'dana-k', reader: 'regular', guest: false }
 
 function review(author: string, state: string, day: number, body = ''): PrReview {
   return {
