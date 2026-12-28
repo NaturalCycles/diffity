@@ -13,6 +13,7 @@ import { ChangeBadge } from './change-badge.js'
 import { EarlierWording } from './changes-screen.js'
 import { CodeExcerpt } from './code-excerpt.js'
 import { FlowButton } from './flow-button.js'
+import { ItemActions, ItemForm } from './item-actions.js'
 import { SeverityChip } from './severity-chip.js'
 
 interface FindingCardProps {
@@ -133,21 +134,17 @@ export function FindingCard(props: FindingCardProps) {
       )}
 
       {asking && !readOnly && (
-        <div className="max-w-4xl">
+        <ItemForm>
           <CommentForm
             lineLabel="Ask the agent about this finding; it answers in the thread"
             placeholder="What do you want to know?"
             onAsk={body => replied(commentActions.addReply(thread.id, body, DEFAULT_AUTHOR, true))}
             onCancel={() => onAskingChange(false)}
           />
-        </div>
+        </ItemForm>
       )}
 
-      {/* Sticks to the bottom of the view, so a long finding does not hide what to do with it. */}
-      <div
-        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2.5 max-w-4xl py-3 bg-bg"
-        data-testid="finding-actions"
-      >
+      <ItemActions onLater={onLater}>
         <FlowButton
           variant="primary"
           shortcut="k"
@@ -173,11 +170,7 @@ export function FindingCard(props: FindingCardProps) {
         >
           Ask the agent
         </FlowButton>
-        <span className="grow" />
-        <FlowButton variant="quiet" shortcut="j" onClick={onLater}>
-          Decide later
-        </FlowButton>
-      </div>
+      </ItemActions>
     </article>
   )
 }

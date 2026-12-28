@@ -12,10 +12,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: 49,
+    id: 50,
     date: '2026-12-28',
     title: 'A clearer start',
     text: 'Getting started opens one step at a time, and ticks a step only when you have done it. After you save a GitHub token, Settings says how many repositories GitHub lists for it, warns you when there are none, and links to the next step.',
+  },
+  {
+    id: 49,
+    date: '2026-12-28',
+    title: 'Steps open at the top',
+    text: 'An updated review opens on What changed again, each step opens at its top, and the buttons of a decision stay visible while you scroll. A group on the Brief says how many comments are on the PR already.',
   },
   {
     id: 48,
