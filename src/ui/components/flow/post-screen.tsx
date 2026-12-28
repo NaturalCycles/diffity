@@ -23,6 +23,7 @@ import { ReviewEventButtons } from '../layout/review-event-buttons.js'
 import { OnPrLink, postedLink, postedSentence } from './brief.js'
 import { ClampedMarkdown } from './clamped-markdown.js'
 import { FlowButton, flowButtonClass } from './flow-button.js'
+import { NextPullNote } from './next-pull.js'
 import { SeverityChip } from './severity-chip.js'
 import { StillOpen } from './still-open.js'
 
@@ -96,8 +97,8 @@ export function PostScreen(props: PostScreenProps) {
   const example = useExample()
   const lockedTitle = readOnly ? READ_ONLY_TITLE : undefined
   const linkInReview = useLinkInReview()
-  const canShare = !readOnly && !example
-  const link = linkInReview?.checked && canShare ? linkInReview.url : null
+  const ownReview = !readOnly && !example
+  const link = linkInReview?.checked && ownReview ? linkInReview.url : null
   const { setLink } = review
   useEffect(() => {
     setLink(link)
@@ -115,7 +116,10 @@ export function PostScreen(props: PostScreenProps) {
   return (
     <div className="flex flex-col gap-7">
       {posted && (
-        <PostedNote posted={posted} prUrl={details?.prUrl ?? null} prominent={allPosted} />
+        <div className="flex flex-col gap-3">
+          <PostedNote posted={posted} prUrl={details?.prUrl ?? null} prominent={allPosted} />
+          {ownReview && <NextPullNote postedAt={posted.at} />}
+        </div>
       )}
       <section className="flex flex-col gap-2.5">
         <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
@@ -194,7 +198,7 @@ export function PostScreen(props: PostScreenProps) {
               Write a summary
             </button>
           )}
-          {linkInReview && canShare && <LinkInReviewOption link={linkInReview} repo={repoName} />}
+          {linkInReview && ownReview && <LinkInReviewOption link={linkInReview} repo={repoName} />}
         </div>
       )}
 

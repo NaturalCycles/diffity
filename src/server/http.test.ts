@@ -213,7 +213,7 @@ describe('web pages', () => {
     )
     const page = (await api('/', { cookie })).body as string
     expect(page).toContain(
-      `<div class="actions"><span class="badge badge-done">Reviewed</span><a class="btn btn-primary" href="/s/${own.id}/" target="_blank" rel="noopener">Open</a>`,
+      `<div class="actions"><span class="badge badge-progress" title="The agent’s review is done and left nothing to decide">Ready to read</span><a class="btn btn-primary" href="/s/${own.id}/" target="_blank" rel="noopener">Open</a>`,
     )
   })
 
@@ -1676,16 +1676,16 @@ describe('pull requests awaiting review', () => {
 
       await set('2026-10-03T10:00:00Z', null)
       const reviewing = await actions()
-      expect(reviewing).toContain('<span class="badge badge-progress">Reviewing</span>')
+      expect(reviewing).toContain('>Reviewing</span>')
       expect(reviewing).not.toContain(again)
 
       await set('2026-10-03T10:00:00Z', '2026-10-03T10:05:00Z')
       const done = await actions()
-      expect(done).toContain('<span class="badge badge-done">Reviewed</span>')
+      expect(done).toContain('>Ready to read</span>')
       expect(done).toContain('>Review again</button>')
 
       await server.live.queueReview(ivan, ivansSession.id)
-      expect(await actions()).toContain('<span class="badge badge-progress">Reviewing</span>')
+      expect(await actions()).toContain('>Reviewing</span>')
       await server.db.query(
         "UPDATE live_requests SET created_at = '2026-01-01T00:00:00Z' WHERE session_id = $1",
         [ivansSession.id],

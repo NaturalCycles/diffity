@@ -10,6 +10,7 @@ import {
   isRecheckVerdict,
 } from '../shared/api/index.js'
 import type {
+  AuthorType,
   Comment,
   AskState,
   CommentAuthor,
@@ -31,6 +32,8 @@ import type {
   TourStepChange,
   TourStepKind,
 } from '../shared/api/index.js'
+import { pickActiveTour } from '../shared/review-items.js'
+import type { StepFacts, ThreadFacts } from '../shared/review-items.js'
 import type { Db, Queryable } from './db.js'
 import { REVIEW_STALE_MS } from './live.js'
 
@@ -42,6 +45,15 @@ export interface PrSessionSummary {
   headSha: string
   createdAt: string
   review: ReviewState
+  postedReview: PostedReview | null
+  /** The review was carried from an older head, and no agent was asked about this one. */
+  carried: boolean
+}
+
+/** What the rules of `shared/review-items.ts` read of a session, without its texts. */
+export interface ReviewFacts {
+  threads: ThreadFacts[]
+  activeTour: { steps: StepFacts[] } | null
 }
 
 export interface PrMeta {
@@ -255,6 +267,8 @@ export function prSessionSummary(session: ReviewSessionRecord): PrSessionSummary
     headSha: session.headSha,
     createdAt: session.createdAt,
     review: session.review.state,
+    postedReview: session.postedReview,
+    carried: session.updateFromSha !== null && session.review.state === 'none',
   }
 }
 
@@ -334,13 +348,17 @@ function rowToComment(row: CommentRow): Comment {
     id: row.id,
     author: {
       name: row.author_name,
-      type: isAuthorType(row.author_type) ? row.author_type : 'user',
+      type: authorType(row.author_type),
     },
     body: row.body,
     kind: isCommentKind(row.kind) ? row.kind : 'review',
     createdAt: row.created_at,
     ...(row.ask ? { ask: row.ask } : {}),
   }
+}
+
+function authorType(value: string): AuthorType {
+  return isAuthorType(value) ? value : 'user'
 }
 
 function rowToThread(row: ThreadRow, comments: Comment[]): CommentThread {
@@ -393,8 +411,12 @@ function rowToStep(row: TourStepRow, headSha: string): TourStep {
     kind: isTourStepKind(row.kind) ? row.kind : 'stop',
     createdAt: row.created_at,
     change: row.changed_head_sha === headSha && isStepChange(row.change) ? row.change : null,
-    revision: row.change === 'changed' ? row.changed_head_sha : null,
+    revision: stepRevision(row),
   }
+}
+
+function stepRevision(row: Pick<TourStepRow, 'change' | 'changed_head_sha'>): string | null {
+  return row.change === 'changed' ? row.changed_head_sha : null
 }
 
 function isStepChange(value: string | null): value is TourStepChange {
@@ -1023,6 +1045,90 @@ export class Reviews {
         )
     const comments = await this.commentsFor(rows.map(row => row.id))
     return rows.map(row => rowToThread(row, comments.get(row.id) ?? []))
+  }
+
+  /** What there is to decide in each of the user's sessions, loaded for all of them at once. */
+  async reviewFacts(userId: string, sessionIds: string[]): Promise<Map<string, ReviewFacts>> {
+    const facts = new Map<string, ReviewFacts>(
+      sessionIds.map(id => [id, { threads: [], activeTour: null }]),
+    )
+    if (sessionIds.length === 0) {
+      return facts
+    }
+    const [threads, tours] = await Promise.all([
+      this.db.query<
+        Pick<
+          ThreadRow,
+          | 'id'
+          | 'session_id'
+          | 'file_path'
+          | 'status'
+          | 'submitted_at'
+          | 'github_comment_id'
+          | 'revised_head_sha'
+        > & { author_type: string; created_at: string | null }
+      >(
+        `SELECT t.id, t.session_id, t.file_path, t.status, t.submitted_at, t.github_comment_id, t.revised_head_sha,
+                c.author_type, c.created_at
+           FROM threads t LEFT JOIN LATERAL (
+             SELECT author_type, created_at FROM comments
+              WHERE thread_id = t.id AND kind = 'review' ORDER BY seq LIMIT 1
+           ) c ON true
+          WHERE t.user_id = $1 AND t.session_id = ANY($2)`,
+        [userId, sessionIds],
+      ),
+      this.db.query<{ id: string; sessionId: string; createdAt: string }>(
+        `SELECT id, session_id AS "sessionId", created_at AS "createdAt" FROM tours
+          WHERE user_id = $1 AND session_id = ANY($2) ORDER BY seq ASC`,
+        [userId, sessionIds],
+      ),
+    ])
+    for (const row of threads) {
+      facts.get(row.session_id)?.threads.push({
+        id: row.id,
+        filePath: row.file_path,
+        status: isThreadStatus(row.status) ? row.status : 'open',
+        submittedAt: row.submitted_at,
+        githubCommentId: row.github_comment_id,
+        revision: row.revised_head_sha,
+        comments:
+          row.created_at === null
+            ? []
+            : [
+                {
+                  kind: 'review',
+                  author: { type: authorType(row.author_type) },
+                  createdAt: row.created_at,
+                },
+              ],
+      })
+    }
+    const stepsByTour = new Map<string, StepFacts[]>()
+    for (const [sessionId, ofSession] of Map.groupBy(tours, tour => tour.sessionId)) {
+      const session = facts.get(sessionId)
+      const active = pickActiveTour(ofSession)
+      if (session && active) {
+        session.activeTour = { steps: [] }
+        stepsByTour.set(active.id, session.activeTour.steps)
+      }
+    }
+    if (stepsByTour.size > 0) {
+      const steps = await this.db.query<
+        Pick<TourStepRow, 'id' | 'tour_id' | 'kind' | 'change' | 'changed_head_sha' | 'created_at'>
+      >(
+        'SELECT id, tour_id, kind, change, changed_head_sha, created_at FROM tour_steps WHERE tour_id = ANY($1)',
+        [[...stepsByTour.keys()]],
+      )
+      for (const row of steps) {
+        stepsByTour.get(row.tour_id)?.push({
+          id: row.id,
+          kind: isTourStepKind(row.kind) ? row.kind : 'stop',
+          revision: stepRevision(row),
+          createdAt: row.created_at,
+        })
+      }
+    }
+    return facts
   }
 
   // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change

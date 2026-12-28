@@ -21,6 +21,7 @@ import type {
   DecisionsResponse,
   DecisionsUpdateResponse,
   LiveStatusResponse,
+  NextPullResponse,
   ParseResult,
   RepoInfoResponse,
   ReviewRequestResponse,
@@ -33,6 +34,7 @@ import { splitLines } from './anchor.js'
 import type { Decisions } from './decisions.js'
 import { isExample } from './example.js'
 import type { Live } from './live.js'
+import { nextPull } from './next-pull.js'
 import { requestReview, requestUpdateIfDue } from './review-request.js'
 import { UnknownStepError } from './reviews.js'
 import type { ReviewSessionRecord } from './reviews.js'
@@ -544,6 +546,27 @@ export function uiApiRouter(deps: UiApiDeps): Router {
       if (body) {
         res.json(await service.postReview(session, body))
       }
+    }),
+  )
+
+  // The page asks once a review is posted. The list is the viewer's own, whoever the session belongs to.
+  router.get(
+    '/next-pull',
+    handle(async ({ user, session }, _req, res) => {
+      refuseExample(session, 'no pull request follows it')
+      const [found, status, routineConfigured] = await Promise.all([
+        nextPull({ service, decisions }, user.id, session),
+        live.userStatus(user.id),
+        routine.configured(user.id),
+      ])
+      if (!found) {
+        fail(res, 403, 'Connect GitHub first')
+        return
+      }
+      res.json({
+        ...found,
+        agentReachable: status.listening || routineConfigured,
+      } satisfies NextPullResponse)
     }),
   )
 

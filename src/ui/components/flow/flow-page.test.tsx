@@ -1499,6 +1499,17 @@ function cells(row: Element): string[] {
 }
 
 describe('the place in the flow', () => {
+  it.each([
+    { screen: 'the brief', url: '/diff?mode=flow', where: 'Brief' },
+    { screen: 'an item', url: '/diff?mode=flow&at=step:d1', where: 'Decision 1 of 1' },
+    { screen: 'the Post screen', url: '/diff?mode=flow&at=post', where: 'Post' },
+  ])('should lead back to Sessions from $screen', ({ url, where }) => {
+    mount({ threads, tours }, url)
+    const nav = within(screen.getByRole('navigation', { name: 'Where you are' }))
+    expect(nav.getByRole('link', { name: 'Sessions' }).getAttribute('href')).toBe('/')
+    expect(nav.getByText(where).getAttribute('aria-current')).toBe('page')
+  })
+
   it('is in the URL, so Back steps through the screens', async () => {
     const user = userEvent.setup({ delay: null })
     const router = mount({ threads }, '/diff?mode=flow&ref=work')
@@ -2745,6 +2756,44 @@ describe('posting from the last screen', () => {
     expect(link.getAttribute('href')).toBe(details.prUrl)
     expect(link.className).not.toContain('bg-button')
   })
+
+  it.each([
+    { name: 'a review was posted', posted: true, readOnly: false, asked: true },
+    { name: 'none was posted yet', posted: false, readOnly: false, asked: false },
+    { name: 'the owner of a shared session posted it', posted: true, readOnly: true, asked: false },
+  ])(
+    'should ask for the next pull request to review only once the reader posted: $name',
+    async ({ posted, readOnly, asked }) => {
+      answer = (_method, path) =>
+        path === '/api/next-pull'
+          ? Promise.resolve(Response.json({ next: null, more: 0, agentReachable: true }))
+          : undefined
+      mount(
+        {
+          threads,
+          tours,
+          details,
+          readOnly,
+          posted: posted ? { url: null, event: 'COMMENT', at: '2026-12-10T00:00:00Z' } : undefined,
+        },
+        '/diff?mode=flow&at=post',
+      )
+
+      if (asked) {
+        expect(await screen.findByText('Nothing else is waiting for your review.')).toBeTruthy()
+        expect(
+          comesBefore(
+            screen.getByTestId('posted-review'),
+            screen.getByRole('region', { name: 'Next review' }),
+          ),
+        ).toBe(true)
+        expect(screen.getByRole('region', { name: 'Still open' })).toBeTruthy()
+      } else {
+        expect(screen.queryByRole('region', { name: 'Next review' })).toBeNull()
+      }
+      expect(requests.some(({ path }) => path === '/api/next-pull')).toBe(asked)
+    },
+  )
 
   it('shows no posted review before one was posted', () => {
     mount(

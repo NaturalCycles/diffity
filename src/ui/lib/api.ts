@@ -10,6 +10,7 @@ import type {
   GitHubDetails,
   LiveStatusResponse,
   MovedOnRefusal,
+  NextPullResponse,
   PendingExistsRefusal,
   PullCommentsResult,
   RepoInfoResponse,
@@ -227,6 +228,10 @@ export async function pullCommentsFromGitHub(sessionId: string): Promise<PullCom
     headers: JSON_HEADERS,
     body: JSON.stringify({ sessionId }),
   })
+}
+
+export async function fetchNextPull(): Promise<NextPullResponse> {
+  return apiFetch('/api/next-pull')
 }
 
 export async function fetchLiveStatus(): Promise<LiveStatusResponse> {

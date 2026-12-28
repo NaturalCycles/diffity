@@ -26,19 +26,6 @@ export function readingOrderTours(tours: Tour[] | undefined | null): Tour[] {
     )
 }
 
-export function pickActiveTour(tours: Tour[] | undefined | null): Tour | null {
-  if (!tours || tours.length === 0) {
-    return null
-  }
-  let latest = tours[0]
-  for (const tour of tours) {
-    if (tour.createdAt > latest.createdAt) {
-      latest = tour
-    }
-  }
-  return latest
-}
-
 /**
  * Files the walkthrough visits come first, in the order it visits them; everything else keeps
  * the order the diff already had. A file the walkthrough mentions but the diff does not contain

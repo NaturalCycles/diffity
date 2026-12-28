@@ -1,7 +1,7 @@
+import { originOf } from '../../shared/review-items.js'
 import type { CommentKind, CommentThread } from '../components/comments/types.js'
 import { GENERAL_THREAD_FILE_PATH, isThreadResolved } from '../components/comments/types.js'
 import type { PostedReviewEvent, PrComment, ReviewEvent } from './api.js'
-import { originOf } from './findings.js'
 
 export function isReviewComment(comment: { kind?: CommentKind }): boolean {
   return (comment.kind ?? 'review') === 'review'

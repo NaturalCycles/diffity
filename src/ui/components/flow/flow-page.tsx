@@ -524,7 +524,19 @@ export function FlowPage(props: FlowPageProps) {
       data-testid="review-flow"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-2 border-b border-border text-xs text-text-secondary">
-        <span className="grow">{where}</span>
+        <nav aria-label="Where you are" className="grow">
+          <ol className="flex flex-wrap gap-x-1.5">
+            <li>
+              <a href="/" className="text-accent hover:text-accent-hover">
+                Sessions
+              </a>
+              <span aria-hidden="true" className="ml-1.5 text-text-muted">
+                /
+              </span>
+            </li>
+            <li aria-current="page">{where}</li>
+          </ol>
+        </nav>
         {pullNote && <span>{pullNote}</span>}
       </div>
       <div className="flex flex-col lg:flex-row gap-8 max-w-[110rem] mx-auto px-4 sm:px-6 py-6 sm:py-8">

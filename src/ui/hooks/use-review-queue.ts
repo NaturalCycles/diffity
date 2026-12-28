@@ -1,20 +1,21 @@
 import { useMemo } from 'react'
 import type { DiffResponse, RepoInfoResponse } from '../../shared/api/index.js'
+import {
+  isOwnAgentFinding,
+  isToDecide,
+  pickActiveTour,
+  reviewProgress,
+} from '../../shared/review-items.js'
 import type { CommentThread } from '../components/comments/types.js'
 import type { Tour } from '../lib/api.js'
 import { fileCoverage } from '../lib/coverage.js'
 import { getFilePath } from '../lib/diff-utils.js'
 import { resolveFileGroups } from '../lib/file-groups.js'
-import { buildFindings, isOwnAgentFinding } from '../lib/findings.js'
-import { buildFlowItems, isToDecide, progressByPart, threadsOnPr } from '../lib/flow-items.js'
+import { buildFindings } from '../lib/findings.js'
+import { buildFlowItems, threadsOnPr } from '../lib/flow-items.js'
 import type { FlowSession } from '../lib/flow-items.js'
 import { isReviewOutstanding, isUnreviewed } from '../lib/review-status.js'
-import {
-  orderPathsByTour,
-  pickActiveTour,
-  readingOrderTours,
-  stopsByPath,
-} from '../lib/tour-order.js'
+import { orderPathsByTour, readingOrderTours, stopsByPath } from '../lib/tour-order.js'
 import { useFlowSectionOrder } from './use-flow-section-order.js'
 
 interface ReviewQueueInput {
@@ -67,8 +68,8 @@ export function useReviewQueue(input: ReviewQueueInput) {
     [findings, activeTour, sectionOrder, session],
   )
   const progress = useMemo(
-    () => progressByPart(items, decided, findingsGone.onPr.length + findingsGone.dismissed.length),
-    [items, decided, findingsGone],
+    () => reviewProgress(threads, activeTour, decided),
+    [threads, activeTour, decided],
   )
   const fileGroups = useMemo(
     () => resolveFileGroups(diffPaths, info.fileGroups),

@@ -5,7 +5,6 @@ import {
   countBySeverity,
   countOwnAgentFindings,
   findingBody,
-  originOf,
   parseSeverity,
   splitTitle,
 } from './findings.js'
@@ -177,27 +176,6 @@ describe('buildFindings', () => {
       { severity: 'P3', count: 2 },
       { severity: null, count: 1 },
     ])
-  })
-})
-
-describe('originOf', () => {
-  it.each([
-    ['a finding not sent anywhere', {}, 'local'],
-    ['a thread brought in from GitHub', { githubCommentId: 7 }, 'github'],
-    [
-      'a finding posted from here',
-      { submittedAt: '2026-12-01T00:00:00Z', githubCommentId: 7 },
-      'posted',
-    ],
-    [
-      'a finding posted before GitHub gave it an id',
-      { submittedAt: '2026-12-01T00:00:00Z' },
-      'posted',
-    ],
-  ] as const)('reads %s as %s', (_name, fields, origin) => {
-    expect(originOf(makeThread({ ...fields, comments: [makeComment({ body: 'P1: x' })] }))).toBe(
-      origin,
-    )
   })
 })
 

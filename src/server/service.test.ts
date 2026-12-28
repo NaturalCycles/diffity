@@ -661,6 +661,8 @@ describe('review requests', () => {
       headSha: newest.headSha,
       createdAt: newest.createdAt,
       review: 'none',
+      postedReview: null,
+      carried: false,
     })
 
     await users.setSettings(bob, { skipTitles: ['bump'], includeDrafts: true })

@@ -11,7 +11,7 @@ import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/share
 import express from 'express'
 import type { NextFunction, Request, Response } from 'express'
 import { GENERAL_THREAD_FILE_PATH } from '../shared/api/index.js'
-import type { LiveStatusResponse, ReviewState } from '../shared/api/index.js'
+import type { LiveStatusResponse } from '../shared/api/index.js'
 import type { AutomationTokenInfo, AutomationTokens } from './automation.js'
 import { firstVisitSeenId, newestId, unreadCount } from './changelog.js'
 import type { ChangelogEntry } from './changelog.js'
@@ -54,11 +54,14 @@ import { hashPresentedClientSecret, redirectTargetKind } from './oauth.js'
 import type { ConnectedClient, OAuthProvider, RedirectTargetKind } from './oauth.js'
 import { outboundUrlProblem } from './outbound.js'
 import { requestReview, requestUpdateIfDue } from './review-request.js'
-import { prKey } from './reviews.js'
+import { prKey, prSessionSummary } from './reviews.js'
+import type { ListedSession } from './reviews.js'
 import { routinePrompt } from './routine.js'
 import type { Routine } from './routine.js'
 import { ServiceError, describeSession, parseRepoSlug } from './service.js'
 import type { ReviewRequestRow, ReviewService } from './service.js'
+import { sessionBadges } from './session-state.js'
+import type { BadgeOf, SessionBadge, SessionBadgeKind } from './session-state.js'
 import { uiApiRouter } from './ui-api.js'
 import { MAX_CLEANUP_DAYS, WEB_SESSION_MAX_AGE_SECONDS, cleanupDaysFromForm } from './users.js'
 import type { Users, User, UserSettings, WebSessions } from './users.js'
@@ -157,6 +160,14 @@ interface PullsFound {
   fetchedAt: number
 }
 
+/** What a row of the Sessions page says beyond its pull request. */
+interface RowContext {
+  agent: { reachable: boolean; connected: boolean }
+  badgeOf: BadgeOf
+  now: number
+}
+
+const ROW_META_SEPARATOR = ' <span class="sep" aria-hidden="true">·</span> '
 const CONSENT_TTL_MS = 10 * 60 * 1000
 const HSTS = 'max-age=31536000; includeSubDomains'
 const IAP_SIGN_OUT = '/_gcp_iap/clear_login_cookie'
@@ -1198,28 +1209,34 @@ export function createApp(deps: AppDeps): express.Express {
     return parts.join(' ')
   }
 
-  // oxlint-disable-next-line max-params -- positional parameters predate the rule; an options object is a separate change
-  async function pullsList(
+  /** A pull request list, null without GitHub access, or why GitHub gave none. */
+  async function askPulls(
+    list: () => Promise<PullsFound | null>,
+  ): Promise<PullsFound | null | Error> {
+    try {
+      return await list()
+    } catch (err) {
+      return err instanceof Error ? err : new Error(String(err))
+    }
+  }
+
+  function pullsList(
     connectFor: string,
     empty: string,
-    list: () => Promise<PullsFound | null>,
-    agent: { reachable: boolean; connected: boolean },
-    now: number,
+    found: PullsFound | null | Error,
+    { agent, badgeOf, now }: RowContext,
     own = false,
-  ): Promise<{
+  ): {
     html: string
     /** How many are listed; undefined when GitHub gave no list. */
     count?: number
     fetchedAt: number | null
     failed?: true
     rows: ReviewRequestRow[] | null
-  }> {
-    let found: PullsFound | null
-    try {
-      found = await list()
-    } catch (err) {
+  } {
+    if (found instanceof Error) {
       return {
-        html: `<p class="error">GitHub could not be asked: ${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`,
+        html: `<p class="error">GitHub could not be asked: ${escapeHtml(found.message)}</p>`,
         fetchedAt: null,
         failed: true,
         rows: [],
@@ -1248,12 +1265,12 @@ export function createApp(deps: AppDeps): express.Express {
           `<a href="${escapeHtml(request.url)}">${escapeHtml(`${slug}#${request.number}`)}</a>`,
           ...(own ? [] : [escapeHtml(request.author)]),
           `<span class="nowrap">updated ${relativeTime(request.updatedAt, now)}</span>`,
-        ].join(' <span class="sep" aria-hidden="true">·</span> ')
+        ].join(ROW_META_SEPARATOR)
         return `
       <tr>
         <td><div class="row-title">${escapeHtml(request.title)}${request.draft ? draftBadge : ''}</div><div class="row-meta">${meta}</div></td>
         ${own ? `<td class="row-status">${ownStatus(request)}</td>` : ''}
-        <td class="row-actions"><div class="actions">${pullActions(request, slug, agent)}${pullMenu(slug, request.number, request.session?.id ?? null)}</div></td>
+        <td class="row-actions"><div class="actions">${pullActions(request, slug, agent, badgeOf)}${pullMenu(slug, request.number, request.session?.id ?? null)}</div></td>
       </tr>`
       })
       .join('')
@@ -1284,39 +1301,46 @@ export function createApp(deps: AppDeps): express.Express {
     ])
     const agentDone = await agentStepDone(agentStepDeps, user.id, settings)
     const agentState = { reachable: listening || routineConfigured, connected: agentDone }
-    const [requests, own, sessions, seen, workingOn] = await Promise.all([
-      pullsList(
-        'pull requests waiting for your review',
-        'Nothing is waiting for your review.',
-        async () => {
-          const found = await service.reviewRequests(user.id, { now, fresh })
-          return (
-            found && {
-              rows: found.requests,
-              hidden: found.hidden,
-              drafts: found.drafts,
-              fetchedAt: found.fetchedAt,
-            }
-          )
-        },
-        agentState,
-        now,
-      ),
-      pullsList(
-        'your open pull requests',
-        'You have no open pull requests.',
-        async () => {
-          const found = await service.ownPulls(user.id, { now, fresh })
-          return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt }
-        },
-        agentState,
-        now,
-        true,
-      ),
+    const [requestsFound, ownFound, sessions, seen, workingOn] = await Promise.all([
+      askPulls(async () => {
+        const found = await service.reviewRequests(user.id, { now, fresh })
+        return (
+          found && {
+            rows: found.requests,
+            hidden: found.hidden,
+            drafts: found.drafts,
+            fetchedAt: found.fetchedAt,
+          }
+        )
+      }),
+      askPulls(async () => {
+        const found = await service.ownPulls(user.id, { now, fresh })
+        return found && { rows: found.requests, hidden: found.hidden, fetchedAt: found.fetchedAt }
+      }),
       reviews.listSessions(user.id),
       changelogSeen(user, settings),
       status.working > 0 ? live.workingSessions(user.id) : Promise.resolve([]),
     ])
+    const badgeOf = await sessionBadges({ reviews, decisions: deps.decisions }, user.id, [
+      ...sessions.map(prSessionSummary),
+      ...[requestsFound, ownFound].flatMap(found =>
+        found && !(found instanceof Error) ? found.rows.flatMap(row => row.session ?? []) : [],
+      ),
+    ])
+    const context = { agent: agentState, badgeOf, now }
+    const requests = pullsList(
+      'pull requests waiting for your review',
+      'Nothing is waiting for your review.',
+      requestsFound,
+      context,
+    )
+    const own = pullsList(
+      'your open pull requests',
+      'You have no open pull requests.',
+      ownFound,
+      context,
+      true,
+    )
     const guide = settings.gettingStartedDismissed
       ? ''
       : gettingStarted({
@@ -1330,13 +1354,14 @@ export function createApp(deps: AppDeps): express.Express {
           examplePull: requests.rows?.[0]?.url ?? own.rows?.[0]?.url ?? null,
           mcpUrl: mcpUrl.href,
         })
+    const newestHeads = newestPullHeads(sessions)
     const rows = sessions
       .map(
         session => `
       <tr>
         <td><a class="row-title" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">${escapeHtml(describeSession(session))}${isExample(session) ? ' <span class="badge">Example</span>' : ''}</a>
-          <div class="row-meta">${escapeHtml(`${session.owner}/${session.repo}`)} <span class="sep" aria-hidden="true">·</span> <span class="nowrap">updated ${relativeTime(session.updatedAt, now)}</span></div></td>
-        <td class="row-actions"><div class="actions">${reviewBadge(session.review.state, false)}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">Open</a>${deleteSessionMenu(session.id)}</div></td>
+          <div class="row-meta">${sessionMeta(session, newestHeads, now)}</div></td>
+        <td class="row-actions"><div class="actions">${badgeHtml(badgeOf(prSessionSummary(session), false))}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener">Open</a>${deleteSessionMenu(session.id)}</div></td>
       </tr>`,
       )
       .join('')
@@ -1814,7 +1839,8 @@ function connectedAgentsSection(
 function pullActions(
   request: ReviewRequestRow,
   slug: string,
-  agent: { reachable: boolean; connected: boolean },
+  agent: RowContext['agent'],
+  badgeOf: BadgeOf,
 ): string {
   const { reachable } = agent
   if (!request.session) {
@@ -1842,7 +1868,7 @@ function pullActions(
   const title = request.movedTo
     ? `Reviewed at ${session.headSha.slice(0, 7)}; opens on the current head, ${request.movedTo.slice(0, 7)}`
     : `Opens the session at ${session.headSha.slice(0, 7)}`
-  return `${reviewBadge(session.review, request.movedTo !== null)}${again}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener" title="${escapeHtml(title)}">Open</a>`
+  return `${badgeHtml(badgeOf(session, request.movedTo !== null))}${again}<a class="btn btn-primary" href="/s/${escapeHtml(session.id)}/" target="_blank" rel="noopener" title="${escapeHtml(title)}">Open</a>`
 }
 
 function createSessionButton(agentConnected: boolean): string {
@@ -1851,27 +1877,53 @@ function createSessionButton(agentConnected: boolean): string {
     : '<button type="submit" class="btn btn-secondary" title="No agent is connected yet. This creates a review session, which stays empty until you connect an agent and ask it to review">Create session</button>'
 }
 
-/** Where the user's session on a pull request stands; nothing for a session no agent was asked to review. */
-function reviewBadge(state: ReviewState, moved: boolean): string {
-  if (moved) {
-    return '<span class="badge badge-attention" title="The pull request has commits the session does not show yet">New commits</span>'
+function badgeHtml(badge: SessionBadge | null): string {
+  return badge
+    ? `<span class="badge ${BADGE_CLASSES[badge.kind]}" title="${escapeHtml(badge.title)}">${escapeHtml(badge.label)}</span>`
+    : ''
+}
+
+const BADGE_CLASSES: Record<SessionBadgeKind, string> = {
+  'new-commits': 'badge-attention',
+  reviewing: 'badge-progress',
+  'not-picked-up': 'badge-danger',
+  'ready-to-read': 'badge-progress',
+  'in-progress': 'badge-progress',
+  'ready-to-post': 'badge-progress',
+  posted: 'badge-done',
+}
+
+/** The head of the user's newest session of each pull request, from their sessions newest first. */
+function newestPullHeads(sessions: ListedSession[]): Map<string, string> {
+  const heads = new Map<string, string>()
+  for (const { owner, repo, prNumber, headSha } of sessions) {
+    const key = prNumber === null ? null : prKey(owner, repo, prNumber)
+    if (key !== null && !heads.has(key)) {
+      heads.set(key, headSha)
+    }
   }
-  switch (state) {
-    case 'queued':
-    case 'claimed':
-    case 'reviewing': {
-      return '<span class="badge badge-progress">Reviewing</span>'
-    }
-    case 'done': {
-      return '<span class="badge badge-done">Reviewed</span>'
-    }
-    case 'stale': {
-      return '<span class="badge badge-danger" title="No agent took the review request">Not picked up</span>'
-    }
-    case 'none': {
-      return ''
-    }
-  }
+  return heads
+}
+
+/** The quiet line of a session row: the repository, the commit the session shows, and when it was last updated. */
+function sessionMeta(
+  session: ListedSession,
+  newestHeads: Map<string, string>,
+  now: number,
+): string {
+  const { owner, repo, prNumber, headSha } = session
+  const newest = prNumber === null ? undefined : newestHeads.get(prKey(owner, repo, prNumber))
+  return [
+    escapeHtml(`${owner}/${repo}`),
+    // The head of a patch session is a tree that git made for it, not a commit of the repository.
+    ...(session.kind === 'patch' ? [] : [`<code>${escapeHtml(headSha.slice(0, 7))}</code>`]),
+    ...(newest && newest !== headSha
+      ? [
+          '<span class="nowrap" title="You have a newer session of this pull request">older commit</span>',
+        ]
+      : []),
+    `<span class="nowrap">updated ${relativeTime(session.updatedAt, now)}</span>`,
+  ].join(ROW_META_SEPARATOR)
 }
 
 /**

@@ -352,7 +352,13 @@ export function createMcpServer(ctx: McpContext): McpServer {
             updatedAt: request.updatedAt,
             url: request.url,
             session: request.session
-              ? { ...request.session, url: service.sessionUrl(request.session.id) }
+              ? {
+                  id: request.session.id,
+                  headSha: request.session.headSha,
+                  createdAt: request.session.createdAt,
+                  review: request.session.review,
+                  url: service.sessionUrl(request.session.id),
+                }
               : null,
           })),
           hidden: found.hidden + found.drafts,

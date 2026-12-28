@@ -412,7 +412,9 @@ describe('the review page while the agent reviews', () => {
     await refetchInfo()
 
     const flow = await screen.findByTestId('review-flow', undefined, { timeout: 4000 })
-    await waitFor(() => expect(within(flow).getByText('Brief', { selector: 'span' })).toBeTruthy())
+    await waitFor(() =>
+      expect(within(flow).getByText('Brief', { selector: '[aria-current="page"]' })).toBeTruthy(),
+    )
     expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({
       mode: 'flow',
     })
@@ -452,7 +454,7 @@ describe('the review page while the agent reviews', () => {
       () => expect(within(flow).getByRole('button', { name: /^Step 1 ?1 decision/ })).toBeTruthy(),
       { timeout: 4000 },
     )
-    expect(within(flow).getByText('Brief', { selector: 'span' })).toBeTruthy()
+    expect(within(flow).getByText('Brief', { selector: '[aria-current="page"]' })).toBeTruthy()
     expect(screen.queryByTestId('review-banner')).toBeNull()
   })
 })
