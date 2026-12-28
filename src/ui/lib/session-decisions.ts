@@ -3,6 +3,9 @@ import type { DecisionsUpdate } from '../../shared/api/index.js'
 import { apiPath } from './base.js'
 import { decisionsCacheKey, loadCachedDecisions, saveDecided } from './flow-progress.js'
 
+/** A key, and whether it was decided (true) or taken back (false). */
+export type DecisionChange = [key: string, isDecided: boolean]
+
 /**
  * The reader's decisions on one session, as every part of the page shows them. The server holds
  * them per user. The copy in this browser shows until the server answers, and alone when it does
@@ -56,14 +59,21 @@ export class SessionDecisions {
   }
 
   /** Marks an item decided, or takes the decision back. */
-  readonly change = (key: string, isDecided: boolean): void => {
-    // Before the server has answered, it may hold a decision that is not shown yet.
-    if (this.decided.has(key) === isDecided && this.loaded) {
+  readonly change = (key: string, isDecided: boolean): void => this.changeAll([[key, isDecided]])
+
+  /**
+   * As `change`, for keys that change together: they show at once and go in one request. When one of them changes, all
+   * are sent, because the server may hold one that another browser added and this one does not show yet.
+   */
+  readonly changeAll = (changes: readonly DecisionChange[]): void => {
+    if (this.loaded && changes.every(([key, isDecided]) => this.decided.has(key) === isDecided)) {
       return
     }
-    this.unsent.set(key, isDecided)
-    this.show(withChanges(this.decided, [[key, isDecided]]))
-    saveDecided(this.cacheKey, this.decided, { changed: [[key, isDecided]] })
+    for (const [key, isDecided] of changes) {
+      this.unsent.set(key, isDecided)
+    }
+    this.show(withChanges(this.decided, changes))
+    saveDecided(this.cacheKey, this.decided, { changed: changes })
     void this.sync()
   }
 
@@ -136,7 +146,7 @@ export class SessionDecisions {
     this.accept(stored, sent)
   }
 
-  private accept(stored: string[], sent: [string, boolean][] = []): void {
+  private accept(stored: string[], sent: DecisionChange[] = []): void {
     this.show(withChanges(new Set(stored), this.unsent))
     saveDecided(this.cacheKey, this.decided, { synced: true, changed: this.unsent, sent })
   }
@@ -175,10 +185,7 @@ export function sessionDecisions(
   return created
 }
 
-function withChanges(
-  decided: ReadonlySet<string>,
-  changes: Iterable<[string, boolean]>,
-): Set<string> {
+function withChanges(decided: ReadonlySet<string>, changes: Iterable<DecisionChange>): Set<string> {
   const next = new Set(decided)
   for (const [key, isDecided] of changes) {
     if (isDecided) {

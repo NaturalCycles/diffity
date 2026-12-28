@@ -636,8 +636,8 @@ describe('the decisions in the flow and in the post dialog', () => {
       fireEvent.click(
         await screen.findByRole('button', { name: /Keep for the PR/ }, { timeout: 4000 }),
       )
-      await waitFor(() => expect(decided).toEqual(['finding:t1']))
-      expect(loadDecided('reader/s1')).toEqual(new Set(['finding:t1']))
+      await waitFor(() => expect(decided).toEqual(['finding:t1', 'kept:finding:t1']))
+      expect(loadDecided('reader/s1')).toEqual(new Set(['finding:t1', 'kept:finding:t1']))
       expect(loadDecided('s1')).toEqual(new Set())
 
       fireEvent.click(screen.getByRole('button', { name: 'Diff' }))

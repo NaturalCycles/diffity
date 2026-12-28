@@ -1,6 +1,7 @@
 import type { FileGroup } from '../../shared/api/index.js'
 import type { DiffFile } from '../../shared/parser/index.js'
 import type { Finding } from './findings.js'
+import type { FlowItem } from './flow-items.js'
 
 export const OTHER_GROUP = 'Other'
 export const TESTS_GROUP = 'Tests'
@@ -103,6 +104,20 @@ export interface GroupSummary extends FileGroup {
   findings: Finding[]
   /** The threads in the group's files that are on the pull request already. */
   onPr: Finding[]
+  /** How many findings in the group's files the reader marked not a problem. */
+  dismissed: number
+  /** How many decisions of the walkthrough are in the group's files. */
+  decisions: number
+  /** How many interface changes of the walkthrough are in the group's files. */
+  interfaces: number
+}
+
+/** What a group counts besides its open findings. */
+interface GroupExtras {
+  onPr?: Finding[]
+  dismissed?: Finding[]
+  /** The flow's items; the findings among them are not counted again. */
+  items?: FlowItem[]
 }
 
 /** `findings` are the ones to decide on, counted in the group's chips; `onPr` are only listed. */
@@ -111,13 +126,14 @@ export function summariseGroups(
   files: DiffFile[],
   findings: Finding[],
   pathOf: (file: DiffFile) => string,
-  onPr: Finding[] = [],
+  { onPr = [], dismissed = [], items = [] }: GroupExtras = {},
 ): GroupSummary[] {
   const linesByPath = new Map(files.map(file => [pathOf(file), file.additions + file.deletions]))
   return groups.map(group => {
     const members = new Set(group.files)
     const inGroup = findings.filter(finding => members.has(finding.thread.filePath))
     const ranked = [...inGroup].sort((a, b) => a.rank - b.rank)
+    const itemsInGroup = items.filter(item => members.has(item.filePath))
     return {
       ...group,
       lines: group.files.reduce((total, file) => total + (linesByPath.get(file) ?? 0), 0),
@@ -125,6 +141,9 @@ export function summariseGroups(
       hasFinding: inGroup.length > 0,
       findings: ranked,
       onPr: onPr.filter(finding => members.has(finding.thread.filePath)),
+      dismissed: dismissed.filter(finding => members.has(finding.thread.filePath)).length,
+      decisions: itemsInGroup.filter(item => item.kind === 'decision').length,
+      interfaces: itemsInGroup.filter(item => item.kind === 'interface').length,
     }
   })
 }
