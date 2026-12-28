@@ -263,6 +263,7 @@ export function DiffPage() {
   } = useViewedFiles({
     sessionId,
     earlierSessions: info?.earlierSessions,
+    viewerId: info?.viewerId,
     decisions,
     repoRoot,
     branch,

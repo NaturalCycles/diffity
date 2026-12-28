@@ -309,20 +309,26 @@ describe('the Viewed marks in a session', () => {
     expect(stored).toEqual([])
   })
 
-  it('should not be given to another user who opens the session in the same browser', async () => {
-    shownInfo = { ...info, viewerId: 'alice' }
-    await openDiff()
-    fireEvent.click(file('src/beta.ts').box)
-    await waitFor(() => expect(stored).toEqual([keyOf('src/beta.ts')]))
+  it.each([
+    { name: 'the same session', sessionId: info.sessionId },
+    { name: 'a session of their own', sessionId: 'session-of-bob' },
+  ])(
+    'should not be given to another user who opens $name in this browser',
+    async ({ sessionId }) => {
+      shownInfo = { ...info, viewerId: 'alice' }
+      await openDiff()
+      fireEvent.click(file('src/beta.ts').box)
+      await waitFor(() => expect(stored).toEqual([keyOf('src/beta.ts')]))
 
-    closeBrowser()
-    shownInfo = { ...info, viewerId: 'bob' }
-    stored = []
-    await openDiff()
-    expect(file('src/beta.ts').viewed).toBe(false)
-    fireEvent.click(file('src/gamma.ts').box)
-    await waitFor(() => expect(stored).toEqual([keyOf('src/gamma.ts')]))
-  })
+      closeBrowser()
+      shownInfo = { ...info, viewerId: 'bob', sessionId }
+      stored = []
+      await openDiff()
+      expect(file('src/beta.ts').viewed).toBe(false)
+      fireEvent.click(file('src/gamma.ts').box)
+      await waitFor(() => expect(stored).toEqual([keyOf('src/gamma.ts')]))
+    },
+  )
 
   it('should be kept for a guest too', async () => {
     shownInfo = { ...info, access: 'guest', sharedBy: 'Alice', earlierSessions: [] }

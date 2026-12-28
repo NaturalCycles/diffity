@@ -177,6 +177,7 @@ runs all of them.
 - [ ] Viewed marks follow the user to another browser. — review-coverage.test.tsx: "should follow the reader to another browser, marked and unmarked"
 - [ ] Viewed marks that arrive while the diff is shown fold no file and leave the files the reader marked meanwhile. — review-coverage.test.tsx: "should fold no file when they arrive late, and leave the ones the reader changed meanwhile"
 - [ ] Viewed marks that only this browser has are saved with the account once. — review-coverage.test.tsx: "should be sent once when only this browser has them, so one removed elsewhere stays removed"
+- [ ] Another user of the same browser does not get the Viewed marks, neither in the same session nor in their own. — viewed-storage.test.ts: "should give no marks to another user, whatever session they open"
 - [ ] A guest's Viewed marks are saved too. — review-coverage.test.tsx: "should be kept for a guest too"
 - [ ] Deleted, lock, minified and generated files start folded. — diff-utils.test.ts: "handles mix of collapsible and non-collapsible files"
 - [ ] A diff of 200 lines or more waits behind "Load diff". — diff-page-smoke.test.tsx: "should hold back a large diff until the reader loads it"

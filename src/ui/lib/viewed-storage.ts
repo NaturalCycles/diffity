@@ -16,8 +16,14 @@ interface ViewedEntry {
    */
   seq: number
   files: ViewedFiles
-  /** The session whose decisions on the server were given these marks; absent when they were given to none. */
-  sentTo?: string
+  /** Whose decisions on the server were given these marks; absent when they were given to nobody's. */
+  sentTo?: MarksOwner
+}
+
+/** The user whose marks these are, and the session they are kept with. */
+interface MarksOwner {
+  sessionId: string
+  viewerId?: string
 }
 
 interface ViewedStore {
@@ -155,24 +161,31 @@ export function loadViewedFiles(repoRoot: string, ref: string): ViewedFiles {
   return readStore().entries[buildEntryKey(repoRoot, ref)]?.files ?? {}
 }
 
-/** The marks, unless they were given to one of `sessionIds` already: then the server knows them, or that they were removed. */
+/**
+ * The marks to give to a user's session. None when they are another user's of this browser, or when one of the user's
+ * `sessionIds` was given them already: then the server knows them, or that they were removed.
+ */
 export function unsentViewedFiles(
   repoRoot: string,
   ref: string,
+  viewerId: string | undefined,
   sessionIds: readonly string[],
 ): ViewedFiles {
   const entry = readStore().entries[buildEntryKey(repoRoot, ref)]
-  return !entry || (entry.sentTo !== undefined && sessionIds.includes(entry.sentTo))
-    ? {}
-    : entry.files
+  if (!entry) {
+    return {}
+  }
+  const { sentTo, files } = entry
+  const known = sentTo && (sentTo.viewerId !== viewerId || sessionIds.includes(sentTo.sessionId))
+  return known ? {} : files
 }
 
-/** `sentTo`: the session that has the marks among its decisions; null without one. */
+/** `sentTo`: the user and session that have the marks among their decisions; null without a session. */
 export function saveViewedFiles(
   repoRoot: string,
   ref: string,
   files: ViewedFiles,
-  sentTo: string | null = null,
+  sentTo: MarksOwner | null = null,
 ): void {
   try {
     const store = readStore()

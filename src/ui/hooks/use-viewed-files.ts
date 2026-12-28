@@ -14,6 +14,8 @@ interface ViewedFilesInput {
   sessionId: string | null
   /** The reader's older sessions of the same pull request, whose marks the server carries over. */
   earlierSessions?: readonly string[]
+  /** The signed-in user's id. */
+  viewerId?: string
   decisions: ReaderDecisions
   repoRoot: string | null
   branch: string
@@ -30,7 +32,7 @@ const SEPARATOR = '\0'
  * holds the marks alone when there is no session.
  */
 export function useViewedFiles(input: ViewedFilesInput) {
-  const { sessionId, earlierSessions, decisions, repoRoot, branch, fingerprints } = input
+  const { sessionId, earlierSessions, viewerId, decisions, repoRoot, branch, fingerprints } = input
   const { decided, changeDecisions } = decisions
   const [withoutSession, setWithoutSession] = useState<Set<string>>(() => new Set())
   // As text, so that a decision that marks no file keeps the set, and what depends on it does not run again.
@@ -61,7 +63,7 @@ export function useViewedFiles(input: ViewedFilesInput) {
       return inBrowser
     }
     const unsent = reconcileViewed(
-      unsentViewedFiles(repoRoot, branch, [sessionId, ...(earlierSessions ?? [])]),
+      unsentViewedFiles(repoRoot, branch, viewerId, [sessionId, ...(earlierSessions ?? [])]),
       fingerprints,
     )
     const known = viewedPaths(fingerprints, decided)
@@ -72,15 +74,28 @@ export function useViewedFiles(input: ViewedFilesInput) {
         .filter(key => !decided.has(key))
         .map(key => [key, true]),
     )
-    saveViewedFiles(repoRoot, branch, pickFingerprints(fingerprints, restored), sessionId)
+    saveViewedFiles(repoRoot, branch, pickFingerprints(fingerprints, restored), {
+      sessionId,
+      viewerId,
+    })
     return restored
-  }, [sessionId, earlierSessions, decided, changeDecisions, repoRoot, branch, fingerprints])
+  }, [
+    sessionId,
+    earlierSessions,
+    viewerId,
+    decided,
+    changeDecisions,
+    repoRoot,
+    branch,
+    fingerprints,
+  ])
 
   useEffect(() => {
     if (repoRoot && restoredFor.current === fingerprints) {
-      saveViewedFiles(repoRoot, branch, pickFingerprints(fingerprints, viewedFiles), sessionId)
+      const sentTo = sessionId === null ? null : { sessionId, viewerId }
+      saveViewedFiles(repoRoot, branch, pickFingerprints(fingerprints, viewedFiles), sentTo)
     }
-  }, [viewedFiles, fingerprints, repoRoot, branch, sessionId])
+  }, [viewedFiles, fingerprints, repoRoot, branch, sessionId, viewerId])
 
   const setViewed = useCallback(
     (path: string, viewed: boolean) => {
